@@ -11,7 +11,7 @@ translate:
       memory: "2Gi"
 
 postgres:
-  image: icr.io/ai-services-cicd/postgres:18-8
+  image: icr.io/ai-services-cicd/postgres:18-9
   storage: 5Gi
   # @generate:password
   password: ""

@@ -9,7 +9,7 @@ digitizeUi:
   image: icr.io/ai-services-cicd/digitize-ui:v0.0.52
 
 postgres:
-  image: icr.io/ai-services-cicd/postgres:18-8
+  image: icr.io/ai-services-cicd/postgres:18-9
   username: "postgres"
   # @generate:password
   password: ""
