@@ -13,8 +13,6 @@ import (
 	"github.com/go-resty/resty/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/project-ai-services/ai-services/internal/pkg/utils"
 )
 
 func TestWriteDigitizeFilesNamesFilesAfterID(t *testing.T) {
@@ -81,32 +79,23 @@ func sampleExport() *DigitizeExportResponse {
 	}
 }
 
-func extract(t *testing.T, archive string) string {
-	t.Helper()
+func TestWriteDigitizeBackupEmptyExportStillCreatesLayout(t *testing.T) {
+	stageDir := t.TempDir()
 
-	dir := t.TempDir()
-	if err := utils.ExtractTarGz(archive, dir); err != nil {
-		t.Fatalf("extract archive: %v", err)
-	}
-
-	return filepath.Join(dir, "backup")
+	require.NoError(t, WriteDigitizeBackup(context.Background(), stageDir, &DigitizeExportResponse{}, nil))
+	assert.DirExists(t, filepath.Join(stageDir, "backup", "cache", "jobs"))
+	assert.DirExists(t, filepath.Join(stageDir, "backup", "cache", "docs"))
+	assert.DirExists(t, filepath.Join(stageDir, "backup", "cache", "checksums"))
 }
 
-func TestCreateDigitizeBackupArchiveEmptyExportStillCreatesLayout(t *testing.T) {
-	archive := filepath.Join(t.TempDir(), "empty.tar.gz")
+func TestWriteDigitizeBackup_WithoutFetcher_HasNoContent(t *testing.T) {
+	stageDir := t.TempDir()
 
-	require.NoError(t, CreateDigitizeBackupArchive(context.Background(), archive, &DigitizeExportResponse{}, nil))
-	assert.FileExists(t, archive)
-}
-
-func TestCreateDigitizeBackupArchive_WithoutFetcher_HasNoContent(t *testing.T) {
-	archive := filepath.Join(t.TempDir(), "b.tar.gz")
-
-	if err := CreateDigitizeBackupArchive(context.Background(), archive, sampleExport(), nil); err != nil {
-		t.Fatalf("CreateDigitizeBackupArchive: %v", err)
+	if err := WriteDigitizeBackup(context.Background(), stageDir, sampleExport(), nil); err != nil {
+		t.Fatalf("WriteDigitizeBackup: %v", err)
 	}
 
-	backupDir := extract(t, archive)
+	backupDir := filepath.Join(stageDir, "backup")
 
 	if _, err := os.Stat(filepath.Join(backupDir, "cache", DigitizeContentDir)); !os.IsNotExist(err) {
 		t.Fatalf("digitized content dir must not exist without fetcher, stat err = %v", err)
@@ -122,18 +111,18 @@ func TestCreateDigitizeBackupArchive_WithoutFetcher_HasNoContent(t *testing.T) {
 	}
 }
 
-func TestCreateDigitizeBackupArchive_WithFetcher_WritesCompletedDigitizationContent(t *testing.T) {
+func TestWriteDigitizeBackup_WithFetcher_WritesCompletedDigitizationContent(t *testing.T) {
 	fetcher := &fakeFetcher{content: map[string]*DigitizeContentResponse{
 		"dig-json": {Result: json.RawMessage(`{"pages":[1]}`), OutputFormat: "json"},
 		"dig-md":   {Result: json.RawMessage(`"# title\nbody"`), OutputFormat: "md"},
 	}}
-	archive := filepath.Join(t.TempDir(), "b.tar.gz")
+	stageDir := t.TempDir()
 
-	if err := CreateDigitizeBackupArchive(context.Background(), archive, sampleExport(), fetcher); err != nil {
-		t.Fatalf("CreateDigitizeBackupArchive: %v", err)
+	if err := WriteDigitizeBackup(context.Background(), stageDir, sampleExport(), fetcher); err != nil {
+		t.Fatalf("WriteDigitizeBackup: %v", err)
 	}
 
-	contentDir := filepath.Join(extract(t, archive), "cache", DigitizeContentDir)
+	contentDir := filepath.Join(stageDir, "backup", "cache", DigitizeContentDir)
 
 	if got := readFile(t, filepath.Join(contentDir, "dig-json.json")); got != `{"pages":[1]}` {
 		t.Fatalf("dig-json.json = %q", got)
@@ -217,8 +206,8 @@ func TestCallExportAPI_ExportsAllRecordsWithContent(t *testing.T) {
 		t.Fatalf("CallExportAPI: %v", err)
 	}
 
-	if err := CreateDigitizeBackupArchive(context.Background(), filepath.Join(t.TempDir(), "b.tar.gz"), resp, client); err != nil {
-		t.Fatalf("CreateDigitizeBackupArchive: %v", err)
+	if err := WriteDigitizeBackup(context.Background(), t.TempDir(), resp, client); err != nil {
+		t.Fatalf("WriteDigitizeBackup: %v", err)
 	}
 
 	if gotQuery.Has("operation") {
