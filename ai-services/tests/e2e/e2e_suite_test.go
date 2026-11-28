@@ -828,15 +828,6 @@ var _ = ginkgo.Describe("AI Services End-to-End Tests", ginkgo.Ordered, func() {
 			// Refresh the catalog token before create - the 15-min TTL may have elapsed.
 			catalogLoginWithDiscovery(ctx, true)
 
-			cliOptions := cli.CreateOptions{
-				// In a sanity run models were already downloaded in a prior full e2e
-				// run or pre-staged on the machine. Skipping in-create model download
-				// removes the concurrent I/O from model-download containers running
-				// alongside component pod deployments, which prevents podman socket
-				// saturation on resource-constrained machines.
-				SkipModelDownload: isSanityRun(),
-				ImagePullPolicy:   "IfNotPresent",
-			}
 			// Handle different templates
 			if templateName == "rag" {
 				pods := []string{"backend", "ui", "db"}
@@ -848,7 +839,6 @@ var _ = ginkgo.Describe("AI Services End-to-End Tests", ginkgo.Ordered, func() {
 					createParams,
 					backendPort,
 					uiPort,
-					cliOptions,
 					pods,
 					appRuntime,
 				)
@@ -877,7 +867,6 @@ var _ = ginkgo.Describe("AI Services End-to-End Tests", ginkgo.Ordered, func() {
 					appName,
 					templateName,
 					createParams,
-					cliOptions,
 					appRuntime,
 				)
 				gomega.Expect(err).NotTo(gomega.HaveOccurred())
@@ -3642,10 +3631,6 @@ var _ = ginkgo.Describe("AI Services End-to-End Tests", ginkgo.Ordered, func() {
 				createParams,
 				backendPort,
 				uiPort,
-				cli.CreateOptions{
-					SkipModelDownload: false,
-					ImagePullPolicy:   "IfNotPresent",
-				},
 				[]string{"backend", "ui", "db"},
 				appRuntime,
 			)
@@ -3886,10 +3871,6 @@ var _ = ginkgo.Describe("AI Services End-to-End Tests", ginkgo.Ordered, func() {
 						osRestoreAppName,
 						templateName,
 						createParams,
-						cli.CreateOptions{
-							SkipModelDownload: false,
-							ImagePullPolicy:   "IfNotPresent",
-						},
 						appRuntime,
 					)
 					gomega.Expect(createErr).NotTo(gomega.HaveOccurred())

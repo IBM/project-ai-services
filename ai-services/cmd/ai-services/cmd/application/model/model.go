@@ -5,17 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 
 	"github.com/spf13/cobra"
 
-	"github.com/project-ai-services/ai-services/assets"
 	cmdcommon "github.com/project-ai-services/ai-services/cmd/ai-services/cmd/common"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
 	catalogconfig "github.com/project-ai-services/ai-services/internal/pkg/catalog/config"
-	"github.com/project-ai-services/ai-services/internal/pkg/cli/helpers"
-	"github.com/project-ai-services/ai-services/internal/pkg/cli/templates"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 )
 
@@ -38,30 +34,13 @@ This command provides subcommands to list and download models required by applic
 		},
 	}
 
-	hiddenTemplates bool
-	legacyModel     bool
-	runtimeType     string
+	runtimeType string
 )
 
 func init() {
 	ModelCmd.AddCommand(listCmd)
 	ModelCmd.AddCommand(downloadCmd)
-	ModelCmd.PersistentFlags().BoolVar(&legacyModel, "legacy", false, "Use legacy application model implementation")
 	cmdcommon.ConfigurePersistentRuntimeFlag(ModelCmd, &runtimeType)
-}
-
-func models(template string) ([]string, error) {
-	tp := templates.NewEmbedTemplateProvider(&assets.ApplicationFS)
-	apps, err := tp.ListApplications(hiddenTemplates)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list the applications, err: %w", err)
-	}
-
-	if !slices.Contains(apps, template) {
-		return nil, fmt.Errorf("application template %s does not exist", template)
-	}
-
-	return helpers.ListModels(template, "")
 }
 
 // getCatalogModels resolves models for a service or architecture template.

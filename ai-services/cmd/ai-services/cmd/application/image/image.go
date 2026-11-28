@@ -17,7 +17,6 @@ import (
 
 var (
 	templateName string
-	legacyImage  bool
 	runtimeType  string
 )
 
@@ -115,6 +114,5 @@ func init() {
 	ImageCmd.AddCommand(pullCmd)
 	ImageCmd.PersistentFlags().StringVarP(&templateName, "template", "t", "", "Application template name (Required)")
 	_ = ImageCmd.MarkPersistentFlagRequired("template")
-	ImageCmd.PersistentFlags().BoolVar(&legacyImage, "legacy", false, "Use legacy application image implementation")
 	cmdcommon.ConfigurePersistentRuntimeFlag(ImageCmd, &runtimeType)
 }

@@ -50,14 +50,6 @@ const (
 	ptyWinCols = 80 //nolint:mnd
 )
 
-type CreateOptions struct {
-	SkipImageDownload bool
-	SkipModelDownload bool
-	SkipValidation    string
-	Verbose           bool
-	ImagePullPolicy   string
-}
-
 type StartOptions struct {
 	Pod        string
 	SkipLogs   bool
@@ -143,7 +135,6 @@ func CreateApp(
 	appName string,
 	template string,
 	params string,
-	opts CreateOptions,
 	appRuntime string,
 ) (string, error) {
 	args := []string{
@@ -152,18 +143,6 @@ func CreateApp(
 	}
 	if params != "" {
 		args = append(args, "--params", params)
-	}
-	if opts.SkipImageDownload {
-		args = append(args, "--skip-image-download")
-	}
-	if opts.SkipModelDownload {
-		args = append(args, "--skip-model-download")
-	}
-	if opts.SkipValidation != "" {
-		args = append(args, "--skip-validation", opts.SkipValidation)
-	}
-	if opts.ImagePullPolicy != "" {
-		args = append(args, "--image-pull-policy", opts.ImagePullPolicy)
 	}
 	args = append(args, "--runtime", appRuntime)
 
@@ -197,7 +176,6 @@ func CreateRAGAppAndValidate(
 	params string,
 	backendPort string,
 	uiPort string,
-	opts CreateOptions,
 	pods []string,
 	appRuntime string,
 ) (string, error) {
@@ -207,7 +185,7 @@ func CreateRAGAppAndValidate(
 		defaultCommandTimeout = 10 * time.Second //nolint:mnd
 	)
 
-	output, err := CreateApp(ctx, cfg, appName, template, params, opts, appRuntime)
+	output, err := CreateApp(ctx, cfg, appName, template, params, appRuntime)
 	if err != nil {
 		return output, err
 	}

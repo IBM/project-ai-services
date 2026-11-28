@@ -2,7 +2,6 @@ package model
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 	"github.com/project-ai-services/ai-services/internal/pkg/runtime/types"
@@ -23,15 +22,11 @@ Note:
      ai-services application model list --template rag --runtime podman
 
      # List models for a specific template
-	 ai-services application model list --template chat --runtime podman
-
-	 # List models using legacy implementation
-	 ai-services application model list --template rag --legacy --runtime podman`,
+	 ai-services application model list --template chat --runtime podman`,
 	Args: cobra.MaximumNArgs(0),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		// Once precheck passes, silence usage for any *later* internal errors.
 		cmd.SilenceUsage = true
-		hiddenTemplates, _ = cmd.Flags().GetBool("hidden")
 
 		return list(cmd)
 	},
@@ -43,27 +38,13 @@ func init() {
 }
 
 func list(cmd *cobra.Command) error {
-	if !legacyModel && vars.RuntimeFactory.GetRuntimeType() == types.RuntimeTypePodman {
-		return listCatalogModels(cmd.Context(), templateName)
-	}
-
-	if vars.RuntimeFactory.GetRuntimeType() == types.RuntimeTypeOpenShift {
-		// Since we do not have tmpl files in OpenShift marking it as unsupported for now
+	if vars.RuntimeFactory.GetRuntimeType() != types.RuntimeTypePodman {
 		logger.Warningln("Not supported for openshift runtime")
 
 		return nil
 	}
 
-	models, err := models(templateName)
-	if err != nil {
-		return fmt.Errorf("failed to list the models, err: %w", err)
-	}
-	logger.Infoln("Models in application template " + templateName + ":")
-	for _, model := range models {
-		logger.Infoln("- " + model)
-	}
-
-	return nil
+	return listCatalogModels(cmd.Context(), templateName)
 }
 
 // listCatalogModels lists models for services or architectures from the catalog.

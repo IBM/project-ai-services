@@ -10,14 +10,12 @@ import (
 	catalogClient "github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
 	"github.com/project-ai-services/ai-services/internal/pkg/cli/utils"
 	"github.com/project-ai-services/ai-services/internal/pkg/runtime/types"
-	"github.com/project-ai-services/ai-services/internal/pkg/vars"
 )
 
 var (
 	skipLogs      bool
 	startPodNames []string
 	autoYes       bool
-	legacyStart   bool
 )
 
 var startCmd = &cobra.Command{
@@ -51,17 +49,9 @@ Note:
   ai-services application start rag --pod mypod
 
   # Start with auto-accept confirmation prompts
-  ai-services application start rag --yes
-
-  # Start using legacy implementation (requires --runtime)
-  ai-services application start rag --legacy --runtime podman`,
+  ai-services application start rag --yes`,
 	Args: cobra.ExactArgs(1),
 	PreRunE: func(cmd *cobra.Command, args []string) error {
-		// --runtime is required for legacy start; the catalog path derives it from the Worker record.
-		if legacyStart && runtimeType == "" {
-			return fmt.Errorf("required flag(s) \"runtime\" not set (required with --legacy)")
-		}
-
 		// start is only supported for podman runtime.
 		if runtimeType != "" && runtimeType != string(types.RuntimeTypePodman) {
 			return fmt.Errorf("start is only supported for podman runtime")
@@ -83,26 +73,19 @@ Note:
 
 		ctx := cmd.Context()
 
-		var rt types.RuntimeType
+		// Resolve runtime from the application's Worker record in the catalog.
+		rt, err := resolveRuntimeForApp(ctx, applicationName, runtimeType)
+		if err != nil {
+			return err
+		}
 
-		if !legacyStart {
-			// Default: resolve runtime from the application's Worker record in the catalog.
-			var err error
-			rt, err = resolveRuntimeForApp(ctx, applicationName, runtimeType)
-			if err != nil {
-				return err
-			}
-
-			// Validate application name using catalog API.
-			appClient, err := catalogClient.NewApplicationClient(ctx)
-			if err != nil {
-				return fmt.Errorf("failed to create application client: %w", err)
-			}
-			if _, err := utils.GetAppByName(ctx, appClient, applicationName); err != nil {
-				return err
-			}
-		} else {
-			rt = vars.RuntimeFactory.GetRuntimeType()
+		// Validate application name using catalog API.
+		appClient, err := catalogClient.NewApplicationClient(ctx)
+		if err != nil {
+			return fmt.Errorf("failed to create application client: %w", err)
+		}
+		if _, err := utils.GetAppByName(ctx, appClient, applicationName); err != nil {
+			return err
 		}
 
 		// Create application instance using factory
@@ -118,7 +101,6 @@ Note:
 			PodNames: startPodNames,
 			AutoYes:  autoYes,
 			SkipLogs: skipLogs,
-			Legacy:   legacyStart,
 		}
 
 		return app.Start(ctx, opts)
@@ -126,7 +108,6 @@ Note:
 }
 
 func init() {
-	startCmd.Flags().BoolVar(&legacyStart, "legacy", false, "Use legacy application start implementation")
 	startCmd.Flags().StringSlice("pod", []string{}, "Specific pod name(s) to start (optional)\nCan be specified multiple times: --pod pod1 --pod pod2\nOr comma-separated: --pod pod1,pod2")
 	startCmd.Flags().BoolVar(&skipLogs, "skip-logs", false, "Skip displaying logs after starting the pod")
 	startCmd.Flags().BoolVarP(&autoYes, "yes", "y", false, "Automatically accept all confirmation prompts (default=false)")

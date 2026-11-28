@@ -10,12 +10,10 @@ import (
 	catalogClient "github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
 	"github.com/project-ai-services/ai-services/internal/pkg/cli/utils"
 	"github.com/project-ai-services/ai-services/internal/pkg/runtime/types"
-	"github.com/project-ai-services/ai-services/internal/pkg/vars"
 )
 
 var (
 	stopPodNames []string
-	legacyStop   bool
 )
 
 var stopCmd = &cobra.Command{
@@ -42,17 +40,9 @@ Note:
   ai-services application stop rag --pod pod1,pod2
 
   # Stop with auto-accept confirmation prompts
-  ai-services application stop rag --yes
-
-  # Stop using legacy implementation (requires --runtime)
-  ai-services application stop rag --legacy --runtime podman`,
+  ai-services application stop rag --yes`,
 	Args: cobra.ExactArgs(1),
 	PreRunE: func(cmd *cobra.Command, args []string) error {
-		// --runtime is required for legacy stop; the catalog path derives it from the Worker record.
-		if legacyStop && runtimeType == "" {
-			return fmt.Errorf("required flag(s) \"runtime\" not set (required with --legacy)")
-		}
-
 		// stop is only supported for podman runtime.
 		if runtimeType != "" && runtimeType != string(types.RuntimeTypePodman) {
 			return fmt.Errorf("stop is only supported for podman runtime")
@@ -74,26 +64,19 @@ Note:
 
 		ctx := cmd.Context()
 
-		var rt types.RuntimeType
+		// Resolve runtime from the application's Worker record in the catalog.
+		rt, err := resolveRuntimeForApp(ctx, applicationName, runtimeType)
+		if err != nil {
+			return err
+		}
 
-		if !legacyStop {
-			// Default: resolve runtime from the application's Worker record in the catalog.
-			var err error
-			rt, err = resolveRuntimeForApp(ctx, applicationName, runtimeType)
-			if err != nil {
-				return err
-			}
-
-			// Validate application name using catalog API.
-			appClient, err := catalogClient.NewApplicationClient(ctx)
-			if err != nil {
-				return fmt.Errorf("failed to create application client: %w", err)
-			}
-			if _, err := utils.GetAppByName(ctx, appClient, applicationName); err != nil {
-				return err
-			}
-		} else {
-			rt = vars.RuntimeFactory.GetRuntimeType()
+		// Validate application name using catalog API.
+		appClient, err := catalogClient.NewApplicationClient(ctx)
+		if err != nil {
+			return fmt.Errorf("failed to create application client: %w", err)
+		}
+		if _, err := utils.GetAppByName(ctx, appClient, applicationName); err != nil {
+			return err
 		}
 
 		// Create application instance using factory
@@ -107,7 +90,6 @@ Note:
 			Name:     applicationName,
 			PodNames: stopPodNames,
 			AutoYes:  autoYes,
-			Legacy:   legacyStop,
 		}
 
 		return app.Stop(ctx, opts)
@@ -117,5 +99,4 @@ Note:
 func init() {
 	stopCmd.Flags().StringSlice("pod", []string{}, "Specific pod name(s) to stop (optional)\nCan be specified multiple times: --pod pod1 --pod pod2\nOr comma-separated: --pod pod1,pod2")
 	stopCmd.Flags().BoolVarP(&autoYes, "yes", "y", false, "Automatically accept all confirmation prompts (default=false)")
-	stopCmd.Flags().BoolVar(&legacyStop, "legacy", false, "Use legacy application stop implementation")
 }
