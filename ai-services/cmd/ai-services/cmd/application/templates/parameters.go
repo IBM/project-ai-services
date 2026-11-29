@@ -40,7 +40,7 @@ func NewParametersCmd() *cobra.Command {
 				return fmt.Errorf("required flag(s) \"runtime\" not set")
 			}
 
-			return cmdcommon.InitRuntimeFlag(runtimeType)
+			return cmdcommon.InitAndValidateRuntime(runtimeType)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmd.SilenceUsage = true

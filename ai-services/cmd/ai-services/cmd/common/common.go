@@ -41,11 +41,11 @@ func ValidatePort(port int, name string) error {
 	return nil
 }
 
-// InitRuntimeFlag validates the runtime flag value and initialises
+// InitAndValidateRuntime validates the runtime flag value and initialises
 // vars.RuntimeFactory without checking platform support. Use it in commands
 // that only read catalog/template data and can run on any platform
 // (e.g. application model, image, templates).
-func InitRuntimeFlag(runtimeType string) error {
+func InitAndValidateRuntime(runtimeType string) error {
 	rt := types.RuntimeType(runtimeType)
 	if !rt.Valid() {
 		return fmt.Errorf("invalid runtime type: %s (must be 'podman' or 'openshift'). Please specify runtime using --runtime flag", runtimeType)
@@ -57,11 +57,11 @@ func InitRuntimeFlag(runtimeType string) error {
 	return nil
 }
 
-// InitAndValidateRuntimeFlag validates the runtime flag value, initialises
+// InitAndValidateRuntimeWithPlatformCheck validates the runtime flag value, initialises
 // vars.RuntimeFactory, and checks platform support. It must be called in
 // PreRunE before any code that reads vars.RuntimeFactory.
-func InitAndValidateRuntimeFlag(runtimeType string) error {
-	if err := InitRuntimeFlag(runtimeType); err != nil {
+func InitAndValidateRuntimeWithPlatformCheck(runtimeType string) error {
+	if err := InitAndValidateRuntime(runtimeType); err != nil {
 		return err
 	}
 

@@ -34,7 +34,7 @@ Examples:
 		PreRunE: func(cmd *cobra.Command, args []string) error {
 			cmd.SilenceUsage = true
 
-			return common.InitAndValidateRuntimeFlag(runtimeType)
+			return common.InitAndValidateRuntimeWithPlatformCheck(runtimeType)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return uninstall.Uninstall(cmd.Context(), cliutils.UninstallOptions{
