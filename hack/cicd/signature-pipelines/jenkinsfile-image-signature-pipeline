@@ -1,3 +1,28 @@
+import groovy.transform.Field
+
+// Single source of truth for the image names accepted by EXCLUDED_IMAGES. It is a script-level
+// variable (not an env var) because the 'parameters' block is evaluated before 'environment',
+// so only script-level variables can be used in the parameter description below.
+@Field List<String> IMAGE_NAMES = [
+    'service-base',
+    'chatbot-service',
+    'digitize-service',
+    'extract-service',
+    'summarize-service',
+    'similarity-service',
+    'translate-service',
+    'forecast-service',
+    'caddy',
+    'litellm',
+    'postgres',
+    'tools',
+    'ai-services',
+    'ai-services-mcp',
+    'catalog-ui',
+    'digitize-ui',
+    'chatbot-ui'
+]
+
 pipeline {
     agent { label 'onprem-ai-services-machine' }
 
@@ -9,32 +34,13 @@ pipeline {
         text(
             name: 'EXCLUDED_IMAGES',
             defaultValue: '',
-            description: '''List of images to exclude from building and signing (separated by spaces or new lines). Available image names:
-  service-base
-  chatbot-service
-  digitize-service
-  extract-service
-  summarize-service
-  similarity-service
-  translate-service
-  forecast-service
-  caddy
-  litellm
-  postgres
-  tools
-  vllm-rocm
-  ai-services
-  ai-services-mcp
-  catalog-ui
-  digitize-ui
-  chatbot-ui'''
+            description: """List of images to exclude from building and signing (separated by spaces or new lines). Available image names:
+  ${IMAGE_NAMES.join('\n  ')}"""
         )
     }
 
     environment {
-        // Directory paths
-        CERT_DIR = "/tmp/certs"
-        PUBLIC_ARTIFACTS_DIR = "/tmp/public-artifacts"
+        // Directory paths (CERT_DIR and PUBLIC_ARTIFACTS_DIR are defined in the 'Sign Images' stage)
         DOCKER_AGENT_PUBLIC_ARTIFACTS_DIR = '/home/jenkins/public-artifacts'
         HOME_DIR = '/home/jenkins'
         REPO_DIR = 'project-ai-services'
@@ -57,8 +63,19 @@ pipeline {
         stage('Checkout') {
             steps {
                 script {
+                    // Fail fast on invalid EXCLUDED_IMAGES before doing any work
+                    validateExcludedImages()
                     deleteDir()
                     checkoutRepository()
+                }
+            }
+        }
+
+        // Resolve the opensearch image once, while the repo is checked out, so later stages don't need another checkout
+        stage('Opensearch Image Lookup') {
+            steps {
+                script {
+                    env.ICR_OPENSEARCH_IMAGE = getOpensearchImage()
                 }
             }
         }
@@ -264,93 +281,108 @@ pipeline {
             }
         }
 
-        stage('Setup Certificates') {
+        // Everything that touches the certificates and signed artifacts runs in this one stage so it
+        // stays on a single node, and the stage's post block can clean up on that same node.
+        stage('Sign Images') {
             agent { label 'shared-x86-centos9' }
-            steps {
-                script {
-                    setupCerts()
-                }
-            }
-        }
 
-        stage('Generate Image List') {
-            agent { label 'shared-x86-centos9' }
-            steps {
-                script {
-                    generateImageList()
-                }
-            }
-        }
-
-        stage('Code Signing Agent') {
-            agent {
-                docker {
-                    label 'shared-x86-centos9'
-                    image "${env.AGENT_REGISTRY}/taas-docker-public/jonk/agent-jnlp:latest"
-                    registryCredentialsId 'jfrog'
-                    registryUrl "https://${env.AGENT_REGISTRY}"
-                    args """
-                    -e VERSION=${params.VERSION} \
-                    -e CODE_SIGNING_PFX_FILE=${env.HOME_DIR}/certs/cert.pfx \
-                    -e CODE_SIGNING_P12_PASSWORD=${PFX_CREDS} \
-                    -v ${CERT_DIR}:${env.HOME_DIR}/certs:z \
-                    -v ${PUBLIC_ARTIFACTS_DIR}:${DOCKER_AGENT_PUBLIC_ARTIFACTS_DIR}:z
-                    """
-                }
+            // Defined here (not at pipeline level) so ${WORKSPACE} is the signing node's workspace.
+            // Workspace-based paths keep concurrent runs from overwriting each other's files.
+            environment {
+                CERT_DIR = "${WORKSPACE}/certs"
+                PUBLIC_ARTIFACTS_DIR = "${WORKSPACE}/public-artifacts"
             }
 
             stages {
-                stage('Initialize Garasign') {
+                stage('Setup Certificates') {
                     steps {
                         script {
-                            initializeGaraClient()
+                            setupCerts()
                         }
                     }
                 }
 
-                stage('Export Certificates') {
+                stage('Generate Image List') {
                     steps {
                         script {
-                            exportPublicCertificates()
+                            generateImageList()
                         }
                     }
                 }
 
-                stage('Generate Signatures') {
-                    steps {
-                        script {
-                            cosignLogin()
-                            signImages()
+                stage('Code Signing Agent') {
+                    agent {
+                        docker {
+                            reuseNode true
+                            image "${env.AGENT_REGISTRY}/taas-docker-public/jonk/agent-jnlp:latest"
+                            registryCredentialsId 'jfrog'
+                            registryUrl "https://${env.AGENT_REGISTRY}"
+                            args """
+                            -e VERSION=${params.VERSION} \
+                            -e CODE_SIGNING_PFX_FILE=${env.HOME_DIR}/certs/cert.pfx \
+                            -e CODE_SIGNING_P12_PASSWORD=${PFX_CREDS} \
+                            -v ${CERT_DIR}:${env.HOME_DIR}/certs:z \
+                            -v ${PUBLIC_ARTIFACTS_DIR}:${DOCKER_AGENT_PUBLIC_ARTIFACTS_DIR}:z
+                            """
+                        }
+                    }
+
+                    stages {
+                        stage('Initialize Garasign') {
+                            steps {
+                                script {
+                                    initializeGaraClient()
+                                }
+                            }
+                        }
+
+                        stage('Export Certificates') {
+                            steps {
+                                script {
+                                    exportPublicCertificates()
+                                }
+                            }
+                        }
+
+                        stage('Generate Signatures') {
+                            steps {
+                                script {
+                                    cosignLogin()
+                                    signImages()
+                                }
+                            }
+                        }
+
+                        stage('Verify Signatures') {
+                            steps {
+                                script {
+                                    verifyImageSignatures()
+                                }
+                            }
                         }
                     }
                 }
 
-                stage('Verify Signatures') {
+                stage('Upload Artifacts') {
                     steps {
                         script {
-                            verifyImageSignatures()
+                            uploadArtifacts()
                         }
                     }
                 }
             }
-        }
 
-        stage('Upload Artifacts') {
-            agent { label 'shared-x86-centos9' }
-            steps {
-                script {
-                    uploadArtifacts()
+            post {
+                always {
+                    script {
+                        cleanup()
+                    }
                 }
             }
         }
     }
 
     post {
-        always {
-            script {
-                cleanup()
-            }
-        }
         success {
             echo "✓ Image signing pipeline completed successfully for version ${params.VERSION}"
         }
@@ -358,6 +390,21 @@ pipeline {
             echo "✗ Image signing pipeline failed for version ${params.VERSION}"
         }
     }
+}
+
+/**
+ * Fails the build if EXCLUDED_IMAGES contains a name that is not a known image, so that a typo
+ * (e.g. 'ai-service') is reported instead of silently building and signing that image.
+ * Valid names come from the IMAGE_NAMES list defined at the top of this file.
+ */
+def validateExcludedImages() {
+    def invalidImages = (params.EXCLUDED_IMAGES ?: '').tokenize().findAll { !IMAGE_NAMES.contains(it) }
+
+    if (invalidImages) {
+        error "Invalid value(s) in EXCLUDED_IMAGES: ${invalidImages.join(', ')}. Valid image names: ${IMAGE_NAMES.join(', ')}"
+    }
+
+    echo 'EXCLUDED_IMAGES validated successfully'
 }
 
 /**
@@ -378,10 +425,39 @@ def checkoutRepository() {
         git clone ${env.AI_SERVICES_REPO_URL}
         cd ${env.REPO_DIR}
         git checkout ${params.VERSION}
-        ls -lrt
     """
 
     echo '✓ Repository checked out successfully'
+}
+
+/**
+ * Returns the opensearch image to sign, read from the checked-out repo, or '' if none is found.
+ * The first reference found under ai-services/assets (values.yaml) is used.
+ */
+def getOpensearchImage() {
+    def opensearchImage = ''
+    dir(env.REPO_DIR) {
+        opensearchImage = sh(returnStdout: true, script: '''#!/bin/bash
+            set -euo pipefail
+
+            # Registry can be either icr.io/ai-services or icr.io/ai-services-cicd
+            grep -rhoE "icr[.]io/ai-services(-cicd)?/opensearch:[^[:space:]]+" ai-services/assets | sed -n '1p' || true
+        ''').trim()
+    }
+
+    if (!opensearchImage) {
+        // Do not fail the pipeline; mark the stage/build UNSTABLE (yellow) and continue without it.
+        // The empty value is filtered out of the image list in generateImageList().
+        echo 'opensearch image not found in ai-services/assets, skipping it'
+        unstable('Opensearch image not found in ai-services/assets')
+        return ''
+    }
+
+    // Override the opensearch registry to ai-services-cicd: signatures can only be
+    // published to the ai-services-cicd namespace, so the image must be referenced from there.
+    opensearchImage = opensearchImage.replace('icr.io/ai-services/opensearch', 'icr.io/ai-services-cicd/opensearch')
+    echo "Opensearch image to sign: ${opensearchImage}"
+    return opensearchImage
 }
 
 /**
@@ -575,28 +651,9 @@ def generateImageList() {
         env.ICR_TOOL_IMAGE,
         env.ICR_VLLM_ROCM_IMAGE,
         env.ICR_AI_SERVICES_IMAGE,
-        env.ICR_AI_SERVICES_MCP_IMAGE
+        env.ICR_AI_SERVICES_MCP_IMAGE,
+        env.ICR_OPENSEARCH_IMAGE
     ].findAll { it && it != 'null' }
-
-    // Add opensearch image path from values.yaml; the first reference found under ai-services/assets is used
-    def opensearchImage = ''
-    dir(env.REPO_DIR) {
-        opensearchImage = sh(returnStdout: true, script: '''#!/bin/bash
-            set -euo pipefail
-
-            # Registry can be either icr.io/ai-services or icr.io/ai-services-cicd
-            grep -rhoE "icr[.]io/ai-services(-cicd)?/opensearch:[^[:space:]]+" ai-services/assets | sed -n '1p' || true
-        ''').trim()
-    }
-    if (opensearchImage) {
-        // Override the opensearch registry to ai-services-cicd: signatures can only be
-        // published to the ai-services-cicd namespace, so the image must be referenced from there.
-        opensearchImage = opensearchImage.replace('icr.io/ai-services/opensearch', 'icr.io/ai-services-cicd/opensearch')
-        images.add(opensearchImage)
-        echo "Adding opensearch image for signing: ${opensearchImage}"
-    } else {
-        echo 'opensearch image not found in ai-services/assets, skipping it'
-    }
 
     def imageList = images.join('\n') + '\n'
 
