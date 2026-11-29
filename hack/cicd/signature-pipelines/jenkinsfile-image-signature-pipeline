@@ -1,6 +1,6 @@
 pipeline {
     agent { label 'onprem-ai-services-machine' }
-    
+
     parameters {
         string(
             name: 'VERSION',
@@ -30,7 +30,7 @@ pipeline {
   chatbot-ui'''
         )
     }
-    
+
     environment {
         // Directory paths
         CERT_DIR = "/tmp/certs"
@@ -38,21 +38,21 @@ pipeline {
         DOCKER_AGENT_PUBLIC_ARTIFACTS_DIR = '/home/jenkins/public-artifacts'
         HOME_DIR = '/home/jenkins'
         REPO_DIR = 'project-ai-services'
-        
+
         // Credentials
         PFX_CREDS = credentials('pfx-credentials')
-        
+
         // Registry configuration
-        REGISTRY = 'docker-na.artifactory.swg-devops.com'
+        AGENT_REGISTRY = 'docker-na.artifactory.swg-devops.com'
         ICR_REGISTRY = 'icr.io/ai-services-cicd'
         AI_SERVICES_REPO_URL = 'https://github.com/IBM/project-ai-services.git'
-        
+
         // Garasign configuration
         GARASIGN_CLIENT = '/opt/Garantir/bin/garasign'
         GARASIGN_MODULE_PATH = '/usr/local/lib/Garantir/GRS/libgrsp11.so'
         GARASIGN_SLOT_ID = '1'
     }
-    
+
     stages {
         stage('Checkout') {
             steps {
@@ -286,9 +286,9 @@ pipeline {
             agent {
                 docker {
                     label 'shared-x86-centos9'
-                    image "${env.REGISTRY}/taas-docker-public/jonk/agent-jnlp:latest"
+                    image "${env.AGENT_REGISTRY}/taas-docker-public/jonk/agent-jnlp:latest"
                     registryCredentialsId 'jfrog'
-                    registryUrl "https://${env.REGISTRY}"
+                    registryUrl "https://${env.AGENT_REGISTRY}"
                     args """
                     -e VERSION=${params.VERSION} \
                     -e CODE_SIGNING_PFX_FILE=${env.HOME_DIR}/certs/cert.pfx \
@@ -344,7 +344,7 @@ pipeline {
             }
         }
     }
-    
+
     post {
         always {
             script {
@@ -359,7 +359,6 @@ pipeline {
         }
     }
 }
-
 
 /**
  * Returns true if the given imageName is present in the EXCLUDED_IMAGES parameter.
@@ -382,9 +381,8 @@ def checkoutRepository() {
         ls -lrt
     """
 
-    echo "✓ Repository checked out successfully"
+    echo '✓ Repository checked out successfully'
 }
-
 
 /**
  * Exposes ICR_USERNAME and ICR_PASSWORD (from the icr-cicd-namespace-creds credential) as environment
@@ -425,7 +423,7 @@ def buildAndPublishImage(String imagePath, String imageName) {
     // Services are built from the shared services/ directory; other images from their own directory
     def makeFilePath = isService ? "${REPO_DIR}/services" : "${REPO_DIR}/${imagePath}"
 
-    println "Makefile path: ${makeFilePath}"
+    echo "Makefile path: ${makeFilePath}"
 
     // Makefile that must exist for this image: the per-service Makefile for services
     // (the shared services/Makefile always exists), the image's own Makefile otherwise
@@ -439,7 +437,7 @@ def buildAndPublishImage(String imagePath, String imageName) {
         def tag = sh(script: "make --no-print-directory -C ${makeFilePath} image-tag SERVICE=${serviceName}", returnStdout: true).trim()
         def icrImage = "${env.ICR_REGISTRY}/${imageName}:${tag}"
 
-        println "Image path: ${icrImage}"
+        echo "Image path: ${icrImage}"
 
         // Run the Makefile build and push targets to publish the image to ICR
         withIcrCredentials {
@@ -505,7 +503,7 @@ EOF
                     --push
             """
         }
-        
+
         echo "✓ Successfully built and pushed ARM64: ${icrImage}"
     }
     return icrImage
@@ -514,7 +512,7 @@ EOF
 def createToolsManifest() {
     def manifestImage = ''
     dir("${REPO_DIR}/images/tools/") {
-        echo "Creating multi-arch manifest for tools image..."
+        echo 'Creating multi-arch manifest for tools image...'
 
         withIcrCredentials {
             sh """
@@ -537,7 +535,7 @@ def createToolsManifest() {
 }
 
 def setupCerts() {
-    echo "Setting up certificate directory..."
+    echo 'Setting up certificate directory...'
 
     sh """
         mkdir -p ${env.CERT_DIR}
@@ -553,11 +551,11 @@ def setupCerts() {
         """
     }
 
-    echo "✓ Certificates prepared successfully"
+    echo '✓ Certificates prepared successfully'
 }
 
 def generateImageList() {
-    echo "Generating image list for signing..."
+    echo 'Generating image list for signing...'
 
     def images = [
         env.ICR_SERVICE_BASE_IMAGE,
@@ -599,7 +597,6 @@ def generateImageList() {
     } else {
         echo 'opensearch image not found in ai-services/assets, skipping it'
     }
-    
 
     def imageList = images.join('\n') + '\n'
 
@@ -664,24 +661,24 @@ def exportPublicCertificates() {
 }
 
 def signImages() {
-    echo "Signing images with Cosign..."
-    
+    echo 'Signing images with Cosign...'
+
     sh """
         set +x  # Disable command echoing for sensitive operations
-        
+
         # Retrieve PKCS11 token
         pkc_token=\$(cosign pkcs11-tool list-keys-uris \
             --module-path ${env.GARASIGN_MODULE_PATH} \
             --slot-id ${env.GARASIGN_SLOT_ID} 2>/dev/null | \
             grep pkcs11 | awk '{print \$2}')
-        
+
         if [ -z "\$pkc_token" ]; then
             echo "ERROR: Failed to retrieve PKCS11 token URI"
             exit 1
         fi
-        
+
         echo "✓ PKCS11 token retrieved successfully"
-        
+
         # Sign each image
         while IFS= read -r image; do
             if [ -n "\$image" ]; then
@@ -694,13 +691,13 @@ def signImages() {
                     \$image
             fi
         done < ${HOME_DIR}/certs/images.txt
-        
+
         echo "✓ All images signed successfully"
     """
 }
 
 def verifyImageSignatures() {
-    echo "Verifying image signatures with Cosign..."
+    echo 'Verifying image signatures with Cosign...'
 
     sh """
         set +x
@@ -737,7 +734,7 @@ def uploadArtifacts() {
 }
 
 def cleanup() {
-    echo "Cleaning up temporary directories..."
+    echo 'Cleaning up temporary directories...'
 
     sh """
         rm -rf ${env.CERT_DIR} || true
