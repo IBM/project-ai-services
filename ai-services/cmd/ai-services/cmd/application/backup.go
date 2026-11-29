@@ -80,9 +80,8 @@ Supported targets:
 		// Once precheck passes, silence usage for any later internal errors
 		cmd.SilenceUsage = true
 
-		// Derive the runtime from the application's Worker record in the catalog,
-		// or use --runtime directly if it was supplied.
-		rt, err := resolveRuntimeForApp(ctx, applicationName, runtimeType)
+		// Derive the runtime from the application's Worker record in the catalog.
+		rt, err := resolveRuntimeForApp(ctx, applicationName)
 		if err != nil {
 			return err
 		}

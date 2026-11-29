@@ -29,14 +29,8 @@ Arguments:
 	Example: `  # Display logs
   ai-services application logs rag --pod mypod
 
-  # Display logs with explicit runtime
-  ai-services application logs rag --pod mypod --runtime podman
-
   # Display logs from a specific container in a pod
-  ai-services application logs rag --pod mypod --container mycontainer
-
-  # Display logs from an OpenShift application
-  ai-services application logs rag --pod mypod --runtime openshift`,
+  ai-services application logs rag --pod mypod --container mycontainer`,
 	Args: cobra.ExactArgs(1),
 	PreRunE: func(cmd *cobra.Command, args []string) error {
 		if podName == "" {
@@ -55,7 +49,7 @@ Arguments:
 		ctx := cmd.Context()
 
 		// Resolve runtime and namespace from the catalog Worker record.
-		rt, err := resolveRuntimeForApp(ctx, applicationName, runtimeType)
+		rt, err := resolveRuntimeForApp(ctx, applicationName)
 		if err != nil {
 			return err
 		}

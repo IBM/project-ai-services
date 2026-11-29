@@ -9,7 +9,6 @@ import (
 	appTypes "github.com/project-ai-services/ai-services/internal/pkg/application/types"
 	catalogClient "github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
 	"github.com/project-ai-services/ai-services/internal/pkg/cli/utils"
-	"github.com/project-ai-services/ai-services/internal/pkg/runtime/types"
 )
 
 var (
@@ -33,9 +32,6 @@ Note:
 	Example: `  # Start an application (runtime resolved from worker)
   ai-services application start rag
 
-  # Start an application with explicit runtime
-  ai-services application start rag --runtime podman
-
   # Start an application and skip logs
   ai-services application start rag --skip-logs
 
@@ -52,11 +48,6 @@ Note:
   ai-services application start rag --yes`,
 	Args: cobra.ExactArgs(1),
 	PreRunE: func(cmd *cobra.Command, args []string) error {
-		// start is only supported for podman runtime.
-		if runtimeType != "" && runtimeType != string(types.RuntimeTypePodman) {
-			return fmt.Errorf("start is only supported for podman runtime")
-		}
-
 		var err error
 		startPodNames, err = cmd.Flags().GetStringSlice("pod")
 		if err != nil {
@@ -74,7 +65,7 @@ Note:
 		ctx := cmd.Context()
 
 		// Resolve runtime from the application's Worker record in the catalog.
-		rt, err := resolveRuntimeForApp(ctx, applicationName, runtimeType)
+		rt, err := resolveRuntimeForApp(ctx, applicationName)
 		if err != nil {
 			return err
 		}

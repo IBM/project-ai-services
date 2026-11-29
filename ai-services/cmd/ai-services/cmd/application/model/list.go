@@ -9,8 +9,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var templateName string
-
 var listCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List models for a given application template",

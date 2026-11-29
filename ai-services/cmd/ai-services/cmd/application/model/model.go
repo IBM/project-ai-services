@@ -34,7 +34,8 @@ This command provides subcommands to list and download models required by applic
 		},
 	}
 
-	runtimeType string
+	runtimeType  string
+	templateName string
 )
 
 func init() {

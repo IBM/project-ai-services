@@ -38,7 +38,7 @@ Please run the following commands and paste their output:
 ```bash
 ai-services bootstrap configure --runtime <runtime>
 ai-services bootstrap validate --runtime <runtime>
-ai-services application ps --runtime <runtime> -o wide
+ai-services application ps -o wide
 ```
 
 ## 📸 Screenshots / Logs

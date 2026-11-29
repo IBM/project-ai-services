@@ -8,11 +8,14 @@ import (
 	"github.com/spf13/cobra"
 
 	appTemplates "github.com/project-ai-services/ai-services/cmd/ai-services/cmd/application/templates"
+	cmdcommon "github.com/project-ai-services/ai-services/cmd/ai-services/cmd/common"
 	catalogClient "github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
 	catalogTypes "github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 	"github.com/project-ai-services/ai-services/internal/pkg/vars"
 )
+
+var runtimeType string
 
 var templatesCmd = &cobra.Command{
 	Use:   "templates",
@@ -34,11 +37,7 @@ var templatesCmd = &cobra.Command{
 	PreRunE: func(cmd *cobra.Command, args []string) error {
 		// --runtime is required for templates: listing templates uses the runtime
 		// to filter supported parameter sets.
-		if runtimeType == "" {
-			return fmt.Errorf("required flag(s) \"runtime\" not set")
-		}
-
-		return nil
+		return cmdcommon.InitAndValidateRuntime(runtimeType)
 	},
 	RunE: func(cmd *cobra.Command, args []string) error {
 		// Once precheck passes, silence usage for any *later* internal errors.
@@ -50,6 +49,8 @@ var templatesCmd = &cobra.Command{
 }
 
 func init() {
+	cmdcommon.ConfigureRuntimeFlag(templatesCmd, &runtimeType)
+
 	// Add parameters subcommand
 	templatesCmd.AddCommand(appTemplates.NewParametersCmd())
 }

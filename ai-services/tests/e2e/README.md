@@ -383,12 +383,12 @@ The Digitization API tests can be executed independently from the full E2E lifec
 
 - A RAG application with digitize service must already be running.
 - The application must be healthy.
-- The digitize service FQDN can be obtained from `ai-services application info <app-name> --runtime <runtime>`.
+- The digitize service FQDN can be obtained from `ai-services application info <app-name>`.
 
 - Verify the application exists:
 
 ```bash
-ai-services application info <app-name> --runtime <runtime>
+ai-services application info <app-name>
 ```
 
 If this command fails, the test run will fail.
@@ -416,7 +416,7 @@ The Similarity API tests validate the `similarity-api` service after the applica
 - A RAG application with similarity service must already be running.
 - The application must be healthy.
 - Document ingestion or digitization ingestion must be possible so the similarity index contains test data.
-- The similarity service FQDN can be obtained from `ai-services application info <app-name> --runtime <runtime>`.
+- The similarity service FQDN can be obtained from `ai-services application info <app-name>`.
 
 ## Command to Run Similarity API Tests Only
 

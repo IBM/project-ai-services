@@ -144,7 +144,6 @@ func CreateApp(
 	if params != "" {
 		args = append(args, "--params", params)
 	}
-	args = append(args, "--runtime", appRuntime)
 
 	return runCLI(ctx, cfg, "application create", args...)
 }
@@ -560,7 +559,6 @@ func ApplicationPS(
 	}
 
 	args = append(args, flags...)
-	args = append(args, "--runtime", appRuntime)
 
 	return runCLI(ctx, cfg, "application ps", args...)
 }
@@ -607,7 +605,6 @@ func StopAppWithPods(
 		"application", "stop", appName,
 		"--pod", strings.Join(pods, ","),
 		"--yes",
-		"--runtime", appRuntime,
 	}
 
 	output, err := runCLI(ctx, cfg, "application stop --pod", args...)
@@ -656,8 +653,6 @@ func StartApplication(
 	if opts.SkipLogs {
 		args = append(args, "--skip-logs")
 	}
-
-	args = append(args, "--runtime", appRuntime)
 
 	output, err := runCLI(ctx, cfg, "application start", args...)
 	logger.Infof("[CLI] Output: %s", output)
@@ -737,7 +732,6 @@ func DeleteApp(
 	args := []string{
 		"application", "delete", appName,
 		"--yes",
-		"--runtime", appRuntime,
 	}
 
 	return deleteAppWithArgs(ctx, cfg, appName, appRuntime, "application delete", args)
@@ -754,7 +748,6 @@ func DeleteAppSkipCleanup(
 		"application", "delete", appName,
 		"--skip-cleanup",
 		"--yes",
-		"--runtime", appRuntime,
 	}
 
 	return deleteAppWithArgs(ctx, cfg, appName, appRuntime, "application delete --skip-cleanup", args)
@@ -762,7 +755,7 @@ func DeleteAppSkipCleanup(
 
 // ApplicationInfo runs the 'application info' command.
 func ApplicationInfo(ctx context.Context, cfg *config.Config, appName string, appRuntime string) (string, error) {
-	return runCLI(ctx, cfg, "application info", "application", "info", appName, "--runtime", appRuntime)
+	return runCLI(ctx, cfg, "application info", "application", "info", appName)
 }
 
 // ApplicationBackup runs the 'application backup' command.
@@ -770,7 +763,6 @@ func ApplicationBackup(ctx context.Context, cfg *config.Config, appName string, 
 	args := []string{
 		"application", "backup", appName,
 		"--target", target,
-		"--runtime", appRuntime,
 	}
 	if filename != "" {
 		args = append(args, "--filename", filename)
@@ -784,7 +776,6 @@ func ApplicationRestore(ctx context.Context, cfg *config.Config, appName string,
 	args := []string{
 		"application", "restore", appName,
 		"--target", target,
-		"--runtime", appRuntime,
 		"--yes",
 	}
 	if filename != "" {
@@ -1051,7 +1042,6 @@ func ApplicationLogs(
 		args = append(args, "--container", containerNameOrID)
 	}
 
-	args = append(args, "--runtime", appRuntime)
 	logger.Infof("[CLI] Running: %s %s", cfg.AIServiceBin, strings.Join(args, " "))
 
 	cmd := exec.CommandContext(ctx, cfg.AIServiceBin, args...)
