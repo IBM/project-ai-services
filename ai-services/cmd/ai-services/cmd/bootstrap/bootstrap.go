@@ -53,7 +53,7 @@ func BootstrapCmd() *cobra.Command {
 func bootstrapPersistentPreRunE(cmd *cobra.Command, args []string) error {
 	cmd.SilenceUsage = true
 
-	if err := cmdcommon.InitAndValidateRuntimeFlag(runtimeType); err != nil {
+	if err := cmdcommon.InitAndValidateRuntimeWithPlatformCheck(runtimeType); err != nil {
 		return err
 	}
 

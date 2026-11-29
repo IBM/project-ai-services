@@ -31,7 +31,7 @@ This command provides subcommands to list and download models required by applic
 				return fmt.Errorf("required flag(s) \"runtime\" not set")
 			}
 
-			return cmdcommon.InitAndValidateRuntimeFlag(runtimeType)
+			return cmdcommon.InitAndValidateRuntime(runtimeType)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmd.Help()
