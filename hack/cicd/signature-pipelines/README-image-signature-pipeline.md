@@ -22,7 +22,7 @@ Run this pipeline after a new version has been released (a Git tag such as `v0.4
    | Parameter | Required | What to enter |
    |-----------|----------|---------------|
    | **VERSION** | Yes | The release to build and sign, for example `v0.4.0`. Type it exactly as the tag appears in GitHub, including the leading `v`. |
-   | **EXCLUDED_IMAGES** | No | Images you do **not** want to build and sign. Leave it empty to include everything. Separate names with spaces or new lines. |
+   | **EXCLUDED_IMAGES** | No | Images you do **not** want to build and sign. Leave it empty to include everything. Separate names with spaces or new lines. Only the names listed below are accepted. |
 
 4. Click **Build**.
 5. Wait for the run to finish. You can follow progress on the build page.
@@ -44,6 +44,8 @@ For example, to skip the UI images, enter:
 ```
 catalog-ui digitize-ui chatbot-ui
 ```
+
+The names are checked at the very start of the run. If any name is not in the list above (for example a typo such as `ai-service`), the run stops straight away with an error that shows the wrong value and the names that are allowed. Nothing is built or signed in that case.
 
 #### Example: build and sign only the `ai-services` image
 
@@ -72,13 +74,16 @@ Only `ai-services` is built and signed. The OpenSearch image is picked up from t
 
 ## What the pipeline does
 
-1. **Gets the code** for the version you entered.
-2. **Builds and publishes the images.** Most are built at the same time to save time. The `tools` image is built for three processor types and combined into one image.
-3. **Prepares the signing keys and certificates.**
-4. **Makes a list of the images to sign.** The OpenSearch image is found automatically from the project files.
-5. **Signs each image** in the list.
-6. **Checks the signatures** to make sure they are valid.
-7. **Saves the results** so you can download them from Jenkins.
+1. **Checks the excluded images.** It stops right away if **EXCLUDED_IMAGES** contains a name that is not recognised.
+2. **Gets the code** for the version you entered.
+3. **Looks up the OpenSearch image** in the project files. If it cannot be found, this step turns yellow and the run carries on without it.
+4. **Builds and publishes the images.** Most are built at the same time to save time. The `tools` image is built for three processor types and combined into one image. A service that has no build file of its own is skipped.
+5. **Prepares the signing keys and certificates.**
+6. **Makes a list of the images to sign**, made up of the images that were built plus the OpenSearch image.
+7. **Signs each image** in the list.
+8. **Checks the signatures** to make sure they are valid.
+9. **Saves the results** so you can download them from Jenkins.
+10. **Cleans up** the temporary signing files, even if an earlier step failed.
 
 ## Getting the results
 
@@ -107,7 +112,9 @@ A successful check prints details of the signature instead of an error.
 
 | Problem | What to do |
 |---------|------------|
+| The run stops at the first step with `Invalid value(s) in EXCLUDED_IMAGES` | One of the names you entered is not recognised. The error message lists the wrong value and the allowed names. Correct it and run again. |
 | The run stops at the first step and mentions the version or tag | The version you entered does not exist. Check the spelling, including the `v`, and confirm the tag exists in GitHub. |
-| The build is marked **Unstable** (yellow) | One or more images could not be built or published. Those images are left out and **not signed**. Open the **Console Output**, look for lines starting with `Failed to build and publish`, then run the pipeline again, or ask the CI/CD team for help. |
-| An image you expected is missing from the signed list | Check that its name is not in **EXCLUDED_IMAGES**. |
+| The build is marked **Unstable** (yellow) | Either an image could not be built or published, or the OpenSearch image was not found. Images that failed are left out and **not signed**. Open the **Console Output** and look for lines starting with `Failed to build and publish`, or for `opensearch image not found`. Then run the pipeline again, or ask the CI/CD team for help. |
+| The **Opensearch Image Lookup** step is yellow | No OpenSearch image was found in the project files for this version, so it is not signed. The other images are still signed. |
+| An image you expected is missing from the signed list | Check that its name is not in **EXCLUDED_IMAGES**. For a service image, also look in the **Console Output** for `Makefile not found`, which means that service has no build file for this version and was skipped. |
 | Run fails at any other step | Open the build's **Console Output**, find the step marked in red, and share the error with the CI/CD team. |
