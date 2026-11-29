@@ -404,20 +404,34 @@ def withIcrCredentials(Closure body) {
     }
 }
 
+/**
+ * Returns the path of the per-service Makefile, e.g. project-ai-services/services/forecast/Makefile.
+ *
+ * Service images are built through the shared services/Makefile, which delegates to
+ * services/<service>/Makefile. The shared Makefile always exists, so the per-service one
+ * must be checked separately to detect services that have no Makefile of their own.
+ */
+def getServiceMakefilePath(String serviceName) {
+    return "${REPO_DIR}/services/${serviceName}/Makefile"
+}
+
 def buildAndPublishImage(String imagePath, String imageName) {
-    def serviceName = ''
-    def makeFilePath = "${REPO_DIR}"
-    if (imagePath.startsWith('services/')) {
-        serviceName = imagePath.split('/')[1]
-        makeFilePath += '/services'
-    } else {
-        makeFilePath += "/${imagePath}"
-    }
+    def isService = imagePath.startsWith('services/')
+
+    // For services (e.g. services/forecast/) the service name is the second path segment;
+    // it is passed to the shared Makefile as SERVICE=<name>. Other images have no service name.
+    def serviceName = isService ? imagePath.split('/')[1] : ''
+
+    // Services are built from the shared services/ directory; other images from their own directory
+    def makeFilePath = isService ? "${REPO_DIR}/services" : "${REPO_DIR}/${imagePath}"
 
     println "Makefile path: ${makeFilePath}"
 
-    if (!fileExists("${makeFilePath}/Makefile")) {
-        echo "Makefile not found at ${makeFilePath}/Makefile, skipping build and publish for ${imageName}"
+    // Makefile that must exist for this image: the per-service Makefile for services
+    // (the shared services/Makefile always exists), the image's own Makefile otherwise
+    def requiredMakefile = isService ? getServiceMakefilePath(serviceName) : "${makeFilePath}/Makefile"
+    if (!fileExists(requiredMakefile)) {
+        echo "Makefile not found at ${requiredMakefile}, skipping build and publish for ${imageName}"
         return null
     }
 
@@ -577,6 +591,9 @@ def generateImageList() {
         ''').trim()
     }
     if (opensearchImage) {
+        // Override the opensearch registry to ai-services-cicd: signatures can only be
+        // published to the ai-services-cicd namespace, so the image must be referenced from there.
+        opensearchImage = opensearchImage.replace('icr.io/ai-services/opensearch', 'icr.io/ai-services-cicd/opensearch')
         images.add(opensearchImage)
         echo "Adding opensearch image for signing: ${opensearchImage}"
     } else {
