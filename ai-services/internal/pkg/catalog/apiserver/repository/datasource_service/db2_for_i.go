@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	mapepire "github.com/deady54/mapepire-go"
+	mapepire "github.com/Mapepire-IBMi/mapepire-go"
 	"github.com/gorilla/websocket"
 )
 

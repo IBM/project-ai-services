@@ -3,6 +3,7 @@ module github.com/project-ai-services/ai-services
 go 1.26.9
 
 require (
+	github.com/Mapepire-IBMi/mapepire-go v0.0.0-20261118005744-bd42bb8a3454
 	github.com/aws/aws-sdk-go-v2 v1.47.5
 	github.com/aws/aws-sdk-go-v2/credentials v1.20.13
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.107.2
@@ -12,7 +13,6 @@ require (
 	github.com/charmbracelet/huh v0.7.0
 	github.com/charmbracelet/lipgloss v1.1.0
 	github.com/creack/pty v1.1.24
-	github.com/deady54/mapepire-go v0.2.0
 	github.com/gin-gonic/gin v1.11.0
 	github.com/go-resty/resty/v2 v2.17.2
 	github.com/golang-jwt/jwt/v5 v5.3.1
