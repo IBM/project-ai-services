@@ -7,8 +7,8 @@ the API copies from the files that the worker wrote, see forecast.utils.job_file
 attempts and the ``forecasters`` row.
 
 Every function is blocking and runs in one transaction of its own: it opens a session, commits when
-it returns and rolls back when it raises. The orchestrator runs on the event loop, so it calls them
-through ``asyncio.to_thread``.
+it returns and rolls back when it raises. The orchestrator calls them directly: the database is
+dedicated to this service and the calls are short.
 """
 from datetime import datetime, timezone
 from typing import Optional

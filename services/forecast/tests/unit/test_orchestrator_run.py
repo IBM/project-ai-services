@@ -8,7 +8,6 @@ publish to the repository volume and the scratch directories are real, on a temp
 import asyncio
 import inspect
 import json
-import threading
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
@@ -239,39 +238,6 @@ def test_the_fake_database_has_the_signatures_of_the_real_module():
         assert list(inspect.signature(real).parameters) == list(inspect.signature(getattr(FakeRuns, name)).parameters)[1:], name
     used = {"start_job", "start_attempt", "read_training_job", "read_message", "set_result", "set_message", "mark_completed", "mark_failed"}
     assert used <= set(fakes)
-
-
-@pytest.mark.parametrize(
-    "loader, ending",
-    [((OK,), "mark_completed"), (((FAILS_FOR_GOOD, "gone"),), "mark_failed")],
-    ids=["a_run_that_completes", "a_run_that_fails"],
-)
-def test_no_database_call_runs_on_the_thread_of_the_event_loop(env, monkeypatch, loader, ending):
-    """The database layer is synchronous: on the loop it would stall the whole API while it waits."""
-    env.script(loader=loader)
-    threads = {}
-
-    def on_its_thread(name, function):
-        def call(*args):
-            threads.setdefault(name, set()).add(threading.get_ident())
-            return function(*args)
-
-        return call
-
-    for name in ("start_job", "start_attempt", "read_training_job", "read_message", "set_result", "set_message",
-                 "mark_completed", "mark_failed"):
-        monkeypatch.setattr(env.runs, name, on_its_thread(name, getattr(env.runs, name)))
-
-    async def run():
-        threads["loop"] = {threading.get_ident()}
-        await orchestrator.run_training(CONNECTOR_ID)
-
-    asyncio.run(run())
-
-    called = {name for name in threads if name != "loop"}
-    assert {"start_job", "start_attempt", "set_message", ending} <= called
-    for name in called:
-        assert not threads[name] & threads["loop"], name
 
 
 # ---------------------------------------------------------------------------
@@ -876,44 +842,26 @@ def test_a_cancel_during_the_load_unloads_and_removes_the_published_directory(en
 
 
 async def _cancel_while(env, monkeypatch, where):
-    """Cancel run_training while ``where`` ("start_job" or a process name) waits for ever."""
+    """Cancel run_training while the process named ``where`` waits for ever."""
     reached = asyncio.Event()
-    release = threading.Event()  # Lets the thread of start_job end, so that the loop can shut down.
+    scripted = env.processes
 
-    async def wait_for_ever():
-        reached.set()
-        await asyncio.Event().wait()
+    async def process(args, *, name, **kwargs):
+        if name == where:
+            reached.set()
+            await asyncio.Event().wait()
+        return await scripted(args, name=name, **kwargs)
 
-    if where == "start_job":
-        loop = asyncio.get_running_loop()
-
-        def start_job(connector_id):
-            loop.call_soon_threadsafe(reached.set)
-            release.wait(timeout=10)
-            return JOB_ID
-
-        monkeypatch.setattr(env.runs, "start_job", start_job)
-    else:
-        scripted = env.processes
-
-        async def process(args, *, name, **kwargs):
-            if name == where:
-                await wait_for_ever()
-            return await scripted(args, name=name, **kwargs)
-
-        monkeypatch.setattr(orchestrator, "run_process", process)
+    monkeypatch.setattr(orchestrator, "run_process", process)
 
     task = asyncio.ensure_future(orchestrator.run_training(CONNECTOR_ID))
     await reached.wait()
     task.cancel()
-    try:
-        with pytest.raises(asyncio.CancelledError):
-            await task
-    finally:
-        release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
 
 
-@pytest.mark.parametrize("where", ["start_job", "data loader", "training worker"])
+@pytest.mark.parametrize("where", ["data loader", "training worker"])
 def test_a_cancel_during_a_run_removes_its_scratch_directory_and_releases_the_lock(env, monkeypatch, where):
     asyncio.run(_cancel_while(env, monkeypatch, where))
 

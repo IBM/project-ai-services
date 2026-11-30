@@ -29,7 +29,7 @@ import shutil
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Awaitable, Callable, Optional
+from typing import Callable, Optional
 
 from sqlalchemy.exc import IntegrityError
 
@@ -97,12 +97,12 @@ def _describe(who: str, result: ProcessResult, limit_s: int, memory_limit_mb: Op
     return None
 
 
-async def _failed(
+def _failed(
     job_id: int,
     who: str,
     result: ProcessResult,
     limit_s: int,
-    reported: Callable[[], Awaitable[Optional[str]]],
+    reported: Callable[[], Optional[str]],
     memory_limit_mb: Optional[int] = None,
 ) -> AttemptFailure:
     """Turn the end of a failed process into an AttemptFailure, and store its message in jobs.message.
@@ -113,9 +113,9 @@ async def _failed(
     """
     stopped = _describe(who, result, limit_s, memory_limit_mb)
     permanent = result.exit_code == EXIT_PERMANENT and stopped is None
-    left = None if stopped else await reported()
+    left = None if stopped else reported()
     message = stopped or left or f"The {who} exited with code {result.exit_code}."
-    await asyncio.to_thread(runs.set_message, job_id, message)
+    runs.set_message(job_id, message)
     return AttemptFailure(message, permanent)
 
 
@@ -126,7 +126,7 @@ async def _attempt(job_id: int) -> Optional[AttemptFailure]:
     shutil.rmtree(scratch, ignore_errors=True)
     scratch.mkdir(mode=0o755, parents=True)
     # The message and the result of the attempt before must not outlive it.
-    await asyncio.to_thread(runs.start_attempt, job_id)
+    runs.start_attempt(job_id)
 
     data, model = scratch / "data.parquet", scratch / "model"
     loader_limit = config.connector_connect_timeout_s + config.connector_query_timeout_s + LOADER_GRACE_S
@@ -136,19 +136,17 @@ async def _attempt(job_id: int) -> Optional[AttemptFailure]:
         timeout_s=loader_limit,
     )
     if not loader.ok:
-        return await _failed(
-            job_id, "data loader", loader, loader_limit, lambda: asyncio.to_thread(runs.read_message, job_id)
-        )
+        return _failed(job_id, "data loader", loader, loader_limit, lambda: runs.read_message(job_id))
 
     try:
         # The job or its connector may be gone by now.
-        job = await asyncio.to_thread(runs.read_training_job, job_id)
+        job = runs.read_training_job(job_id)
     except PermanentFailure as exc:
-        await asyncio.to_thread(runs.set_message, job_id, str(exc))
+        runs.set_message(job_id, str(exc))
         return AttemptFailure(str(exc), permanent=True)
     job_file = await asyncio.to_thread(job_files.write_job, scratch, job)
     # The loader is done: say what the job is doing now.
-    await asyncio.to_thread(runs.set_message, job_id, _TRAINING)
+    runs.set_message(job_id, _TRAINING)
 
     worker_limit = config.default_time_limit_seconds + WORKER_GRACE_S
     worker = await run_process(
@@ -162,14 +160,14 @@ async def _attempt(job_id: int) -> Optional[AttemptFailure]:
     # The files are read once the process is gone, so nothing is written to them any more.
     result = await asyncio.to_thread(job_files.read_result, scratch)
     if result:
-        await asyncio.to_thread(runs.set_result, job_id, result)
+        runs.set_result(job_id, result)
     elif worker.ok:
         # The job still completes, but without metrics: say so, because nothing else shows it.
         logger.warning("Job %s: the training worker exited 0 but left no usable %s", job_id, job_files.RESULT_FILE)
     if not worker.ok:
-        return await _failed(
+        return _failed(
             job_id, "training worker", worker, worker_limit,
-            lambda: asyncio.to_thread(job_files.read_failure, scratch), config.worker_memory_limit_mb,
+            lambda: job_files.read_failure(scratch), config.worker_memory_limit_mb,
         )
     return None
 
@@ -236,9 +234,7 @@ async def _publish_and_load(connector_id: str, job_id: int, attempts: int) -> No
     )
     try:
         await _load_with_retries(name, job_id)
-        # A cancel here cannot stop the thread that writes the row: it may still commit it after the
-        # handler below has taken the forecaster away. Boot reconciliation (Story 10) removes such a row.
-        await asyncio.to_thread(runs.mark_completed, job_id, attempts)
+        runs.mark_completed(job_id, attempts)
     except BaseException:
         try:
             await unload_model(name)
@@ -248,9 +244,9 @@ async def _publish_and_load(connector_id: str, job_id: int, attempts: int) -> No
     # Retention (Story 10) is applied here, after the forecaster is loaded and recorded.
 
 
-async def _fail(job_id: int, message: str, attempts: int) -> None:
+def _fail(job_id: int, message: str, attempts: int) -> None:
     try:
-        await asyncio.to_thread(runs.mark_failed, job_id, message[:_MAX_MESSAGE_CHARS], attempts)
+        runs.mark_failed(job_id, message[:_MAX_MESSAGE_CHARS], attempts)
     except Exception:
         # The database is down. The job stays RUNNING until the boot recovery fails it.
         logger.exception("Could not mark job %s FAILED", job_id)
@@ -267,7 +263,7 @@ async def run_training(connector_id: str) -> None:
         return
     async with _lock:
         try:
-            job_id = await asyncio.to_thread(runs.start_job, connector_id)
+            job_id = runs.start_job(connector_id)
         except IntegrityError as exc:
             if _SINGLE_RUNNING_INDEX in str(exc.orig):
                 logger.warning("Training of connector %s skipped: another job is RUNNING", connector_id)
@@ -285,7 +281,7 @@ async def run_training(connector_id: str) -> None:
             attempts, failure = await _attempts(job_id)
             if failure is not None:
                 logger.error("Job %s failed after %s attempt(s): %s", job_id, attempts, failure.message)
-                await _fail(job_id, failure.message, attempts)
+                _fail(job_id, failure.message, attempts)
                 return
             # Not part of _attempts: the model is trained by now. A retry because Triton did not load it
             # would train it again, the longest step, to repeat a step that did not fail. So the load is
@@ -294,9 +290,9 @@ async def run_training(connector_id: str) -> None:
             logger.info("Job %s completed after %s attempt(s)", job_id, attempts)
         except TritonLoadError as exc:
             logger.error("Job %s failed: %s", job_id, exc)
-            await _fail(job_id, str(exc), attempts)
+            _fail(job_id, str(exc), attempts)
         except Exception as exc:
             logger.exception("Job %s failed", job_id)
-            await _fail(job_id, _UNEXPECTED_FAILURE.format(name=type(exc).__name__), attempts)
+            _fail(job_id, _UNEXPECTED_FAILURE.format(name=type(exc).__name__), attempts)
         finally:
             shutil.rmtree(_scratch(job_id), ignore_errors=True)
