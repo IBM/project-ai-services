@@ -15,6 +15,8 @@ dependencies:
 standalone: true
 datasource:
   required: true
+  allow_connect: false
+  allow_disconnect: false
   supported_providers:
     - db2_for_i
   max_connections: 1
