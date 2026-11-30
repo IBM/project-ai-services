@@ -4,14 +4,9 @@ import (
 	"context"
 	"fmt"
 	"net"
-	"time"
 
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
-)
-
-const (
-	sshDialTimeout = 10 * time.Second
 )
 
 // fileSystemTester implements ConnectionTester for SSH/SFTP-based file system sources.
@@ -44,14 +39,10 @@ func (t *fileSystemTester) TestConnection(ctx context.Context, params map[string
 
 	// ── 1. Network ────────────────────────────────────────────────────────────
 	addr := net.JoinHostPort(host, port)
-	dialer := &net.Dialer{Timeout: sshDialTimeout}
 
-	tcpConn, err := dialer.DialContext(ctx, "tcp", addr)
-	if err != nil {
-		return &ConnectionCheckError{
-			CheckType: ConnectionCheckNetwork,
-			Message:   fmt.Sprintf("TCP dial %s failed: %v", addr, err),
-		}
+	tcpConn, dialErr := dialTCP(ctx, host, port, connectionTestTimeout)
+	if dialErr != nil {
+		return dialErr
 	}
 
 	// Apply the remaining context deadline to the raw connection so every
@@ -76,7 +67,7 @@ func (t *fileSystemTester) TestConnection(ctx context.Context, params map[string
 		User:            username,
 		Auth:            []ssh.AuthMethod{ssh.PublicKeys(signer)},
 		HostKeyCallback: ssh.InsecureIgnoreHostKey(), // #nosec G106 — diagnostic probe; not used on the data path
-		Timeout:         sshDialTimeout,
+		Timeout:         connectionTestTimeout,
 	}
 
 	sshConn, chans, reqs, err := ssh.NewClientConn(tcpConn, addr, sshCfg)

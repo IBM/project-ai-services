@@ -52,6 +52,17 @@ type DatasourceService struct {
 	testers map[string]ConnectionTester
 }
 
+// DefaultTesters returns the ConnectionTester for every known datasource provider, keyed by
+// provider ID. It is the single registry of providers: add a new provider here and it is wired
+// into both the DatasourceService and the connector sync job.
+func DefaultTesters() map[string]ConnectionTester {
+	return map[string]ConnectionTester{
+		catalogconstants.DatasourceProviderObjectStorage: NewObjectStorageTester(),
+		catalogconstants.DatasourceProviderFileSystem:    NewFileSystemTester(),
+		catalogconstants.DatasourceProviderDb2ForI:       NewDb2ForITester(),
+	}
+}
+
 // NewDatasourceService creates a DatasourceService wired with all known provider testers.
 // encryptionKey is the AES-256 key used to encrypt sensitive credential fields; it is
 // injected by the caller (read from DB_ENCRYPTION_KEY at startup) rather than fetched
@@ -73,10 +84,7 @@ func NewDatasourceService(
 		catalogProvider: catalogProvider,
 		workerRegistry:  workerRegistry,
 		encryptionKey:   encryptionKey,
-		testers: map[string]ConnectionTester{
-			catalogconstants.DatasourceProviderObjectStorage: NewObjectStorageTester(),
-			catalogconstants.DatasourceProviderFileSystem:    NewFileSystemTester(),
-		},
+		testers:         DefaultTesters(),
 	}
 }
 
@@ -670,7 +678,7 @@ func (s *DatasourceService) validateServiceConstraints(ctx context.Context, link
 			return fmt.Errorf("failed to load catalog service %q: %w", svc.ServiceCatalogID, loadErr)
 		}
 
-		if err := validators.ValidateProviderSupported(catalogSvc, provider, svc.ServiceCatalogID); err != nil {
+		if err := validators.ValidateDatasourceProviderSupported(catalogSvc, provider, svc.ServiceCatalogID); err != nil {
 			return err
 		}
 
@@ -1335,8 +1343,9 @@ func (s *DatasourceService) ListApplicationDatasources(ctx context.Context, req 
 		return nil, &ValidationError{Code: http.StatusNotFound, Message: "application not found"}
 	}
 
-	// Fetch all connector IDs for this app so we can locate the service base URL.
-	allConnectorIDs, err := s.svcDepRepo.GetConnectorsByAppID(ctx, appID)
+	// Fetch all datasource connector IDs for this app so we can locate the service base URL.
+	// Remote model connectors are linked the same way and must not be picked as the datasource.
+	allConnectorIDs, err := s.svcDepRepo.GetConnectorsByAppID(ctx, appID, catalogconstants.ConnectorTypeDatasource)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list application connectors: %w", err)
 	}
