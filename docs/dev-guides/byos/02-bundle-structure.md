@@ -291,7 +291,7 @@ Any additional variable declared in `vars_file.yaml` under a `pods`, `containers
 ```markdown
 - {{ .SERVICE_NAME }} API is available at {{ .API_URL }}.
 
-- Run "ai-services application info {{ .AppName }} --runtime podman" to view live endpoint status.
+- Run "ai-services application info {{ .AppName }}" to view live endpoint status.
 ```
 
 **Example `info.md` — service with conditional status:**

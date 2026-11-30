@@ -10,19 +10,12 @@ import (
 	"github.com/spf13/cobra"
 	"go.yaml.in/yaml/v3"
 
-	"github.com/project-ai-services/ai-services/internal/pkg/application"
-	appTypes "github.com/project-ai-services/ai-services/internal/pkg/application/types"
 	catalogClient "github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
 	catalogTypes "github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	catalogUtils "github.com/project-ai-services/ai-services/internal/pkg/catalog/utils"
 	cliUtils "github.com/project-ai-services/ai-services/internal/pkg/cli/utils"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 	"github.com/project-ai-services/ai-services/internal/pkg/runtime/types"
-	"github.com/project-ai-services/ai-services/internal/pkg/vars"
-)
-
-var (
-	legacyInfo bool
 )
 
 var infoCmd = &cobra.Command{
@@ -35,19 +28,8 @@ Arguments:
 	`,
 	Example: `  # Display application information
   ai-services application info rag
-
-  # Display application information using the legacy path (requires --runtime)
-  ai-services application info rag --legacy --runtime podman
   `,
 	Args: cobra.ExactArgs(1),
-	PreRunE: func(cmd *cobra.Command, args []string) error {
-		// --runtime is only required for legacy info; the catalog path derives it from the Worker record.
-		if legacyInfo && runtimeType == "" {
-			return fmt.Errorf("required flag(s) \"runtime\" not set (required with --legacy)")
-		}
-
-		return nil
-	},
 	RunE: func(cmd *cobra.Command, args []string) error {
 		// fetch application name
 		applicationName := args[0]
@@ -57,30 +39,8 @@ Arguments:
 
 		ctx := cmd.Context()
 
-		// When legacyInfo is true, use the older/stable code path
-		if legacyInfo {
-			rt := vars.RuntimeFactory.GetRuntimeType()
-			// Create application instance using factory
-			factory := application.NewFactory(rt)
-			app, err := factory.Create(applicationName)
-			if err != nil {
-				return fmt.Errorf("failed to create application instance: %w", err)
-			}
-
-			opts := appTypes.InfoOptions{
-				Name: applicationName,
-			}
-
-			return app.Info(ctx, opts)
-		}
-
-		// Default: use new implementation using catalog
 		return renderApplicationInfo(ctx, applicationName)
 	},
-}
-
-func init() {
-	infoCmd.Flags().BoolVar(&legacyInfo, "legacy", false, "Use legacy application info implementation")
 }
 
 func renderApplicationInfo(ctx context.Context, appName string) error {
