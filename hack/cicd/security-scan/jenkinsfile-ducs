@@ -38,16 +38,21 @@ pipeline {
         }
         
         stage('Free Disk Space') {
-    steps {
-        sh '''#!/bin/bash
-            set -uo pipefail
-            echo "Before:"; df -h / | tail -n 1
-            podman image prune -af --filter "until=24h" || true
-            docker image prune -af --filter "until=24h" || true
-            echo "After:"; df -h / | tail -n 1
-        '''
-    }
-}
+            steps {
+                // A prune failure marks the stage and build UNSTABLE, then the pipeline continues
+                catchError(buildResult: 'UNSTABLE', stageResult: 'UNSTABLE') {
+                    sh '''#!/bin/bash
+                        set -uo pipefail
+                        rc=0
+                        echo "Before:"; df -h / | tail -n 1
+                        podman image prune -af --filter "until=24h" || { echo "podman image prune failed"; rc=1; }
+                        docker image prune -af --filter "until=24h" || { echo "docker image prune failed"; rc=1; }
+                        echo "After:"; df -h / | tail -n 1
+                        exit $rc
+                    '''
+                }
+            }
+        }
 
         stage('Clone AI Services') {
             // The repo is only needed to discover images, so skip it when BRANCH is not set
