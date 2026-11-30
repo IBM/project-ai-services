@@ -595,7 +595,9 @@ LEAKY_HOST, LEAKY_USER, LEAKY_TEXT = "db2-prod.internal.example", "SVC_BATCH", "
 
 
 def _leaky_client(conn=None):
-    return Db2Client(LEAKY_HOST, "db", LEAKY_USER, "secret", port=8076, custom_connection=conn)
+    return Db2Client(
+        LEAKY_HOST, "db", LEAKY_USER, "secret", port=8076, allow_insecure_connection=True, custom_connection=conn
+    )
 
 
 def _assert_clean(error, cause_has):
