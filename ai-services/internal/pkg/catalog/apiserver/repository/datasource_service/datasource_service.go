@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -56,6 +57,17 @@ type DatasourceService struct {
 	dataProviders map[string]DatasourceDataProvider
 }
 
+// DefaultTesters returns the ConnectionTester for every known datasource provider, keyed by
+// provider ID. It is the single registry of providers: add a new provider here and it is wired
+// into both the DatasourceService and the connector sync job.
+func DefaultTesters() map[string]ConnectionTester {
+	return map[string]ConnectionTester{
+		catalogconstants.DatasourceProviderObjectStorage: NewObjectStorageTester(),
+		catalogconstants.DatasourceProviderFileSystem:    NewFileSystemTester(),
+		catalogconstants.DatasourceProviderDb2ForI:       NewDb2ForITester(),
+	}
+}
+
 // NewDatasourceService creates a DatasourceService wired with all known provider testers.
 // encryptionKey is the AES-256 key used to encrypt sensitive credential fields; it is
 // injected by the caller (read from DB_ENCRYPTION_KEY at startup) rather than fetched
@@ -77,11 +89,7 @@ func NewDatasourceService(
 		catalogProvider: catalogProvider,
 		workerRegistry:  workerRegistry,
 		encryptionKey:   encryptionKey,
-		testers: map[string]ConnectionTester{
-			catalogconstants.DatasourceProviderObjectStorage: NewObjectStorageTester(),
-			catalogconstants.DatasourceProviderFileSystem:    NewFileSystemTester(),
-			catalogconstants.DatasourceProviderDb2ForI:       NewDb2ForITester(),
-		},
+		testers:         DefaultTesters(),
 		dataProviders: map[string]DatasourceDataProvider{
 			catalogconstants.DatasourceProviderDb2ForI: NewDb2ForIDataProvider(),
 		},
@@ -295,17 +303,81 @@ func (s *DatasourceService) DeleteDatasource(ctx context.Context, id uuid.UUID) 
 	return nil
 }
 
+func (s *DatasourceService) resolveServiceProviders(serviceType, provider string) ([]string, bool, error) {
+	if serviceType == "" {
+		if provider != "" {
+			return []string{provider}, false, nil
+		}
+
+		return nil, false, nil
+	}
+
+	if s.catalogProvider == nil {
+		return nil, false, &ValidationError{
+			Code:    http.StatusInternalServerError,
+			Message: "catalog provider not configured",
+		}
+	}
+
+	svc, err := s.catalogProvider.LoadService(serviceType)
+	if err != nil {
+		return nil, false, validators.BadRequest("invalid service_type %q; service not found", serviceType)
+	}
+
+	if svc.Datasource == nil {
+		return nil, true, nil
+	}
+
+	supported := svc.Datasource.SupportedProviders
+	if len(supported) == 0 {
+		if provider != "" {
+			return []string{provider}, false, nil
+		}
+
+		return nil, false, nil
+	}
+
+	if provider != "" {
+		if !slices.Contains(supported, provider) {
+			return nil, true, nil
+		}
+
+		return []string{provider}, false, nil
+	}
+
+	return supported, false, nil
+}
+
+func emptyDatasourceList(page, pageSize int) *apimodels.DatasourceListResponse {
+	return &apimodels.DatasourceListResponse{
+		Data: []apimodels.DatasourceResponse{},
+		Pagination: catalogtypes.PaginationMetadata{
+			Page:     page,
+			PageSize: pageSize,
+			HasPrev:  page > 1,
+		},
+	}
+}
+
 // ListDatasources returns a paginated list of datasource connectors, optionally filtered
-// by status and provider. Pagination mirrors the application and bundle list patterns:
+// by status, provider, and service compatibility. Pagination mirrors the application and bundle list patterns:
 // uses repository.ConnectorFilters with Limit/Offset derived from Page/PageSize.
 func (s *DatasourceService) ListDatasources(ctx context.Context, req apimodels.ListDatasourcesRequest) (*apimodels.DatasourceListResponse, error) {
+	providers, emptyResult, err := s.resolveServiceProviders(req.ServiceType, req.Provider)
+	if err != nil {
+		return nil, err
+	}
+	if emptyResult {
+		return emptyDatasourceList(req.Page, req.PageSize), nil
+	}
+
 	filters := &dbrepo.ConnectorFilters{
-		Type:     catalogconstants.ConnectorTypeDatasource,
-		Status:   dbmodels.ConnectorStatus(req.Status),
-		Provider: req.Provider,
-		Search:   req.Search,
-		Limit:    req.PageSize,
-		Offset:   (req.Page - 1) * req.PageSize,
+		Type:      catalogconstants.ConnectorTypeDatasource,
+		Status:    dbmodels.ConnectorStatus(req.Status),
+		Providers: providers,
+		Search:    req.Search,
+		Limit:     req.PageSize,
+		Offset:    (req.Page - 1) * req.PageSize,
 	}
 
 	totalCount, err := s.connectorRepo.GetCount(ctx, filters)
@@ -448,10 +520,9 @@ func (s *DatasourceService) buildConnectedApplications(ctx context.Context, conn
 // Results are returned per datasource. At least one eligible service must exist; the call
 // returns 422 if none are found.
 //
-// This method is the single reusable core for both:
-//   - the PUT /applications/:id/datasources HTTP endpoint (post-creation connect)
-//   - the app-creation flow where datasources are pre-attached at deploy time.
-func (s *DatasourceService) ConnectDatasourcesToApplication(ctx context.Context, applicationID uuid.UUID, userID string, datasourceIDs []uuid.UUID) (*apimodels.ConnectDatasourcesResponse, error) {
+// Pass catalogtypes.EnforceAllowConnect for the HTTP connect endpoint or
+// catalogtypes.SkipAllowConnect for the application-creation deploy path.
+func (s *DatasourceService) ConnectDatasourcesToApplication(ctx context.Context, applicationID uuid.UUID, userID string, datasourceIDs []uuid.UUID, policy catalogtypes.ConnectPolicy) (*apimodels.ConnectDatasourcesResponse, error) {
 	// Verify application exists and ownership.
 	app, err := appservice.LoadAppWithOwnership(ctx, s.appRepo, applicationID, userID)
 	if err != nil {
@@ -465,6 +536,13 @@ func (s *DatasourceService) ConnectDatasourcesToApplication(ctx context.Context,
 		return nil, &ValidationError{
 			Code:    http.StatusUnprocessableEntity,
 			Message: "no eligible running service with an API endpoint found in application",
+		}
+	}
+
+	// Guard: for the connect API, reject if any eligible service does not permit post-creation connect.
+	if policy == catalogtypes.EnforceAllowConnect {
+		if err := s.checkAllowConnect(linkedServices); err != nil {
+			return nil, err
 		}
 	}
 
@@ -889,7 +967,8 @@ func (s *DatasourceService) GetApplicationDatasource(ctx context.Context, applic
 //  2. Verify the datasource exists — return 404 if not.
 //  3. Query service_dependencies for (datasourceID, applicationID) to confirm the datasource
 //     is actually connected. Return 404 if no rows are found.
-//  4. For each confirmed row, call DELETE /v1/connectors/{id} on the Digitize endpoint,
+//  4. Guard: reject if any linked service does not permit disconnect (allow_disconnect == false).
+//  5. For each confirmed row, call DELETE /v1/connectors/{id} on the Digitize endpoint,
 //     then remove the service_dependency row.
 func (s *DatasourceService) DisconnectDatasourcesFromApplication(ctx context.Context, applicationID uuid.UUID, userID string, datasourceID uuid.UUID) error {
 	// Step 1: verify application exists and ownership.
@@ -921,6 +1000,11 @@ func (s *DatasourceService) DisconnectDatasourcesFromApplication(ctx context.Con
 			Code:    http.StatusNotFound,
 			Message: fmt.Sprintf("datasource %s is not connected to application %s", datasourceID, applicationID),
 		}
+	}
+
+	// Step 4: guard — reject before any downstream call if any service blocks disconnect.
+	if err := s.checkAllowDisconnect(appLinked); err != nil {
+		return err
 	}
 
 	// Resolve proxier once from the already-loaded app.
@@ -957,6 +1041,40 @@ func (s *DatasourceService) disconnectOneDatasource(ctx context.Context, proxy h
 
 		if err := s.svcDepRepo.RemoveDependency(ctx, svc.ServiceID, datasourceID); err != nil {
 			logger.ErrorfCtx(ctx, "failed to remove connector dependency for service %s: %v", svc.ServiceID, err)
+		}
+	}
+
+	return nil
+}
+
+// checkAllowConnect returns an error if any service in the list fails to load from the catalog
+// or has allow_connect == false in its catalog datasource settings.
+func (s *DatasourceService) checkAllowConnect(services []dbrepo.LinkedServiceRow) error {
+	for _, svc := range services {
+		catalogSvc, loadErr := s.catalogProvider.LoadService(svc.ServiceCatalogID)
+		if loadErr != nil {
+			return fmt.Errorf("failed to load catalog service %q: %w", svc.ServiceCatalogID, loadErr)
+		}
+
+		if catalogSvc.Datasource != nil && !catalogSvc.Datasource.CanConnect() {
+			return validators.Unprocessable("service %q does not allow post-creation datasource connect", svc.ServiceCatalogID)
+		}
+	}
+
+	return nil
+}
+
+// checkAllowDisconnect returns an error if any service in the list fails to load from the catalog
+// or has allow_disconnect == false in its catalog datasource settings.
+func (s *DatasourceService) checkAllowDisconnect(services []dbrepo.LinkedServiceRow) error {
+	for _, svc := range services {
+		catalogSvc, loadErr := s.catalogProvider.LoadService(svc.ServiceCatalogID)
+		if loadErr != nil {
+			return fmt.Errorf("failed to load catalog service %q: %w", svc.ServiceCatalogID, loadErr)
+		}
+
+		if catalogSvc.Datasource != nil && !catalogSvc.Datasource.CanDisconnect() {
+			return validators.Unprocessable("service %q does not allow datasource disconnect", svc.ServiceCatalogID)
 		}
 	}
 

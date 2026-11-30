@@ -828,15 +828,6 @@ var _ = ginkgo.Describe("AI Services End-to-End Tests", ginkgo.Ordered, func() {
 			// Refresh the catalog token before create - the 15-min TTL may have elapsed.
 			catalogLoginWithDiscovery(ctx, true)
 
-			cliOptions := cli.CreateOptions{
-				// In a sanity run models were already downloaded in a prior full e2e
-				// run or pre-staged on the machine. Skipping in-create model download
-				// removes the concurrent I/O from model-download containers running
-				// alongside component pod deployments, which prevents podman socket
-				// saturation on resource-constrained machines.
-				SkipModelDownload: isSanityRun(),
-				ImagePullPolicy:   "IfNotPresent",
-			}
 			// Handle different templates
 			if templateName == "rag" {
 				pods := []string{"backend", "ui", "db"}
@@ -848,7 +839,6 @@ var _ = ginkgo.Describe("AI Services End-to-End Tests", ginkgo.Ordered, func() {
 					createParams,
 					backendPort,
 					uiPort,
-					cliOptions,
 					pods,
 					appRuntime,
 				)
@@ -877,7 +867,6 @@ var _ = ginkgo.Describe("AI Services End-to-End Tests", ginkgo.Ordered, func() {
 					appName,
 					templateName,
 					createParams,
-					cliOptions,
 					appRuntime,
 				)
 				gomega.Expect(err).NotTo(gomega.HaveOccurred())
@@ -3587,6 +3576,10 @@ var _ = ginkgo.Describe("AI Services End-to-End Tests", ginkgo.Ordered, func() {
 			digitizeDocName = doc.Name
 			digitizeDocStatus = doc.Status
 
+			preBackupContent, err := digitization.GetDocumentContent(ctx, digitizeBaseURL, digitizeDocID)
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+			gomega.Expect(preBackupContent.Result).NotTo(gomega.BeNil())
+
 			// Ingest test_doc.pdf AFTER digitization so OpenSearch is populated for
 			// the RAG queries below. Digitization has already recorded the file, so
 			// ingestion re-processes it without conflict (different operation type).
@@ -3638,10 +3631,6 @@ var _ = ginkgo.Describe("AI Services End-to-End Tests", ginkgo.Ordered, func() {
 				createParams,
 				backendPort,
 				uiPort,
-				cli.CreateOptions{
-					SkipModelDownload: false,
-					ImagePullPolicy:   "IfNotPresent",
-				},
 				[]string{"backend", "ui", "db"},
 				appRuntime,
 			)
@@ -3679,6 +3668,12 @@ var _ = ginkgo.Describe("AI Services End-to-End Tests", ginkgo.Ordered, func() {
 			gomega.Expect(restoredDocs.Data).NotTo(gomega.BeEmpty())
 			gomega.Expect(restoredDocs.Data[0].Name).To(gomega.Equal(digitizeDocName))
 			gomega.Expect(restoredDocs.Data[0].Status).To(gomega.Equal(digitizeDocStatus))
+
+			ginkgo.By("verifying digitized content was restored")
+			restoredContent, err := digitization.GetDocumentContent(ctx, restoredDigitizeBaseURL, digitizeDocID)
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+			gomega.Expect(restoredContent.OutputFormat).To(gomega.Equal(preBackupContent.OutputFormat))
+			gomega.Expect(restoredContent.Result).To(gomega.Equal(preBackupContent.Result))
 
 			restoredRAGBaseURL, err := cli.GetBaseURL(restoredInfoOutput, backendPort)
 			gomega.Expect(err).NotTo(gomega.HaveOccurred())
@@ -3809,6 +3804,10 @@ var _ = ginkgo.Describe("AI Services End-to-End Tests", ginkgo.Ordered, func() {
 					gomega.Expect(docErr).NotTo(gomega.HaveOccurred())
 					osDigitizeDocName = osDoc.Name
 					osDigitizeDocStatus = osDoc.Status
+
+					osPreBackupContent, contentErr := digitization.GetDocumentContent(specCtx, osDigitizeURL, osDigitizeDocID)
+					gomega.Expect(contentErr).NotTo(gomega.HaveOccurred())
+					gomega.Expect(osPreBackupContent.Result).NotTo(gomega.BeNil())
 					logger.Infof("[OPENSHIFT-BR] Seeded digitize job=%s doc=%s", osDigitizeJobID, osDigitizeDocName)
 
 					// Runs after digitization so test_doc.pdf is already in the digitize
@@ -3872,10 +3871,6 @@ var _ = ginkgo.Describe("AI Services End-to-End Tests", ginkgo.Ordered, func() {
 						osRestoreAppName,
 						templateName,
 						createParams,
-						cli.CreateOptions{
-							SkipModelDownload: false,
-							ImagePullPolicy:   "IfNotPresent",
-						},
 						appRuntime,
 					)
 					gomega.Expect(createErr).NotTo(gomega.HaveOccurred())
@@ -3931,6 +3926,12 @@ var _ = ginkgo.Describe("AI Services End-to-End Tests", ginkgo.Ordered, func() {
 					gomega.Expect(restoredDocs.Data[0].Name).To(gomega.Equal(osDigitizeDocName))
 					gomega.Expect(restoredDocs.Data[0].Status).To(gomega.Equal(osDigitizeDocStatus))
 					logger.Infof("[OPENSHIFT-BR] Digitize document %s restored successfully", osDigitizeDocName)
+
+					ginkgo.By("verifying digitized content was restored")
+					osRestoredContent, contentErr := digitization.GetDocumentContent(specCtx, restoredDigitizeURL, osDigitizeDocID)
+					gomega.Expect(contentErr).NotTo(gomega.HaveOccurred())
+					gomega.Expect(osRestoredContent.OutputFormat).To(gomega.Equal(osPreBackupContent.OutputFormat))
+					gomega.Expect(osRestoredContent.Result).To(gomega.Equal(osPreBackupContent.Result))
 
 					ginkgo.By("verifying RAG responses match pre-backup responses")
 					for _, p := range osRAGPrompts {

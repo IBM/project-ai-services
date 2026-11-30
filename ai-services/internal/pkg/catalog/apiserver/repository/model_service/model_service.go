@@ -15,14 +15,13 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/models/helpers"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/models/keys"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/models/list"
+	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/models/ps"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/worker"
 	catalogclient "github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 	dbmodels "github.com/project-ai-services/ai-services/internal/pkg/catalog/db/models"
 	dbrepo "github.com/project-ai-services/ai-services/internal/pkg/catalog/db/repository"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/validators"
-	runtimeTypes "github.com/project-ai-services/ai-services/internal/pkg/runtime/types"
-	"github.com/project-ai-services/ai-services/internal/pkg/vars"
 )
 
 // ModelService implements the ModelServiceInterface for model management.
@@ -53,6 +52,7 @@ type ModelService struct {
 	lister           *list.Lister
 	getter           *get.Getter
 	keys             *keys.Manager
+	psGetter         *ps.StatusGetter
 	deletionPlanner  *deletion.Planner
 	deletionExecutor *deletion.Executor
 }
@@ -79,10 +79,11 @@ func NewModelService(
 		modelRepo:        modelRepo,
 		catalogProvider:  catalogProvider,
 		planner:          modelsvc.NewModelPlanner(catalogProvider, workers),
-		executor:         modelsvc.NewModelExecutor(componentRepo, connectorRepo, litellmClient),
+		executor:         modelsvc.NewModelExecutor(componentRepo, connectorRepo, litellmClient, catalogclient.NewVLLMClient()),
 		lister:           list.New(modelRepo, svcDepRepo, catalogProvider),
 		getter:           get.New(svcDepRepo, catalogProvider, gatewayPublicEndpoint),
 		keys:             keys.NewManager(litellmClient),
+		psGetter:         ps.New(workers),
 		deletionPlanner:  deletion.NewPlanner(catalogProvider, workers),
 		deletionExecutor: deletion.NewExecutor(componentRepo, connectorRepo, litellmClient),
 	}
@@ -93,11 +94,6 @@ func NewModelService(
 // Errors of type *validators.ValidationError carry the HTTP status to return; any other error is
 // an internal failure.
 func (s *ModelService) CreateModel(ctx context.Context, req apimodels.CreateModelRequest) (*apimodels.CreateModelResponse, error) {
-	// Fail fast: models (local and remote) are not supported when the control plane runs on OpenShift.
-	if vars.RuntimeFactory != nil && vars.RuntimeFactory.GetRuntimeType() == runtimeTypes.RuntimeTypeOpenShift {
-		return nil, validators.BadRequest("models are unsupported on openshift runtime")
-	}
-
 	if err := s.validateCreateRequest(ctx, req); err != nil {
 		return nil, err
 	}
@@ -189,6 +185,16 @@ func (s *ModelService) GetModelByID(ctx context.Context, id uuid.UUID, createdBy
 	return s.getter.Detail(ctx, row)
 }
 
+// GetModelPS returns the process and pod status for a model, local or remote.
+func (s *ModelService) GetModelPS(ctx context.Context, id uuid.UUID, createdBy string) (*apimodels.ModelPSResponse, error) {
+	row, err := s.ownedModel(ctx, id, createdBy)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.psGetter.GetPS(ctx, row)
+}
+
 // GenerateModelKey generates the public LiteLLM key of the model identified by id. See
 // keys.Manager.Generate.
 //
@@ -196,10 +202,6 @@ func (s *ModelService) GetModelByID(ctx context.Context, id uuid.UUID, createdBy
 // nothing is revoked or generated before the check passes. Errors of type *validators.ValidationError
 // carry the HTTP status to return; any other error is an internal failure.
 func (s *ModelService) GenerateModelKey(ctx context.Context, id uuid.UUID, createdBy string) (*apimodels.GenerateModelKeyResponse, error) {
-	if vars.RuntimeFactory != nil && vars.RuntimeFactory.GetRuntimeType() == runtimeTypes.RuntimeTypeOpenShift {
-		return nil, validators.BadRequest("models are unsupported on openshift runtime")
-	}
-
 	row, err := s.ownedModel(ctx, id, createdBy)
 	if err != nil {
 		return nil, err

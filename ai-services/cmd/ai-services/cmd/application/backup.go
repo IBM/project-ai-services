@@ -27,7 +27,8 @@ Arguments:
 
 Supported targets:
   - opensearch: Backup OpenSearch indices and data (Podman and OpenShift)
-  - digitize:   Backup digitize metadata (jobs and documents) (Podman and OpenShift)`,
+  - digitize:   Backup digitization and ingestion metadata (jobs, documents and checksums)
+                along with the digitized output files (json/md/txt) (Podman and OpenShift).`,
 	Example: `  # Backup OpenSearch data
 	 ai-services application backup myapp --target opensearch
 
@@ -79,9 +80,8 @@ Supported targets:
 		// Once precheck passes, silence usage for any later internal errors
 		cmd.SilenceUsage = true
 
-		// Derive the runtime from the application's Worker record in the catalog,
-		// or use --runtime directly if it was supplied.
-		rt, err := resolveRuntimeForApp(ctx, applicationName, runtimeType)
+		// Derive the runtime from the application's Worker record in the catalog.
+		rt, err := resolveRuntimeForApp(ctx, applicationName)
 		if err != nil {
 			return err
 		}

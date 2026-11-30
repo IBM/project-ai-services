@@ -29,6 +29,20 @@ export interface AboutSection {
   sections?: AboutSectionItem[];
 }
 
+export interface CatalogAboutSubSection {
+  title: string;
+  value: string;
+}
+
+export interface CatalogAboutSection {
+  title: string;
+  value?: string;
+  values?: string[] | CatalogAboutSubSection[];
+  sections?: CatalogAboutSection[];
+  ctaLabel?: string;
+  url?: string;
+}
+
 export interface ArchitectureDetailsResponse {
   id: string;
   name: string;
@@ -496,8 +510,17 @@ export interface ParamProperty {
   };
   minItems?: number;
   uniqueItems?: boolean;
+  /** Bounds for integer/number fields */
+  minimum?: number;
+  maximum?: number;
   /** Carbon UI extension — the section heading this field belongs to */
   "ui:section"?: string;
+  "x-ui-controlled-by"?: string;
+  "x-ui-hide-when-checked"?: boolean;
+  /** Field is mandatory whenever it is visible, even if not in `required` */
+  "x-ui-required-when-visible"?: boolean;
+  /** Optional field is always rendered inline instead of behind "Add prefix +" */
+  "x-ui-always-visible"?: boolean;
 }
 
 /** Full response from GET /api/v1/connectors/datasource/providers/:id/params */
@@ -513,7 +536,7 @@ export interface ConnectorParamsSchema {
 export interface CreateDatasourceRequest {
   name: string;
   provider_id: string;
-  params: Record<string, string | string[]>;
+  params: Record<string, string | string[] | boolean | number>;
 }
 
 /** POST /datasources — response body */
@@ -583,7 +606,7 @@ export interface DataSourceDetailResponse {
 
 /** PATCH /datasources/:id — update authentication key request */
 export interface UpdateDataSourceAuthRequest {
-  params: Record<string, string | string[]>;
+  params: Record<string, string | string[] | boolean>;
 }
 
 // Matches backend ConnectDatasourcesResponse (PUT /applications/:id/datasources → 207).
@@ -609,21 +632,10 @@ export interface ModelWorker {
   runtime_type: string;
 }
 
-export interface ModelProfileParams {
-  resources?: {
-    memory?: number;
-    accelerators?: Record<string, number>;
-  };
-  maxModelLen?: number;
-  maxBatchSize?: number;
-  shmSize?: string;
-}
-
 export interface ModelProfile {
   id: string;
   name: string;
   description: string;
-  params?: ModelProfileParams;
 }
 
 export interface ModelComponentType {
@@ -647,6 +659,16 @@ export interface CatalogModel {
   providers: CatalogModelProvider[];
 }
 
+export interface CatalogModelDetails {
+  id: string;
+  name: string;
+  component_type: ModelComponentType;
+  certified_by: string;
+  license?: string;
+  description: string;
+  about?: CatalogAboutSection[];
+}
+
 export interface ModelDeployment {
   id: string;
   deployment_type: "local" | "remote";
@@ -655,9 +677,8 @@ export interface ModelDeployment {
   provider: ModelProvider;
   worker: ModelWorker | null;
   model: string;
-  profile: ModelProfile | null;
-  api_base?: string;
-  project_id?: string;
+  profile?: ModelProfile | null;
+  params?: Record<string, unknown>;
   status: string;
   message?: string;
   connected_services: number;
@@ -668,4 +689,77 @@ export interface ModelDeployment {
 export interface ModelDeploymentsListResponse {
   data: ModelDeployment[];
   pagination: PaginationMetadata;
+}
+
+export interface CreateModelRequest {
+  deployment_type: "local" | "remote";
+  component_type: string;
+  name: string;
+  provider_id: string;
+  model: string;
+  profile?: string;
+  worker_name?: string;
+  params?: Record<string, unknown>;
+}
+
+export interface CreateModelResponse {
+  id: string;
+}
+
+export interface ModelDeployProfile {
+  id: string;
+  name: string;
+  description?: string;
+  default: boolean;
+  resources: {
+    cpu?: number;
+    memory?: number;
+    storage?: number;
+    accelerators?: Record<string, number> | null;
+  };
+}
+
+export interface ModelDeployProvider {
+  id: string;
+  name: string;
+  deployment_type: "local" | "remote";
+  default: boolean;
+  profiles?: ModelDeployProfile[];
+  schema?: string;
+}
+
+export interface ModelDeployOptions {
+  id: string;
+  name: string;
+  component_type: ModelComponentType;
+  providers: ModelDeployProvider[];
+}
+export interface FetchModelsPageParams {
+  page: number;
+  pageSize: number;
+  /** Provider ids (Backend filter) — matches any of the given values. */
+  providerIds?: string[];
+  /** Model identifiers (Model filter) — matches any of the given values. */
+  models?: string[];
+}
+
+export interface ModelApplication {
+  id: string;
+  name: string;
+}
+
+export interface ModelEndpoint {
+  type: string;
+  url: string;
+}
+
+export interface ModelDeploymentDetail extends ModelDeployment {
+  endpoints?: ModelEndpoint[];
+  applications?: ModelApplication[];
+}
+
+export interface GenerateModelKeyResponse {
+  key: string;
+  type: string;
+  model: string;
 }

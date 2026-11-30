@@ -21,6 +21,8 @@ export const DEPLOYMENT_STATUS = {
   DELETING: "Deleting",
   STOPPED: "Stopped",
   ERROR: "Error",
+  CONNECTED: "connected",
+  OFFLINE: "offline",
 } as const;
 
 export type DeploymentStatus =
@@ -31,6 +33,18 @@ export const LOCAL_WORKER_NAME = "Local";
 
 // The default runtime used when no worker runtime is known yet.
 export const DEFAULT_RUNTIME = "podman" as const;
+
+// Runtime id for models served from an external endpoint rather than a worker.
+export const REMOTE_RUNTIME = "remote" as const;
+
+// Runtimes that run on a worker; unavailable to remote-only models.
+export const LOCAL_RUNTIMES: readonly string[] = ["podman", "openshift"];
+
+// Provider deployment types as returned by the models API.
+export const PROVIDER_DEPLOYMENT_TYPES = {
+  LOCAL: "local",
+  REMOTE: "remote",
+} as const;
 
 export const WORKER_RUNTIME_LABELS: Record<
   string,

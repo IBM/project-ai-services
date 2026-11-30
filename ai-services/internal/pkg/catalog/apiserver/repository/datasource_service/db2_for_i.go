@@ -4,24 +4,21 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
-	"strconv"
 	"strings"
 	"sync"
-	"time"
 
-	mapepire "github.com/deady54/mapepire-go"
+	mapepire "github.com/Mapepire-IBMi/mapepire-go"
 	"github.com/gorilla/websocket"
 )
 
 const (
 	// db2ForIDefaultPort is the default Mapepire daemon port.
 	db2ForIDefaultPort = "8076"
-	// db2ForITimeout bounds each phase (network, auth, access) of the connection test.
-	db2ForITimeout = 10 * time.Second
 	// db2ForIJobID is the identifier of the short-lived Mapepire SQL job used for the test.
 	db2ForIJobID = "db2-for-i-test"
 	// db2ForIAccessQuery is a read-only probe that returns the configured database (schema/library)
@@ -30,6 +27,8 @@ const (
 	// db2ForIProperties works around a misspelled JSON key in the mapepire-go SDK connect payload: the value injects
 	// "technique":"TCP" into the connect payload, forcing the TCP Db2 driver and avoiding the
 	// CCSID 65535 exception. It must be set verbatim.
+	// TODO: remove this workaround once the mapepire-go SDK fixes the misspelled technique key in its
+	// connect payload; then set Technique: "TCP" on mapepire.DaemonServer and pass plain Properties instead.
 	db2ForIProperties = "translate binary=true;ccsid=37\",\"technique\":\"TCP"
 	// db2ForITablesQuery lists table names in a specified schema on IBM i.
 	db2ForITablesQuery = `SELECT TABLE_NAME FROM QSYS2.SYSTABLES WHERE TABLE_SCHEMA = ? ORDER BY TABLE_NAME ASC`
@@ -67,7 +66,7 @@ func (t *db2ForITester) TestConnection(ctx context.Context, params map[string]an
 	database, _ := params["database"].(string)
 	username, _ := params["username"].(string)
 	password, _ := params["password"].(string)
-	port := db2ForIPort(params["port"])
+	port := portFromParam(params["port"], db2ForIDefaultPort)
 	certificate, _ := params["certificate"].(string)
 	allowInsecure, _ := params["allow_insecure_connection"].(bool)
 
@@ -94,23 +93,6 @@ func (t *db2ForITester) TestConnection(ctx context.Context, params map[string]an
 	defer func() { _ = job.Close() }()
 
 	return checkDb2ForIAccess(ctx, job, database)
-}
-
-// db2ForIPort resolves the port from the stored parameter, which may be a string, a JSON
-// number or an integer. It falls back to the Mapepire default when absent or empty.
-func db2ForIPort(raw any) string {
-	switch v := raw.(type) {
-	case string:
-		if v != "" {
-			return v
-		}
-	case float64:
-		return strconv.Itoa(int(v))
-	case int:
-		return strconv.Itoa(v)
-	}
-
-	return db2ForIDefaultPort
 }
 
 // db2ForITLSConfig creates a *tls.Config with the given host, optional PEM certificate, and insecure setting.
@@ -145,24 +127,14 @@ func db2ForITLSConfig(host, certPEM string, allowInsecure bool) (*tls.Config, er
 // certificate failure there is indistinguishable from a credential failure; checking it here
 // keeps it classified as a network error.
 func checkDb2ForINetwork(ctx context.Context, host, port string, tlsCfg *tls.Config) error {
-	addr := net.JoinHostPort(host, port)
-
-	dialCtx, cancel := context.WithTimeout(ctx, db2ForITimeout)
-	defer cancel()
-
-	dialer := &net.Dialer{Timeout: db2ForITimeout}
-
-	conn, err := dialer.DialContext(dialCtx, "tcp", addr)
-	if err != nil {
-		return &ConnectionCheckError{
-			CheckType: ConnectionCheckNetwork,
-			Message:   fmt.Sprintf("TCP dial %s failed: %v", addr, err),
-		}
+	conn, dialErr := dialTCP(ctx, host, port, connectionTestTimeout)
+	if dialErr != nil {
+		return dialErr
 	}
 	// The Mapepire SDK opens its own WebSocket connection.
 	defer func() { _ = conn.Close() }()
 
-	return checkDb2ForITLS(dialCtx, conn, addr, tlsCfg)
+	return checkDb2ForITLS(ctx, conn, net.JoinHostPort(host, port), tlsCfg)
 }
 
 // checkDb2ForITLS performs a TLS handshake over an established TCP connection using the provided
@@ -183,11 +155,12 @@ func checkDb2ForITLS(ctx context.Context, conn net.Conn, addr string, tlsCfg *tl
 }
 
 // connectDb2ForIJob opens an authenticated Mapepire SQL job. Connect does not accept a
-// context, so it is raced against the phase timeout; a job that connects late is closed.
+// context, so it is raced against the phase timeout. A job that connects after the timeout is
+// closed by the cleanup callback.
 func connectDb2ForIJob(ctx context.Context, creds mapepire.DaemonServer, username string, tlsCfg *tls.Config) (*mapepire.SQLJob, error) {
 	job := mapepire.NewSQLJob(db2ForIJobID)
 
-	_, err := runDb2ForIStep(ctx, func() (struct{}, error) {
+	_, err := runWithTimeout(ctx, connectionTestTimeout, func() (struct{}, error) {
 		mapepireDialerMu.Lock()
 		origTLS := websocket.DefaultDialer.TLSClientConfig
 		if tlsCfg != nil && !creds.IgnoreUnauthorized {
@@ -201,6 +174,13 @@ func connectDb2ForIJob(ctx context.Context, creds mapepire.DaemonServer, usernam
 		return struct{}{}, job.Connect(creds)
 	}, func(struct{}) { _ = job.Close() })
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			return nil, &ConnectionCheckError{
+				CheckType: ConnectionCheckNetwork,
+				Message:   fmt.Sprintf("Mapepire connection timed out after %v", connectionTestTimeout),
+			}
+		}
+
 		return nil, &ConnectionCheckError{
 			CheckType: ConnectionCheckAuth,
 			Message:   fmt.Sprintf("Database authentication failed for user %s: check username and password", username),
@@ -216,7 +196,7 @@ func connectDb2ForIJob(ctx context.Context, creds mapepire.DaemonServer, usernam
 func checkDb2ForIAccess(ctx context.Context, job *mapepire.SQLJob, database string) error {
 	name := strings.ToUpper(strings.TrimSpace(database))
 
-	res, err := runDb2ForIStep(ctx, func() (*mapepire.ServerResponse, error) {
+	res, err := runWithTimeout(ctx, connectionTestTimeout, func() (*mapepire.ServerResponse, error) {
 		q, err := job.QueryWithOptions(db2ForIAccessQuery, mapepire.QueryOptions{
 			Rows:       1,
 			Parameters: [][]any{{name}},
@@ -245,42 +225,6 @@ func checkDb2ForIAccess(ctx context.Context, job *mapepire.SQLJob, database stri
 	}
 
 	return nil
-}
-
-// runDb2ForIStep runs fn in a goroutine and waits for it or for the phase timeout. If the
-// step finishes after the timeout, cleanup (when non-nil) is invoked with its result.
-func runDb2ForIStep[T any](ctx context.Context, fn func() (T, error), cleanup func(T)) (T, error) {
-	type outcome struct {
-		val T
-		err error
-	}
-
-	stepCtx, cancel := context.WithTimeout(ctx, db2ForITimeout)
-	defer cancel()
-
-	done := make(chan outcome, 1)
-
-	go func() {
-		val, err := fn()
-		done <- outcome{val: val, err: err}
-	}()
-
-	select {
-	case o := <-done:
-		return o.val, o.err
-	case <-stepCtx.Done():
-		if cleanup != nil {
-			go func() {
-				if o := <-done; o.err == nil {
-					cleanup(o.val)
-				}
-			}()
-		}
-
-		var zero T
-
-		return zero, fmt.Errorf("timed out after %v: %w", db2ForITimeout, stepCtx.Err())
-	}
 }
 
 // db2ForIDataProvider implements DatasourceDataProvider for IBM Db2 for i.
@@ -334,7 +278,7 @@ func (p *db2ForIDataProvider) FetchData(ctx context.Context, params map[string]a
 	database, _ := params["database"].(string)
 	username, _ := params["username"].(string)
 	password, _ := params["password"].(string)
-	port := db2ForIPort(params["port"])
+	port := portFromParam(params["port"], db2ForIDefaultPort)
 	certificate, _ := params["certificate"].(string)
 	allowInsecure, _ := params["allow_insecure_connection"].(bool)
 
@@ -387,7 +331,7 @@ func (p *db2ForIDataProvider) FetchData(ctx context.Context, params map[string]a
 
 // executeDb2ForIQuery runs a query on the Mapepire SQL job and returns row maps or a ValidationError.
 func executeDb2ForIQuery(ctx context.Context, job *mapepire.SQLJob, query string, params [][]any) ([]map[string]interface{}, error) {
-	res, err := runDb2ForIStep(ctx, func() (*mapepire.ServerResponse, error) {
+	res, err := runWithTimeout(ctx, connectionTestTimeout, func() (*mapepire.ServerResponse, error) {
 		q, err := job.QueryWithOptions(query, mapepire.QueryOptions{
 			Rows:       maxQueryRowsLimit,
 			Parameters: params,
@@ -418,7 +362,30 @@ func executeDb2ForIQuery(ctx context.Context, job *mapepire.SQLJob, query string
 		}
 	}
 
-	return res.Data, nil
+	rows := make([]map[string]interface{}, 0, len(res.Data))
+	for _, row := range res.Data {
+		converted := make(map[string]interface{}, len(row))
+		for k, v := range row {
+			raw, err := json.Marshal(v)
+			if err != nil {
+				return nil, &ValidationError{
+					Code:    http.StatusUnprocessableEntity,
+					Message: fmt.Sprintf("Database query returned an unreadable value for column %q: %v", k, err),
+				}
+			}
+			var val any
+			if err := json.Unmarshal(raw, &val); err != nil {
+				return nil, &ValidationError{
+					Code:    http.StatusUnprocessableEntity,
+					Message: fmt.Sprintf("Database query returned an unreadable value for column %q: %v", k, err),
+				}
+			}
+			converted[k] = val
+		}
+		rows = append(rows, converted)
+	}
+
+	return rows, nil
 }
 
 // fetchDb2ForITables executes table listing query on IBM i Db2.

@@ -1,14 +1,34 @@
 import { useState } from "react";
+import type { ModelDeploymentRow } from "@/components/ModelsTable/types";
 import { Tabs, TabList, Tab, TabPanels, TabPanel } from "@carbon/react";
 import { PageHeader, NoDataEmptyState } from "@carbon/ibm-products";
+import { PAGE_TITLES, PAGE_SUBTITLES } from "@/constants";
 import { ModelCard, ModelCardSkeleton } from "@/components/ModelCard";
+import { ModelsTable, ModelDetailPanel, ModelDetails } from "@/components";
 import { useModels } from "@/hooks/useModels";
-import { ModelsTable } from "@/components";
+import { ModelsDeployFlow } from "@/components/DeployFlow/Models";
 import styles from "./Models.module.scss";
 
 const Models = () => {
   const [selectedTabIndex, setSelectedTabIndex] = useState(0);
+  const [isDeployFlowOpen, setIsDeployFlowOpen] = useState(false);
+  const [deployModelId, setDeployModelId] = useState<string | null>(null);
+  const [tableRefreshTrigger, setTableRefreshTrigger] = useState(0);
+  const [selectedModelId, setSelectedModelId] = useState<string | null>(null);
+  const [isPanelOpen, setIsPanelOpen] = useState(false);
+  const [selectedModel, setSelectedModel] = useState<ModelDeploymentRow | null>(
+    null,
+  );
   const { models, isLoading, error, refetch } = useModels();
+
+  const handleCardClick = (id: string) => {
+    setSelectedModelId(id);
+    setIsPanelOpen(true);
+  };
+
+  const handleClosePanel = () => {
+    setIsPanelOpen(false);
+  };
 
   const handleTabChange = (evt: { selectedIndex: number }) => {
     setSelectedTabIndex(evt.selectedIndex);
@@ -18,11 +38,38 @@ const Models = () => {
     }
   };
 
+  // Opens the register flow, pre-selecting a model when launched from a catalog card
+  const handleDeploy = (modelId: string | null) => {
+    setDeployModelId(modelId);
+    setIsDeployFlowOpen(true);
+  };
+
+  const handleCloseDeployFlow = () => {
+    setIsDeployFlowOpen(false);
+  };
+
+  // Switches to the deployments tab and refreshes it after a successful registration
+  const handleDeploySubmit = () => {
+    setSelectedTabIndex(0);
+    setTableRefreshTrigger((count) => count + 1);
+  };
+
+  if (selectedModel) {
+    return (
+      <ModelDetails
+        key={selectedModel.id}
+        modelId={selectedModel.id}
+        modelName={selectedModel.name}
+        onBack={() => setSelectedModel(null)}
+      />
+    );
+  }
+
   return (
     <div className={styles.modelsContainer}>
       <PageHeader
-        title="Models"
-        subtitle="Manage foundation AI models and deployed inference instances across IBM Power worker nodes."
+        title={PAGE_TITLES.MODELS}
+        subtitle={PAGE_SUBTITLES.MODELS}
         className={styles.pageHeader}
       />
       <Tabs selectedIndex={selectedTabIndex} onChange={handleTabChange}>
@@ -36,7 +83,11 @@ const Models = () => {
         </TabList>
         <TabPanels>
           <TabPanel>
-            <ModelsTable />
+            <ModelsTable
+              onRowClick={setSelectedModel}
+              onDeploy={() => handleDeploy(null)}
+              refreshTrigger={tableRefreshTrigger}
+            />
           </TabPanel>
           <TabPanel>
             {isLoading ? (
@@ -63,7 +114,8 @@ const Models = () => {
                     description={model.description}
                     certifiedBy={model.certified_by}
                     providers={model.providers}
-                    onDeploy={() => {}}
+                    onDeploy={handleDeploy}
+                    onLearnMore={handleCardClick}
                   />
                 ))}
               </div>
@@ -71,6 +123,19 @@ const Models = () => {
           </TabPanel>
         </TabPanels>
       </Tabs>
+
+      <ModelsDeployFlow
+        open={isDeployFlowOpen}
+        onClose={handleCloseDeployFlow}
+        onSubmit={handleDeploySubmit}
+        preSelectedModelId={deployModelId ?? undefined}
+      />
+
+      <ModelDetailPanel
+        open={isPanelOpen}
+        onClose={handleClosePanel}
+        modelId={selectedModelId}
+      />
     </div>
   );
 };
