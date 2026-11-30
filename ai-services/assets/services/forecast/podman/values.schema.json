@@ -15,40 +15,39 @@
           "type": "string",
           "title": "Table",
           "description": "Table in the data source that contains the training dataset",
-          "enum": [
-            "sales_data",
-            "inventory_levels",
-            "customer_orders"
-          ],
-          "x-ui-datasource-param": true
+          "x-ui-datasource-param": true,
+          "x-datasource-data": {
+            "url": "/api/v1/datasources/{datasource_id}/data?type=tables"
+          }
         },
         "targetColumn": {
           "type": "string",
           "title": "Target column",
           "description": "Column in the selected table that the model forecasts",
-          "enum": [
-            "sales_amount",
-            "units_sold",
-            "order_count"
-          ],
-          "x-ui-datasource-param": true
+          "x-ui-datasource-param": true,
+          "x-datasource-data": {
+            "url": "/api/v1/datasources/{datasource_id}/data?type=columns&table={table}",
+            "depends_on": {
+              "table": "table"
+            }
+          }
         },
         "inputColumns": {
           "type": "array",
           "title": "Feature columns (optional)",
           "description": "Additional columns from the selected table to use as features when training the model",
           "items": {
-            "type": "string",
-            "enum": [
-              "region",
-              "product_category",
-              "store_id",
-              "promotion_flag",
-              "unit_price"
-            ]
+            "type": "string"
           },
           "uniqueItems": true,
-          "x-ui-datasource-param": true
+          "x-ui-datasource-param": true,
+          "x-datasource-data": {
+            "url": "/api/v1/datasources/{datasource_id}/data?type=columns&table={table}",
+            "depends_on": {
+              "table": "table"
+            },
+            "multiple": true
+          }
         },
         "retrainOnNewData": {
           "type": "boolean",

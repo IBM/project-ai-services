@@ -491,13 +491,13 @@ func (s *DatasourceService) buildConnectedApplications(ctx context.Context, conn
 		}
 
 		item := apimodels.ConnectedApplicationItem{
-			ID:         row.ApplicationID.String(),
-			Name:       row.ApplicationName,
-			CatalogID:  row.ApplicationCatalogID,
-			Type:       typeName,
-			SyncStatus: syncDetails.SyncStatus,
-			LastSyncAt: syncDetails.LastSyncAt,
-			ErrMsg:     syncDetails.ErrMsg,
+			ID:             row.ApplicationID.String(),
+			Name:           row.ApplicationName,
+			CatalogID:      row.ApplicationCatalogID,
+			Type:           typeName,
+			SyncStatus:     syncDetails.SyncStatus,
+			ServiceDetails: syncDetails.Details,
+			ErrMsg:         syncDetails.ErrMsg,
 		}
 		applications = append(applications, item)
 	}
@@ -1304,9 +1304,8 @@ func (s *DatasourceService) fetchServiceSyncDetails(ctx context.Context, proxy h
 
 	return apimodels.ServiceSyncDetails{
 		SyncStatus: state.SyncStatus,
-		TotalFiles: state.TotalFiles,
-		LastSyncAt: state.LastSyncAt,
 		Message:    state.Message,
+		Details:    state.ServiceDetails,
 	}
 }
 
@@ -1519,11 +1518,10 @@ func (s *DatasourceService) buildDatasourcePage(ctx context.Context, baseURL str
 // service connector entry and the pre-fetched DB connector map — no additional DB or HTTP calls.
 func (s *DatasourceService) buildApplicationDatasourceItem(connectorID uuid.UUID, serviceConn apimodels.ConnectorItem, baseURL string, dbConnectors map[uuid.UUID]dbmodels.Connector) *apimodels.ApplicationDatasourceItem {
 	item := &apimodels.ApplicationDatasourceItem{
-		ID:       connectorID.String(),
-		Status:   serviceConn.SyncStatus,
-		LastSync: serviceConn.LastSyncAt,
-		Files:    serviceConn.TotalFiles,
-		Message:  serviceConn.Message,
+		ID:             connectorID.String(),
+		Status:         serviceConn.SyncStatus,
+		ServiceDetails: serviceConn.ServiceDetails,
+		Message:        serviceConn.Message,
 	}
 
 	if baseURL == "" {

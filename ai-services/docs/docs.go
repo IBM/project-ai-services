@@ -3560,16 +3560,8 @@ const docTemplate = `{
                     "description": "ErrMsg is populated when sync state could not be fetched (e.g. service unreachable or\nno endpoint registered). Empty on success.",
                     "type": "string"
                 },
-                "files": {
-                    "description": "Files is the total number of files tracked by the connector (total_files from the service).",
-                    "type": "integer"
-                },
                 "id": {
                     "description": "ID is the UUID of the datasource connector.",
-                    "type": "string"
-                },
-                "last_sync": {
-                    "description": "LastSync is the ISO-8601 timestamp of the last completed sync, or null when unavailable.",
                     "type": "string"
                 },
                 "message": {
@@ -3587,6 +3579,11 @@ const docTemplate = `{
                             "$ref": "#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_models.DatasourceProviderInfo"
                         }
                     ]
+                },
+                "service_details": {
+                    "description": "ServiceDetails holds the service-specific fields returned by the service pod, forwarded\nas-is (e.g. last_sync_at and total_files for Digitize; last_trained_at and table for\nForecast).",
+                    "type": "object",
+                    "additionalProperties": {}
                 },
                 "status": {
                     "description": "Status is the connector's sync_status sourced live from the service pod.\nSet to \"unknown\" when the service pod is unreachable.",
@@ -3673,13 +3670,14 @@ const docTemplate = `{
                     "description": "ID is the UUID of the application that owns this service.",
                     "type": "string"
                 },
-                "last_sync_at": {
-                    "description": "LastSyncAt is the ISO-8601 timestamp of the last completed sync, or null when unavailable.",
-                    "type": "string"
-                },
                 "name": {
                     "description": "Name is the human-readable display name of the owning application.",
                     "type": "string"
+                },
+                "service_details": {
+                    "description": "ServiceDetails holds the service-specific fields returned by the downstream service pod,\nforwarded as-is (e.g. last_sync_at for Digitize; last_trained_at for Forecast).",
+                    "type": "object",
+                    "additionalProperties": {}
                 },
                 "sync_status": {
                     "description": "SyncStatus is the current sync state sourced from the downstream service pod.\nSet to \"unknown\" when the pod is unreachable.",
@@ -4292,12 +4290,13 @@ const docTemplate = `{
         "github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_models.ServiceSyncDetails": {
             "type": "object",
             "properties": {
+                "details": {
+                    "description": "Details holds the service-specific fields returned by the service, forwarded as-is\n(e.g. last_sync_at and total_files for Digitize; last_trained_at and table for Forecast).",
+                    "type": "object",
+                    "additionalProperties": {}
+                },
                 "err_msg": {
                     "description": "ErrMsg is populated when the connected service was unreachable or returned an error.\nOmitted from the JSON response when empty (i.e. when the service was reachable).",
-                    "type": "string"
-                },
-                "last_sync_at": {
-                    "description": "LastSyncAt is the ISO-8601 timestamp of the last completed sync, or null when unavailable.",
                     "type": "string"
                 },
                 "message": {
@@ -4307,10 +4306,6 @@ const docTemplate = `{
                 "sync_status": {
                     "description": "SyncStatus is the current sync state from the service. Set to \"unknown\" when unreachable.",
                     "type": "string"
-                },
-                "total_files": {
-                    "description": "TotalFiles is the total number of files known to the connector, or null when unavailable.",
-                    "type": "integer"
                 }
             }
         },

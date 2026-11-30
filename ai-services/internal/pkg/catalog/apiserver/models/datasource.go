@@ -1,6 +1,7 @@
 package models
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
@@ -82,13 +83,52 @@ type DatasourceProviderInfo struct {
 	Name string `json:"name"`
 }
 
-// ConnectorSyncState holds the sync fields returned by the downstream service pod's
+// excludedServiceDetailKeys are the downstream connector fields that are not copied into
+// service_details: id, status and message are already returned as typed fields, name and type
+// are already known from the catalog's own record, and connection_details is never forwarded.
+var excludedServiceDetailKeys = []string{"id", "name", "type", "connection_details", "status", "message"}
+
+// serviceSpecificFields returns every field of a downstream connector JSON object that is not
+// listed in excludedServiceDetailKeys, untouched. For example last_sync_at and total_files for
+// Digitize, or last_trained_at and table for Forecast.
+func serviceSpecificFields(data []byte) (map[string]any, error) {
+	var raw map[string]any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return nil, err
+	}
+
+	for _, key := range excludedServiceDetailKeys {
+		delete(raw, key)
+	}
+
+	return raw, nil
+}
+
+// ConnectorSyncState holds the fields returned by the downstream service pod's
 // GET /v1/connectors/{id} endpoint.
 type ConnectorSyncState struct {
-	SyncStatus string  `json:"status"`
-	TotalFiles *int    `json:"total_files"`
-	LastSyncAt *string `json:"last_sync_at"`
-	Message    string  `json:"message,omitempty"`
+	SyncStatus string `json:"status"`
+	Message    string `json:"message,omitempty"`
+	// ServiceDetails holds all other fields returned by the service, as-is.
+	ServiceDetails map[string]any `json:"-"`
+}
+
+// UnmarshalJSON decodes the typed fields and captures the remaining service-specific fields.
+func (s *ConnectorSyncState) UnmarshalJSON(data []byte) error {
+	type plain ConnectorSyncState
+
+	if err := json.Unmarshal(data, (*plain)(s)); err != nil {
+		return err
+	}
+
+	details, err := serviceSpecificFields(data)
+	if err != nil {
+		return err
+	}
+
+	s.ServiceDetails = details
+
+	return nil
 }
 
 // ServiceSyncDetails holds the live sync state fetched from the connected service for a
@@ -98,14 +138,13 @@ type ConnectorSyncState struct {
 type ServiceSyncDetails struct {
 	// SyncStatus is the current sync state from the service. Set to "unknown" when unreachable.
 	SyncStatus string `json:"sync_status"`
-	// TotalFiles is the total number of files known to the connector, or null when unavailable.
-	TotalFiles *int `json:"total_files"`
-	// LastSyncAt is the ISO-8601 timestamp of the last completed sync, or null when unavailable.
-	LastSyncAt *string `json:"last_sync_at"`
 	// Message contains the current status and phase description from the connector
 	// (e.g. "x new files found", "Processing x/y files", or error details).
 	// Omitted when empty.
 	Message string `json:"message,omitempty"`
+	// Details holds the service-specific fields returned by the service, forwarded as-is
+	// (e.g. last_sync_at and total_files for Digitize; last_trained_at and table for Forecast).
+	Details map[string]any `json:"details,omitempty"`
 	// ErrMsg is populated when the connected service was unreachable or returned an error.
 	// Omitted from the JSON response when empty (i.e. when the service was reachable).
 	ErrMsg string `json:"err_msg,omitempty"`
@@ -133,15 +172,32 @@ type GetApplicationDatasourceResponse struct {
 }
 
 // ConnectorItem is one entry returned by GET /v1/connectors on the service pod.
-// It mirrors the ConnectorListItem shape from the downstream service's models.
 // Message carries all status phases and error details; the separate error field has been
 // removed from the downstream API.
 type ConnectorItem struct {
-	ID         string  `json:"id"`
-	SyncStatus string  `json:"status"`
-	LastSyncAt *string `json:"last_sync_at"`
-	TotalFiles int     `json:"total_files"`
-	Message    string  `json:"message,omitempty"`
+	ID         string `json:"id"`
+	SyncStatus string `json:"status"`
+	Message    string `json:"message,omitempty"`
+	// ServiceDetails holds all other fields returned by the service, as-is.
+	ServiceDetails map[string]any `json:"-"`
+}
+
+// UnmarshalJSON decodes the typed fields and captures the remaining service-specific fields.
+func (c *ConnectorItem) UnmarshalJSON(data []byte) error {
+	type plain ConnectorItem
+
+	if err := json.Unmarshal(data, (*plain)(c)); err != nil {
+		return err
+	}
+
+	details, err := serviceSpecificFields(data)
+	if err != nil {
+		return err
+	}
+
+	c.ServiceDetails = details
+
+	return nil
 }
 
 // ConnectedApplicationItem is one entry in the applications array of GetDatasourceResponse and
@@ -161,8 +217,9 @@ type ConnectedApplicationItem struct {
 	// SyncStatus is the current sync state sourced from the downstream service pod.
 	// Set to "unknown" when the pod is unreachable.
 	SyncStatus string `json:"sync_status"`
-	// LastSyncAt is the ISO-8601 timestamp of the last completed sync, or null when unavailable.
-	LastSyncAt *string `json:"last_sync_at"`
+	// ServiceDetails holds the service-specific fields returned by the downstream service pod,
+	// forwarded as-is (e.g. last_sync_at for Digitize; last_trained_at for Forecast).
+	ServiceDetails map[string]any `json:"service_details,omitempty"`
 	// ErrMsg is populated when sync state could not be fetched (e.g. service unreachable or
 	// no endpoint registered). Empty on success.
 	ErrMsg string `json:"err_msg,omitempty"`
@@ -238,10 +295,10 @@ type ApplicationDatasourceItem struct {
 	// Status is the connector's sync_status sourced live from the service pod.
 	// Set to "unknown" when the service pod is unreachable.
 	Status string `json:"status"`
-	// Files is the total number of files tracked by the connector (total_files from the service).
-	Files int `json:"files"`
-	// LastSync is the ISO-8601 timestamp of the last completed sync, or null when unavailable.
-	LastSync *string `json:"last_sync"`
+	// ServiceDetails holds the service-specific fields returned by the service pod, forwarded
+	// as-is (e.g. last_sync_at and total_files for Digitize; last_trained_at and table for
+	// Forecast).
+	ServiceDetails map[string]any `json:"service_details,omitempty"`
 	// Message is sourced directly from the connector's message field on the service pod.
 	// It covers all phases: "x new files found", "Processing x/y files", and error details.
 	// Empty when no sync has run yet or the service pod is unreachable.
