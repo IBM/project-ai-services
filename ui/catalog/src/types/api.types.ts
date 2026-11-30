@@ -88,7 +88,7 @@ export interface ResourcesLike {
   cpu?: number;
   memory?: number;
   storage?: number;
-  accelerators?: Record<string, number>;
+  accelerators?: Record<string, number> | null;
 }
 
 export interface Provider {
@@ -709,33 +709,6 @@ export interface CatalogModel {
   certified_by: string;
   description: string;
   providers: CatalogModelProvider[];
-}
-
-/** A hardware profile a model can be deployed with, from GET /catalog/models/:id/deploy-options. */
-export interface ModelDeployProfile {
-  id: string;
-  name: string;
-  description?: string;
-  /** The profile the backend uses when the service recommends none. */
-  default: boolean;
-  resources: ResourcesLike;
-}
-
-export interface ModelDeployProvider {
-  id: string;
-  name: string;
-  deployment_type: "local" | "remote";
-  default: boolean;
-  /** Local providers only. */
-  profiles?: ModelDeployProfile[];
-  schema?: string;
-}
-
-export interface ModelDeployOptions {
-  id: string;
-  name: string;
-  component_type: ModelComponentType;
-  providers: ModelDeployProvider[];
 }
 
 export interface CatalogModelDetails {
