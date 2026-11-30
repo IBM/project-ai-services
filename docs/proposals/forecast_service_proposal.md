@@ -459,7 +459,7 @@ A connector stores the connection details of one source database, with its secre
 |:------------|:-------------------------------------------|:--------------------------------------------------|:-----------------------------------------------------------------------------|:--------------------------|
 | `db2_for_i` | `host`, `database`, `username`, `password` | `port`, `allow_insecure_connection`, `certificate` | `host`, `port`, `database`, `username`, `allow_insecure_connection`           | `password`, `certificate` |
 
-For `db2_for_i`, `certificate` is the PEM certificate that the server's TLS certificate is verified against, and `allow_insecure_connection` (a JSON boolean, `false` by default) turns the verification off. Setting both, or neither, is a configuration error (Section 11.1): the API answers `201` and stores the connector as `FAILED` with a message, and no job runs. `allow_insecure_connection` is not a secret, so `GET /v1/connectors` shows whether the verification is off. `certificate` must contain the text `-----BEGIN CERTIFICATE-----` and the text `-----END CERTIFICATE-----` and is at most 65,536 characters. The check is only a first filter: it does not parse the certificate, so a value that holds both markers but is not a valid certificate is stored and fails when the loader uses it.
+For `db2_for_i`, `certificate` is the PEM certificate that the server's TLS certificate is verified against, and `allow_insecure_connection` (a JSON boolean, `false` by default) turns the verification off. Setting both, or neither, is a configuration error (Section 11.1): the API answers `202` and stores the connector as `FAILED` with a message, and no job runs. `allow_insecure_connection` is not a secret, so `GET /v1/connectors` shows whether the verification is off. `certificate` must contain the text `-----BEGIN CERTIFICATE-----` and the text `-----END CERTIFICATE-----` and is at most 65,536 characters. The check is only a first filter: it does not parse the certificate, so a value that holds both markers but is not a valid certificate is stored and fails when the loader uses it.
 
 #### POST /v1/connectors — Create a Connector
 
@@ -511,7 +511,7 @@ curl -X POST http://localhost:8500/v1/connectors \
       }'
 ```
 
-**Sample response (201):**
+**Sample response (202):**
 
 ```json
 {
@@ -519,16 +519,16 @@ curl -X POST http://localhost:8500/v1/connectors \
 }
 ```
 
-The first connector is answered with `201` whether or not it can be accepted: without a usable `DB_ENCRYPTION_KEY` it is stored as `FAILED`. A second connector is answered with `409`, and nothing is stored. Training continues asynchronously.
+The first connector is answered with `202` whether or not it can be accepted: without a usable `DB_ENCRYPTION_KEY` it is stored as `FAILED`. A second connector is answered with `409`, and nothing is stored. Training continues asynchronously.
 
-**Behavior.** The first rows are answered with `201`. The other rows are answered with an error and store nothing.
+**Behavior.** The first rows are answered with `202`. The other rows are answered with an error and store nothing.
 
 | Case | Response | `connectors` row | `training_configs` row, job and schedule | Visible in `GET /v1/connectors` |
 |:-----|:---------|:-----------------|:-----------------------------------------|:--------------------------------|
-| New connector: no other connector exists | 201 | Inserted with status `ACCEPTED`. | Row inserted, job `QUEUED`. APScheduler jobs registered: a one-off job that starts the first training at once and, when `schedule` is set, a cron job for the later ones. | Yes, status `ACCEPTED`. |
-| The `id` already exists (a repeated request) | 201 | Not changed. | Not changed. No second job, no second schedule. | The existing connector. |
-| No other connector exists, and `DB_ENCRYPTION_KEY` is missing or not 32 bytes | 201 | Inserted with status `FAILED` and the message "Connector encryption key not found. Ensure the DB_ENCRYPTION_KEY environment variable is set before starting the service." (or the 32-byte message). Only the safe fields are stored: the secrets (the password and the certificate) cannot be encrypted, and they are never stored in plain text. `allow_insecure_connection` is one of the safe fields and is kept. | None. | Yes, status `FAILED` with the message. |
-| No other connector exists, and the TLS settings are invalid: `allow_insecure_connection` is `true` and a `certificate` is set (both), or it is `false` and no `certificate` is set (neither) | 201 | Inserted with status `FAILED` and a message that names the two fields (Section 11.1). Only the safe fields are stored: the password and the certificate are not stored. `allow_insecure_connection` is kept. | None. | Yes, status `FAILED` with the message. |
+| New connector: no other connector exists | 202 | Inserted with status `ACCEPTED`. | Row inserted, job `QUEUED`. APScheduler jobs registered: a one-off job that starts the first training at once and, when `schedule` is set, a cron job for the later ones. | Yes, status `ACCEPTED`. |
+| The `id` already exists (a repeated request) | 202 | Not changed. | Not changed. No second job, no second schedule. | The existing connector. |
+| No other connector exists, and `DB_ENCRYPTION_KEY` is missing or not 32 bytes | 202 | Inserted with status `FAILED` and the message "Connector encryption key not found. Ensure the DB_ENCRYPTION_KEY environment variable is set before starting the service." (or the 32-byte message). Only the safe fields are stored: the secrets (the password and the certificate) cannot be encrypted, and they are never stored in plain text. `allow_insecure_connection` is one of the safe fields and is kept. | None. | Yes, status `FAILED` with the message. |
+| No other connector exists, and the TLS settings are invalid: `allow_insecure_connection` is `true` and a `certificate` is set (both), or it is `false` and no `certificate` is set (neither) | 202 | Inserted with status `FAILED` and a message that names the two fields (Section 11.1). Only the safe fields are stored: the password and the certificate are not stored. `allow_insecure_connection` is kept. | None. | Yes, status `FAILED` with the message. |
 | A connector already exists, with any status, `FAILED` included, and the `id` is a new one | 409 `RESOURCE_CONFLICT` | Nothing inserted. The existing connector is not changed. The message says "A connector already exists. Only one connector is supported." | None. | No. The existing connector only. |
 | The lock on the `connectors` table times out | 409 `RESOURCE_LOCKED` | Nothing inserted. | None. | No. |
 | The database pool is exhausted | 429 `SERVER_BUSY` | Nothing inserted. | None. | No. |
@@ -536,15 +536,15 @@ The first connector is answered with `201` whether or not it can be accepted: wi
 
 - **Which reason wins.** An existing connector is checked first, then the TLS settings, then the encryption key. A repeated `id` is answered before any of them.
 - **One transaction.** The checks and the insert run in one transaction that holds a lock on the `connectors` table, so two requests cannot both pass the single-connector check. A failed write rolls back the whole transaction. Schedules are registered only after the commit.
-- **`FAILED` connectors.** A `FAILED` connector keeps its `connection_details` (with the secrets encrypted, or only the safe fields when `DB_ENCRYPTION_KEY` was unusable), and `status` and `message` give the reason. It counts as a connector: while it exists, every later create with a new `id` is answered with `409`. It has no `training_configs` row and no forecaster, so `POST /v1/forecast` answers `404` for it, and the list endpoints return an empty array. It keeps its `id`: a later create with the same `id` returns `201` without changing the row.
-- **Catalog.** The catalog validates the body before it calls the service, and it treats `201` and `409` as success. The `201` for a connector that is stored as `FAILED` because of the encryption key, and the `409` for a second connector, are therefore both seen as success by the catalog. Only the `status` and `message` of `GET /v1/connectors` tell that the connector is not trained, and the body of the `409` tells that it was not stored.
+- **`FAILED` connectors.** A `FAILED` connector keeps its `connection_details` (with the secrets encrypted, or only the safe fields when `DB_ENCRYPTION_KEY` was unusable), and `status` and `message` give the reason. It counts as a connector: while it exists, every later create with a new `id` is answered with `409`. It has no `training_configs` row and no forecaster, so `POST /v1/forecast` answers `404` for it, and the list endpoints return an empty array. It keeps its `id`: a later create with the same `id` returns `202` without changing the row.
+- **Catalog.** The catalog validates the body before it calls the service, and it treats any `2xx` and `409` as success, as it does for digitize, which also answers `202`. The `202` for a connector that is stored as `FAILED` because of the encryption key, and the `409` for a second connector, are therefore both seen as success by the catalog. Only the `status` and `message` of `GET /v1/connectors` tell that the connector is not trained, and the body of the `409` tells that it was not stored.
 - **Secrets.** No secret appears in a `message`, a response or a log.
 
 | Status                                | Description                                                                                                                                                       |
 |:--------------------------------------|:------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 201 Created                           | The request was valid. The connector is accepted, or stored as `FAILED` because the TLS settings are invalid or `DB_ENCRYPTION_KEY` is unusable, or the `id` already exists. |
+| 202 Accepted                          | The request was valid. The connector is accepted, or stored as `FAILED` because the TLS settings are invalid or `DB_ENCRYPTION_KEY` is unusable, or the `id` already exists. |
 | 409 Conflict (`RESOURCE_CONFLICT`)    | A connector already exists, whatever its status, and the `id` is a new one. Nothing is stored. The catalog treats `409` as success.                                |
-| 409 Conflict (`RESOURCE_LOCKED`)      | The lock on the `connectors` table timed out, or a `PUT` renames a connector to a `name` that is taken. The catalog treats `409` as success.                      |
+| 409 Conflict (`RESOURCE_LOCKED`)      | The lock on the `connectors` table timed out, or a `PUT` renames a connector to a `name` that is taken. The catalog treats `409` as success for a create only: for a `PUT` it accepts `2xx` only. |
 | 422 Unprocessable Entity              | The body cannot be parsed: unknown `type`, an `id` that is not a UUID, an unknown field in `connection_details`, or a missing or invalid field in `connection_details` (a `certificate` that lacks the PEM markers or is over 65,536 characters, or an `allow_insecure_connection` that is not a boolean, included) or `service_settings.forecast` (a missing `forecast` group included). Unknown fields in `service_settings` are ignored. Same envelope as every error. |
 | 429 Too Many Requests (`SERVER_BUSY`) | The database connection pool is exhausted. Retry shortly.                                        |
 | 500 Internal Server Error             | A database write failed, or a `PUT` that changes `connection_details` finds `DB_ENCRYPTION_KEY` missing or invalid.                                                                                        |
@@ -557,23 +557,25 @@ The first connector is answered with `201` whether or not it can be accepted: wi
 | `offset`  | int    | No       | Records to skip. Default: `0`.               |
 | `name`    | string | No       | Partial, case-insensitive match on the name. |
 
-The list limits (50 default, 200 maximum) match digitize's connector list. The response uses the `{ "pagination": {...}, "data": [...] }` envelope. Digitize's connector list returns `{total, limit, offset, items}` instead. Possible status values are `{ACCEPTED, TRAINING, TRAINED, FAILED}`
+The list limits (50 default, 200 maximum) and the envelope `{total, limit, offset, items}` match digitize's connector list, which is the shape the catalog reads (`total` and `items`, and `id`, `status` and `message` of each item). The items carry the training fields of this service (`created_at`, `last_trained_at`, `table`, `target_column`) in place of digitize's file fields. The catalog also reads `last_sync_at` and `total_files` of each item, and this service has neither (it has no files, and the time of the last training is `last_trained_at`), so the catalog shows no last sync and 0 files for a connector of this service. Possible status values are `{ACCEPTED, TRAINING, TRAINED, FAILED}`.
 
 **Sample response (200):**
 
 ```json
 {
-    "pagination": {"total": 1, "limit": 50, "offset": 0},
-    "data": [
+    "total": 1,
+    "limit": 50,
+    "offset": 0,
+    "items": [
         {
             "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
             "name": "prod-sales-db",
             "type": "db2_for_i",
             "created_at": "2026-10-26T08:55:00Z",
-            "last_trained_at": "2026-10-26T08:55:00Z",
-            "status": "TRAINING",
-            "table": "prod-sales-db",
-            "target_column": "price",
+            "last_trained_at": "2026-10-26T09:10:00Z",
+            "status": "TRAINED",
+            "table": "ORDERS",
+            "target_column": "DELIVERY_LATE",
             "message": ""
         }
     ]
@@ -789,7 +791,7 @@ sequenceDiagram
     C->>A: POST /v1/connectors (connection details + service settings)
     A->>DB: insert connector, training config and job (QUEUED, seq assigned)
     A->>P: add one-off job (fires now), and a cron job if schedule is set
-    A-->>C: 201 connector id
+    A-->>C: 202 connector id
 
     P->>A: fire job (connector_id)
     Note over A: wait for the in-process lock, one training at a time
@@ -1183,7 +1185,7 @@ Mapepire only serves TLS, so the connection to a Db2 for i source is always encr
 | `false` (or omitted) | omitted or `null` | **Configuration error.** The connector has no certificate and `allow_insecure_connection` is not set. |
 | `true` | **set** | **Configuration error.** The connector sets `allow_insecure_connection` and also has a certificate. |
 
-- **A configuration error is permanent.** `POST /v1/connectors` answers `201` and stores the connector as `FAILED` with a message that names the two fields, so no job runs and nothing falls back to another mode. `PUT` refuses an update that would leave both or neither (Section 6, `400`). The loader repeats the check as a backstop, for a connector stored before the check existed: it fails the job with `DBTLSConfigError` before it opens a connection, and the job is not retried. No message repeats the certificate.
+- **A configuration error is permanent.** `POST /v1/connectors` answers `202` and stores the connector as `FAILED` with a message that names the two fields, so no job runs and nothing falls back to another mode. `PUT` refuses an update that would leave both or neither (Section 6, `400`). The loader repeats the check as a backstop, for a connector stored before the check existed: it fails the job with `DBTLSConfigError` before it opens a connection, and the job is not retried. No message repeats the certificate.
 - The service never fetches or trusts the server's own certificate, so a self-signed server (Mapepire's Option 3) is verified only if its certificate is sent as `certificate`.
 - An empty `certificate` (`""`) or one that is only whitespace is not accepted: the API answers `422`, as for any `certificate` that lacks the PEM markers.
 - A `certificate` that is used must be valid PEM. Otherwise the job fails with `DBTLSConfigError` too. The message never repeats the value. The API only checks the `-----BEGIN CERTIFICATE-----` and `-----END CERTIFICATE-----` markers (Section 6), so a value that has them but is not a valid certificate fails here.
@@ -1330,7 +1332,7 @@ These stories break the design above into units of work. Each one has a descript
 **Subtasks.**
 
 - Connector type `db2_for_i` with required, optional, safe and encrypted fields; AES-256-GCM encryption with `DB_ENCRYPTION_KEY`.
-- `POST /v1/connectors`: parse the body, store the connector and its `training_configs` row from `service_settings.forecast`, insert a `QUEUED` job, register the APScheduler jobs (Story 7) and return `201` with the id. A second connector returns `409` and is not stored. A connector whose secrets cannot be encrypted is stored as `FAILED` and returns `201`.
+- `POST /v1/connectors`: parse the body, store the connector and its `training_configs` row from `service_settings.forecast`, insert a `QUEUED` job, register the APScheduler jobs (Story 7) and return `202` with the id. A second connector returns `409` and is not stored. A connector whose secrets cannot be encrypted is stored as `FAILED` and returns `202`.
 - `GET /v1/connectors` with `limit`, `offset` and the `name` filter.
 - `GET /v1/connectors/{connector_id}`.
 - `PUT /v1/connectors/{connector_id}` with a partial merge of `connection_details`.
@@ -1339,9 +1341,9 @@ These stories break the design above into units of work. Each one has a descript
 **Acceptance criteria.**
 
 - A secret field is never returned, and a field that is not on the allowlist is encrypted.
-- `POST` returns `201` when the `id` already exists. Nothing changes: no second job, no schedule.
+- `POST` returns `202` when the `id` already exists. Nothing changes: no second job, no schedule.
 - `POST` returns `409` when a connector already exists, whatever its status, `FAILED` included, and the `id` is a new one. Nothing is stored.
-- `POST` returns `201` when `DB_ENCRYPTION_KEY` is missing or not 32 bytes. The connector is stored with status `FAILED` and the reason in `message`, with no `training_configs` row, no job and no schedule. A missing or invalid `DB_ENCRYPTION_KEY` does not stop the service from starting: it is logged as an error at startup, and the connector is stored without its secrets.
+- `POST` returns `202` when `DB_ENCRYPTION_KEY` is missing or not 32 bytes. The connector is stored with status `FAILED` and the reason in `message`, with no `training_configs` row, no job and no schedule. A missing or invalid `DB_ENCRYPTION_KEY` does not stop the service from starting: it is logged as an error at startup, and the connector is stored without its secrets.
 - A secret never appears in a `message` or in a log.
 - `POST` returns `422` for an unknown type, an `id` that is not a UUID, an unknown field in `connection_details`, or a missing or invalid field in `connection_details` (a `certificate` that lacks the PEM markers or is over 65,536 characters, or an `allow_insecure_connection` that is not a boolean, included) or `service_settings.forecast` (a missing `forecast` group included). Unknown fields in `service_settings` are ignored.
 - The list and get responses return `status`, `message`, and `last_trained_at` from the `connectors` row.

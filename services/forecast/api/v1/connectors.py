@@ -4,7 +4,7 @@ Connector REST API endpoints.
 Mounted at /v1/connectors by app.py. Only one connector is supported in this
 release, and a connector that exists blocks a new one whatever its status: POST
 answers 409 and stores nothing. A new connector that cannot be accepted is answered
-with 201 and stored as FAILED, with the reason in its message: its TLS settings are
+with 202 and stored as FAILED, with the reason in its message: its TLS settings are
 invalid (both a certificate and allow_insecure_connection, or neither), or its secrets
 cannot be encrypted (no usable DB_ENCRYPTION_KEY).
 
@@ -35,7 +35,6 @@ from forecast.models import (
     ConnectorResponse,
     ConnectorUpdateRequest,
     ConnectorVersions,
-    Pagination,
 )
 from forecast.training.scheduler import register_connector_job
 from forecast.utils.api_utils import (
@@ -63,19 +62,24 @@ logger = get_logger("forecast_connectors")
 
 @router.post(
     "",
-    status_code=status.HTTP_201_CREATED,
+    status_code=status.HTTP_202_ACCEPTED,
     response_model=ConnectorCreateResponse,
+    responses={
+        409: http_error_responses[409],
+        422: http_error_responses[422],
+        500: http_error_responses[500],
+    },
     summary="Create the connector and queue its first training",
     description=(
         "Stores the connector with its encrypted secrets and the service settings, and "
         "queues the first training job. Only one connector is supported in this release: "
         "when a connector exists, whatever its status, the call is answered with 409. "
-        "When the connector cannot be accepted, the call is answered with 201 and the "
+        "When the connector cannot be accepted, the call is answered with 202 and the "
         "connector is stored with the status FAILED and the reason in its message: the "
         "TLS settings are invalid (a certificate and allow_insecure_connection both set, "
         "or neither), or there is no usable DB_ENCRYPTION_KEY."
     ),
-    response_description="Connector created",
+    response_description="Connector created; first training queued",
 )
 def create_connector(body: ConnectorCreateRequest) -> ConnectorCreateResponse:
     """Create the single connector and queue its first training job."""
@@ -92,7 +96,7 @@ def create_connector(body: ConnectorCreateRequest) -> ConnectorCreateResponse:
             logger.warning(f"Create of connector {connector_id} rejected: a connector already exists")
             APIError.raise_error(ErrorCode.RESOURCE_CONFLICT, CONNECTOR_EXISTS_MESSAGE)
         else:
-            # A connector that cannot be accepted is still answered with 201: it is stored as FAILED,
+            # A connector that cannot be accepted is still answered with 202: it is stored as FAILED,
             # without its secrets, and the message tells why. That is the case when its TLS settings
             # are invalid, and when there is no usable key to encrypt the secrets. A connector that
             # already exists is checked first, so it is answered with 409 whatever the reason. The
@@ -181,8 +185,10 @@ def list_connectors(
             session, limit=limit, offset=offset, name=name
         )
     return ConnectorListResponse(
-        pagination=Pagination(total=total, limit=limit, offset=offset),
-        data=[list_item(row) for row in rows],
+        total=total,
+        limit=limit,
+        offset=offset,
+        items=[list_item(row) for row in rows],
     )
 
 
