@@ -22,7 +22,8 @@
       "description": "Port of the Mapepire server. Defaults to 8076 when not supplied.",
       "minimum": 1,
       "maximum": 65535,
-      "ui:section": "Location"
+      "ui:section": "Location",
+      "x-ui-always-visible": true
     },
     "database": {
       "type": "string",
@@ -58,10 +59,11 @@
       "type": "string",
       "title": "Certificate",
       "format": "password",
-      "description": "Optional PEM-encoded certificate for TLS authentication and verification.",
+      "description": "Optional PEM-encoded certificate for TLS authentication and verification. Required unless insecure connections are allowed.",
       "ui:section": "Authentication",
       "x-ui-controlled-by": "allow_insecure_connection",
-      "x-ui-hide-when-checked": true
+      "x-ui-hide-when-checked": true,
+      "x-ui-required-when-visible": true
     }
   }
 }
