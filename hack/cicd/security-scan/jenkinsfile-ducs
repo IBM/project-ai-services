@@ -36,6 +36,18 @@ pipeline {
                 }
             }
         }
+        
+        stage('Free Disk Space') {
+    steps {
+        sh '''#!/bin/bash
+            set -uo pipefail
+            echo "Before:"; df -h / | tail -n 1
+            podman image prune -af --filter "until=24h" || true
+            docker image prune -af --filter "until=24h" || true
+            echo "After:"; df -h / | tail -n 1
+        '''
+    }
+}
 
         stage('Clone AI Services') {
             // The repo is only needed to discover images, so skip it when BRANCH is not set
@@ -67,9 +79,9 @@ pipeline {
 
         stage('Download DUCS') {
             steps {
-                // Artifactory creds: ai-power-jrog-creds
+                // Artifactory creds: jfrog
                 withCredentials([usernamePassword(
-                    credentialsId: 'ai-power-jrog-creds',
+                    credentialsId: 'jfrog',
                     usernameVariable: 'ARTIFACTORY_USER_NAME',
                     passwordVariable: 'ARTIFACTORY_TOKEN'
                 )]) {
@@ -91,11 +103,11 @@ pipeline {
 
         stage('Update Data Feeds') {
             steps {
-                // Artifactory creds: ai-power-jrog-creds
+                // Artifactory creds: jfrog
                 // Encryption key (secret text): ducs-encryption-key
                 withCredentials([
                     usernamePassword(
-                        credentialsId: 'ai-power-jrog-creds',
+                        credentialsId: 'jfrog',
                         usernameVariable: 'ARTIFACTORY_ID',
                         passwordVariable: 'ARTIFACTORY_TOKEN'
                     ),
