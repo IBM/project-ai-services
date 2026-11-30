@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/models"
 	catalogClient "github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
 	catalogConfig "github.com/project-ai-services/ai-services/internal/pkg/catalog/config"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
@@ -20,7 +19,7 @@ import (
 
 // newModelClientFor returns a ModelClient talking to a fake catalog server that serves the given
 // pages of models. Credentials are written to a temp config dir so NewModelClient needs no refresh.
-func newModelClientFor(t *testing.T, pages [][]models.ModelListItem) *catalogClient.ModelClient {
+func newModelClientFor(t *testing.T, pages [][]catalogClient.Model) *catalogClient.ModelClient {
 	t.Helper()
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -30,7 +29,10 @@ func newModelClientFor(t *testing.T, pages [][]models.ModelListItem) *catalogCli
 		}
 
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(models.ModelListResponse{
+		_ = json.NewEncoder(w).Encode(struct {
+			Data       []catalogClient.Model    `json:"data"`
+			Pagination types.PaginationMetadata `json:"pagination"`
+		}{
 			Data:       pages[page-1],
 			Pagination: types.PaginationMetadata{Page: page, HasNext: page < len(pages)},
 		})
@@ -55,39 +57,39 @@ func newModelClientFor(t *testing.T, pages [][]models.ModelListItem) *catalogCli
 	return mc
 }
 
-func item(id, name string) models.ModelListItem {
-	return models.ModelListItem{ModelBase: models.ModelBase{ID: id, Name: name}}
+func item(id, name string) catalogClient.Model {
+	return catalogClient.Model{ID: id, Name: name}
 }
 
 func TestGetModelByName(t *testing.T) {
 	tests := []struct {
 		name    string
-		pages   [][]models.ModelListItem
+		pages   [][]catalogClient.Model
 		lookup  string
 		wantID  string
 		wantErr bool
 	}{
 		{
 			name:   "exact match among substring matches",
-			pages:  [][]models.ModelListItem{{item("1", "granite-llm-large"), item("2", "granite-llm")}},
+			pages:  [][]catalogClient.Model{{item("1", "granite-llm-large"), item("2", "granite-llm")}},
 			lookup: "granite-llm",
 			wantID: "2",
 		},
 		{
 			name:   "case-insensitive",
-			pages:  [][]models.ModelListItem{{item("1", "Granite-LLM")}},
+			pages:  [][]catalogClient.Model{{item("1", "Granite-LLM")}},
 			lookup: "granite-llm",
 			wantID: "1",
 		},
 		{
 			name:   "match on a later page",
-			pages:  [][]models.ModelListItem{{item("1", "granite-a")}, {item("2", "granite")}},
+			pages:  [][]catalogClient.Model{{item("1", "granite-a")}, {item("2", "granite")}},
 			lookup: "granite",
 			wantID: "2",
 		},
 		{
 			name:    "no match",
-			pages:   [][]models.ModelListItem{{item("1", "granite-llm-large")}},
+			pages:   [][]catalogClient.Model{{item("1", "granite-llm-large")}},
 			lookup:  "granite-llm",
 			wantErr: true,
 		},

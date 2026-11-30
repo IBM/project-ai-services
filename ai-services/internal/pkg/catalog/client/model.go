@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strconv"
 
+	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/models"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/utils"
 )
@@ -81,9 +82,9 @@ func (c *ModelClient) ListModels(ctx context.Context, params *ListModelsParams) 
 	}
 }
 
-// GetModel returns the details of the caller's model with the given ID.
-func (c *ModelClient) GetModel(ctx context.Context, id string) (*Model, error) {
-	var result Model
+// GetModel returns the full details of the caller's model with the given ID, local or remote.
+func (c *ModelClient) GetModel(ctx context.Context, id string) (*models.ModelDetail, error) {
+	var result models.ModelDetail
 
 	resp, err := c.client.HTTPClient().R().
 		SetContext(ctx).

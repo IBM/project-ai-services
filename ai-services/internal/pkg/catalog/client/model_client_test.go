@@ -30,13 +30,13 @@ func TestModelClient_ListModels(t *testing.T) {
 		_, _ = w.Write([]byte(`{"data":[{"id":"abc","name":"granite-llm","deployment_type":"local"}],"pagination":{"page":1,"has_next":false}}`))
 	})
 
-	resp, err := mc.ListModels(context.Background(), &ListModelsParams{Page: 2, PageSize: 50, Search: "gran"})
+	models, err := mc.ListModels(context.Background(), &ListModelsParams{Search: "gran"})
 	require.NoError(t, err)
 
-	require.Len(t, resp.Data, 1)
-	assert.Equal(t, "granite-llm", resp.Data[0].Name)
-	assert.Equal(t, []string{"2"}, gotQuery["page"])
-	assert.Equal(t, []string{"50"}, gotQuery["page_size"])
+	require.Len(t, models, 1)
+	assert.Equal(t, "granite-llm", models[0].Name)
+	assert.Equal(t, []string{"1"}, gotQuery["page"])
+	assert.Equal(t, []string{"100"}, gotQuery["page_size"])
 	assert.Equal(t, []string{"gran"}, gotQuery["q"])
 }
 
