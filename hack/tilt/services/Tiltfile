@@ -119,7 +119,7 @@ def setup():
         "postgres_image": _flag(cfg, "postgres_image", "docker.io/library/postgres:18-alpine"),
         # 5432 is the catalog Tiltfile, 5433 is Tiltfile.rag.
         "postgres_port": int(_flag(cfg, "postgres_port", 5434 + index)),
-        # Local development default only (same as Tiltfile.rag / rag-cpu values.yaml).
+        # Local development default only (same as Tiltfile.rag / services values.yaml).
         "postgres_password": _flag(cfg, "postgres_password", "Aiservicesdb@1234"),
         "ports": {name: int(_flag(cfg, name + "_port", SERVICES[name]["port"])) for name in services},
         "pg_container": "ai-svc-{}-postgres".format(profile),
@@ -135,7 +135,7 @@ def setup():
             # AES-256-GCM key: must be exactly 32 bytes, used as-is (not base64). Override with the
             # DB_ENCRYPTION_KEY environment variable; changing it makes stored connector secrets unreadable.
             "db_encryption_key": os.getenv("DB_ENCRYPTION_KEY", "forecast-local-dev-key-012345678"),
-            # The proposal's image (quay.io/powercloud/tritonserver:latest, Triton 2.70.0 = NGC release 26.06)
+            # The proposal's image (quay.io/powercloud/tritonserver:2.70.0-0, Triton 2.70.0 = NGC release 26.06)
             # is ppc64le only. NVIDIA's 26.06-py3 is the same release and is multi-arch (amd64 + arm64), so
             # by default podman pulls the native build (Apple Silicon: arm64).
             # Set --triton_platform=linux/amd64 only to force emulation.
@@ -166,7 +166,7 @@ def setup():
 
 
 def _common_env(ctx, llm_env=""):
-    """Environment shared by every service (same variables as the rag-dev podman pod templates)."""
+    """Environment shared by every service (same variables as the service podman pod templates)."""
     return """
     export PYTHONPATH="{root}/services"
 {llm_env}    export LOG_LEVEL="INFO"

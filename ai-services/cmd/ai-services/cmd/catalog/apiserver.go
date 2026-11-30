@@ -253,8 +253,8 @@ func NewAPIServerCmd() *cobra.Command {
 
 	apiserverCmd := &cobra.Command{
 		Use:   "apiserver",
-		Short: "Manage AI Services API server",
-		Long:  `Start the AI Services API server to provide REST endpoints for managing applications, services, and authentication.`,
+		Short: "Manage AI Launchpad API server",
+		Long:  `Start the AI Launchpad API server to provide REST endpoints for managing applications, services, and authentication.`,
 		Example: ` # Start the API server with default settings
 	 ai-services catalog apiserver --admin-password-hash <PASSWORD_HASH> --runtime podman
 
@@ -274,7 +274,7 @@ Note:
   - Requires database connection via environment variables (DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME)
   - AUTH_JWT_SECRET environment variable is recommended for production use`,
 		PreRunE: func(cmd *cobra.Command, args []string) error {
-			return common.InitAndValidateRuntimeFlag(runtimeType)
+			return common.InitAndValidateRuntimeWithPlatformCheck(runtimeType)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runAPIServer(port, defaultAccessTokenTTL, defaultRefreshTokenTTL, adminUserName, adminPasswordHash, workerGatewayPort, manageiqURL, manageiqInsecure)
