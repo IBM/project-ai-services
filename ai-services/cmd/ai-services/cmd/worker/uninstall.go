@@ -45,7 +45,7 @@ Application pods deployed on this worker by the catalog are not touched.`,
 		PreRunE: func(cmd *cobra.Command, _ []string) error {
 			cmd.SilenceUsage = true
 
-			return cmdcommon.InitAndValidateRuntimeFlag(uninstallRuntimeType)
+			return cmdcommon.InitAndValidateRuntimeWithPlatformCheck(uninstallRuntimeType)
 		},
 		RunE: uninstallRunE,
 	}

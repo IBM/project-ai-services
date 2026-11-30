@@ -2639,11 +2639,17 @@ paths:
     get:
       description: Returns registered providers. When type is supplied only that type
         is returned; omitting it returns all providers across all connector types.
+        When service_type is supplied, filters providers compatible with the specified
+        service.
       parameters:
       - description: Filter by connector type (e.g. 'datasource'). Omit to return
           all types.
         in: query
         name: type
+        type: string
+      - description: Filter by service catalog ID (e.g. 'digitize')
+        in: query
+        name: service_type
         type: string
       produces:
       - application/json
@@ -2659,7 +2665,7 @@ paths:
           schema:
             $ref: '#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse'
         "404":
-          description: Connector type not found
+          description: Connector type or service not found
           schema:
             $ref: '#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse'
       security:
@@ -2706,7 +2712,7 @@ paths:
   /datasources:
     get:
       description: Returns a paginated list of datasource connectors with optional
-        filters by status and provider.
+        filters by status, provider, and service compatibility.
       parameters:
       - default: 1
         description: Page number (1-indexed)
@@ -2725,6 +2731,10 @@ paths:
       - description: Filter by provider ID (e.g. 'object_storage', 'file_system')
         in: query
         name: provider
+        type: string
+      - description: Filter by service catalog ID (e.g. 'digitize')
+        in: query
+        name: service_type
         type: string
       - description: Case-insensitive substring search on datasource name
         in: query

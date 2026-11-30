@@ -50,14 +50,6 @@ const (
 	ptyWinCols = 80 //nolint:mnd
 )
 
-type CreateOptions struct {
-	SkipImageDownload bool
-	SkipModelDownload bool
-	SkipValidation    string
-	Verbose           bool
-	ImagePullPolicy   string
-}
-
 type StartOptions struct {
 	Pod        string
 	SkipLogs   bool
@@ -143,7 +135,6 @@ func CreateApp(
 	appName string,
 	template string,
 	params string,
-	opts CreateOptions,
 	appRuntime string,
 ) (string, error) {
 	args := []string{
@@ -153,19 +144,6 @@ func CreateApp(
 	if params != "" {
 		args = append(args, "--params", params)
 	}
-	if opts.SkipImageDownload {
-		args = append(args, "--skip-image-download")
-	}
-	if opts.SkipModelDownload {
-		args = append(args, "--skip-model-download")
-	}
-	if opts.SkipValidation != "" {
-		args = append(args, "--skip-validation", opts.SkipValidation)
-	}
-	if opts.ImagePullPolicy != "" {
-		args = append(args, "--image-pull-policy", opts.ImagePullPolicy)
-	}
-	args = append(args, "--runtime", appRuntime)
 
 	return runCLI(ctx, cfg, "application create", args...)
 }
@@ -197,7 +175,6 @@ func CreateRAGAppAndValidate(
 	params string,
 	backendPort string,
 	uiPort string,
-	opts CreateOptions,
 	pods []string,
 	appRuntime string,
 ) (string, error) {
@@ -207,7 +184,7 @@ func CreateRAGAppAndValidate(
 		defaultCommandTimeout = 10 * time.Second //nolint:mnd
 	)
 
-	output, err := CreateApp(ctx, cfg, appName, template, params, opts, appRuntime)
+	output, err := CreateApp(ctx, cfg, appName, template, params, appRuntime)
 	if err != nil {
 		return output, err
 	}
@@ -582,7 +559,6 @@ func ApplicationPS(
 	}
 
 	args = append(args, flags...)
-	args = append(args, "--runtime", appRuntime)
 
 	return runCLI(ctx, cfg, "application ps", args...)
 }
@@ -629,7 +605,6 @@ func StopAppWithPods(
 		"application", "stop", appName,
 		"--pod", strings.Join(pods, ","),
 		"--yes",
-		"--runtime", appRuntime,
 	}
 
 	output, err := runCLI(ctx, cfg, "application stop --pod", args...)
@@ -678,8 +653,6 @@ func StartApplication(
 	if opts.SkipLogs {
 		args = append(args, "--skip-logs")
 	}
-
-	args = append(args, "--runtime", appRuntime)
 
 	output, err := runCLI(ctx, cfg, "application start", args...)
 	logger.Infof("[CLI] Output: %s", output)
@@ -759,7 +732,6 @@ func DeleteApp(
 	args := []string{
 		"application", "delete", appName,
 		"--yes",
-		"--runtime", appRuntime,
 	}
 
 	return deleteAppWithArgs(ctx, cfg, appName, appRuntime, "application delete", args)
@@ -776,7 +748,6 @@ func DeleteAppSkipCleanup(
 		"application", "delete", appName,
 		"--skip-cleanup",
 		"--yes",
-		"--runtime", appRuntime,
 	}
 
 	return deleteAppWithArgs(ctx, cfg, appName, appRuntime, "application delete --skip-cleanup", args)
@@ -784,7 +755,7 @@ func DeleteAppSkipCleanup(
 
 // ApplicationInfo runs the 'application info' command.
 func ApplicationInfo(ctx context.Context, cfg *config.Config, appName string, appRuntime string) (string, error) {
-	return runCLI(ctx, cfg, "application info", "application", "info", appName, "--runtime", appRuntime)
+	return runCLI(ctx, cfg, "application info", "application", "info", appName)
 }
 
 // ApplicationBackup runs the 'application backup' command.
@@ -792,7 +763,6 @@ func ApplicationBackup(ctx context.Context, cfg *config.Config, appName string, 
 	args := []string{
 		"application", "backup", appName,
 		"--target", target,
-		"--runtime", appRuntime,
 	}
 	if filename != "" {
 		args = append(args, "--filename", filename)
@@ -806,7 +776,6 @@ func ApplicationRestore(ctx context.Context, cfg *config.Config, appName string,
 	args := []string{
 		"application", "restore", appName,
 		"--target", target,
-		"--runtime", appRuntime,
 		"--yes",
 	}
 	if filename != "" {
@@ -1073,7 +1042,6 @@ func ApplicationLogs(
 		args = append(args, "--container", containerNameOrID)
 	}
 
-	args = append(args, "--runtime", appRuntime)
 	logger.Infof("[CLI] Running: %s %s", cfg.AIServiceBin, strings.Join(args, " "))
 
 	cmd := exec.CommandContext(ctx, cfg.AIServiceBin, args...)
