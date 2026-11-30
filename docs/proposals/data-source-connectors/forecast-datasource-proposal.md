@@ -399,7 +399,7 @@ sequenceDiagram
     UI->>CatAPI: POST /api/v1/applications (includes service config with chosen table & columns)
     CatAPI->>CatAPI: Provision Forecast Service + Triton + Postgres
     CatAPI->>ForeAPI: POST /v1/connectors (connection_details + training: {table, target_column, input_columns})
-    ForeAPI-->>CatAPI: 201 Created (Connector saved, training queued)
+    ForeAPI-->>CatAPI: 202 Accepted (Connector saved, training queued)
     CatAPI-->>UI: 201 Created (Application deployed successfully)
 ```
 
