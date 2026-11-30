@@ -80,10 +80,7 @@ func newConnectorSyncJob(ctx context.Context, connectorRepo repository.Connector
 		ctx,
 		connectorRepo,
 		catalogProvider,
-		map[string]datasourceservice.ConnectionTester{
-			constants.DatasourceProviderObjectStorage: datasourceservice.NewObjectStorageTester(),
-			constants.DatasourceProviderFileSystem:    datasourceservice.NewFileSystemTester(),
-		},
+		datasourceservice.DefaultTesters(),
 		encryptionKey,
 		connectorsync.DefaultConnectorSyncInterval,
 	)

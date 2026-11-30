@@ -66,6 +66,7 @@ export const MODEL_MANAGEMENT_ENDPOINTS = {
   GET_CATALOG_MODEL_DEPLOY_OPTIONS: (id: string) =>
     `/catalog/models/${encodeURIComponent(id)}/deploy-options`,
   LIST_MODELS: "/models",
+  CREATE_MODEL: "/models",
   GET_MODEL: (id: string) => `/models/${id}`,
   GENERATE_MODEL_KEY: (id: string) => `/models/${id}/keys`,
 };

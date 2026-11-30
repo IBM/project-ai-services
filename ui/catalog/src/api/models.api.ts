@@ -3,6 +3,8 @@ import { MODEL_MANAGEMENT_ENDPOINTS } from "@/constants/api-endpoints.constants"
 import { normalizeApiPath } from "@/utils/apiPath";
 import type {
   CatalogModel,
+  CreateModelRequest,
+  CreateModelResponse,
   FetchModelInstancesParams,
   FetchModelsPageParams,
   CatalogModelDetails,
@@ -88,6 +90,18 @@ export async function fetchModelProfiles(
   );
 }
 
+// Fetches the inference backends (providers) and resource profiles available for a model
+export async function fetchModelDeployOptions(
+  modelId: string,
+  runtime?: string,
+): Promise<ModelDeployOptions> {
+  const response = await api.get<ModelDeployOptions>(
+    MODEL_MANAGEMENT_ENDPOINTS.GET_CATALOG_MODEL_DEPLOY_OPTIONS(modelId),
+    { params: runtime ? { runtime } : undefined },
+  );
+  return response.data;
+}
+
 // ─── Transform ────────────────────────────────────────────────────────────────
 
 export function transformModelDeploymentToRow(
@@ -159,6 +173,17 @@ export async function fetchAllModels(
   }
 
   return allData;
+}
+
+// Registers a new model deployment
+export async function createModel(
+  payload: CreateModelRequest,
+): Promise<CreateModelResponse> {
+  const response = await api.post<CreateModelResponse>(
+    MODEL_MANAGEMENT_ENDPOINTS.CREATE_MODEL,
+    payload,
+  );
+  return response.data;
 }
 
 // Fetches the detail of a single model deployment by ID

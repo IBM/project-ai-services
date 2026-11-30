@@ -560,8 +560,17 @@ export interface ParamProperty {
   };
   minItems?: number;
   uniqueItems?: boolean;
+  /** Bounds for integer/number fields */
+  minimum?: number;
+  maximum?: number;
   /** Carbon UI extension — the section heading this field belongs to */
   "ui:section"?: string;
+  "x-ui-controlled-by"?: string;
+  "x-ui-hide-when-checked"?: boolean;
+  /** Field is mandatory whenever it is visible, even if not in `required` */
+  "x-ui-required-when-visible"?: boolean;
+  /** Optional field is always rendered inline instead of behind "Add prefix +" */
+  "x-ui-always-visible"?: boolean;
 }
 
 /** Full response from GET /api/v1/connectors/datasource/providers/:id/params */
@@ -577,7 +586,7 @@ export interface ConnectorParamsSchema {
 export interface CreateDatasourceRequest {
   name: string;
   provider_id: string;
-  params: Record<string, string | string[]>;
+  params: Record<string, string | string[] | boolean | number>;
 }
 
 /** POST /datasources — response body */
@@ -647,7 +656,7 @@ export interface DataSourceDetailResponse {
 
 /** PATCH /datasources/:id — update authentication key request */
 export interface UpdateDataSourceAuthRequest {
-  params: Record<string, string | string[]>;
+  params: Record<string, string | string[] | boolean>;
 }
 
 // Matches backend ConnectDatasourcesResponse (PUT /applications/:id/datasources → 207).
@@ -761,6 +770,49 @@ export interface ModelDeploymentsListResponse {
   pagination: PaginationMetadata;
 }
 
+export interface CreateModelRequest {
+  deployment_type: "local" | "remote";
+  component_type: string;
+  name: string;
+  provider_id: string;
+  model: string;
+  profile?: string;
+  worker_name?: string;
+  params?: Record<string, unknown>;
+}
+
+export interface CreateModelResponse {
+  id: string;
+}
+
+export interface ModelDeployProfile {
+  id: string;
+  name: string;
+  description?: string;
+  default: boolean;
+  resources: {
+    cpu?: number;
+    memory?: number;
+    storage?: number;
+    accelerators?: Record<string, number> | null;
+  };
+}
+
+export interface ModelDeployProvider {
+  id: string;
+  name: string;
+  deployment_type: "local" | "remote";
+  default: boolean;
+  profiles?: ModelDeployProfile[];
+  schema?: string;
+}
+
+export interface ModelDeployOptions {
+  id: string;
+  name: string;
+  component_type: ModelComponentType;
+  providers: ModelDeployProvider[];
+}
 export interface FetchModelsPageParams {
   page: number;
   pageSize: number;
