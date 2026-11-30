@@ -52,6 +52,17 @@ type DatasourceService struct {
 	testers map[string]ConnectionTester
 }
 
+// DefaultTesters returns the ConnectionTester for every known datasource provider, keyed by
+// provider ID. It is the single registry of providers: add a new provider here and it is wired
+// into both the DatasourceService and the connector sync job.
+func DefaultTesters() map[string]ConnectionTester {
+	return map[string]ConnectionTester{
+		catalogconstants.DatasourceProviderObjectStorage: NewObjectStorageTester(),
+		catalogconstants.DatasourceProviderFileSystem:    NewFileSystemTester(),
+		catalogconstants.DatasourceProviderDb2ForI:       NewDb2ForITester(),
+	}
+}
+
 // NewDatasourceService creates a DatasourceService wired with all known provider testers.
 // encryptionKey is the AES-256 key used to encrypt sensitive credential fields; it is
 // injected by the caller (read from DB_ENCRYPTION_KEY at startup) rather than fetched
@@ -73,10 +84,7 @@ func NewDatasourceService(
 		catalogProvider: catalogProvider,
 		workerRegistry:  workerRegistry,
 		encryptionKey:   encryptionKey,
-		testers: map[string]ConnectionTester{
-			catalogconstants.DatasourceProviderObjectStorage: NewObjectStorageTester(),
-			catalogconstants.DatasourceProviderFileSystem:    NewFileSystemTester(),
-		},
+		testers:         DefaultTesters(),
 	}
 }
 
