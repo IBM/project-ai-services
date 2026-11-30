@@ -271,7 +271,7 @@ Note:
   - Requires database connection via environment variables (DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME)
   - AUTH_JWT_SECRET environment variable is recommended for production use`,
 		PreRunE: func(cmd *cobra.Command, args []string) error {
-			return common.InitAndValidateRuntimeFlag(runtimeType)
+			return common.InitAndValidateRuntimeWithPlatformCheck(runtimeType)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runAPIServer(port, defaultAccessTokenTTL, defaultRefreshTokenTTL, adminUserName, adminPasswordHash, workerGatewayPort, manageiqURL, manageiqInsecure)

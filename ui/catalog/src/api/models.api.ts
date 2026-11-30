@@ -2,8 +2,12 @@ import { api } from "@/api/axios";
 import { MODEL_MANAGEMENT_ENDPOINTS } from "@/constants/api-endpoints.constants";
 import type {
   CatalogModel,
+  CreateModelRequest,
+  CreateModelResponse,
+  FetchModelsPageParams,
   CatalogModelDetails,
   GenerateModelKeyResponse,
+  ModelDeployOptions,
   ModelDeployment,
   ModelDeploymentDetail,
   ModelDeploymentsListResponse,
@@ -24,6 +28,18 @@ export async function fetchCatalogModelDetails(
 ): Promise<CatalogModelDetails> {
   const response = await api.get<CatalogModelDetails>(
     MODEL_MANAGEMENT_ENDPOINTS.GET_CATALOG_MODEL_DETAILS(id),
+  );
+  return response.data;
+}
+
+// Fetches the inference backends (providers) and resource profiles available for a model
+export async function fetchModelDeployOptions(
+  modelId: string,
+  runtime?: string,
+): Promise<ModelDeployOptions> {
+  const response = await api.get<ModelDeployOptions>(
+    MODEL_MANAGEMENT_ENDPOINTS.GET_CATALOG_MODEL_DEPLOY_OPTIONS(modelId),
+    { params: runtime ? { runtime } : undefined },
   );
   return response.data;
 }
@@ -50,32 +66,66 @@ export function transformModelDeploymentToRow(
 
 // ─── Data access ──────────────────────────────────────────────────────────────
 
-// Fetches a single page of model deployments
+// Fetches a single page of model deployments (optionally filtered)
 export async function fetchModelsPage(
-  page = 1,
-  pageSize = 20,
+  params: FetchModelsPageParams,
+  options?: { signal?: AbortSignal },
 ): Promise<ModelDeploymentsListResponse> {
+  const queryParams: Record<string, unknown> = {
+    page: params.page,
+    page_size: params.pageSize,
+    ...(params.providerIds?.length ? { provider_id: params.providerIds } : {}),
+    ...(params.models?.length ? { model: params.models } : {}),
+  };
   const response = await api.get<ModelDeploymentsListResponse>(
     MODEL_MANAGEMENT_ENDPOINTS.LIST_MODELS,
-    { params: { page, page_size: pageSize } },
+    {
+      params: queryParams,
+      // `indexes: null` serialises arrays as repeated params
+      paramsSerializer: { indexes: null },
+      signal: options?.signal,
+    },
   );
   return response.data;
 }
 
-// Fetches all model deployments across all pages — used for CSV export
-export async function fetchAllModels(): Promise<ModelDeployment[]> {
+// Fetches all models across all pages — used for CSV export and filter options
+export async function fetchAllModels(
+  providerIds?: string[],
+  models?: string[],
+  options?: { signal?: AbortSignal },
+): Promise<ModelDeployment[]> {
   let currentPage = 1;
   let hasNext = true;
   const allData: ModelDeployment[] = [];
 
   while (hasNext) {
-    const { data, pagination } = await fetchModelsPage(currentPage, 100);
+    const { data, pagination } = await fetchModelsPage(
+      {
+        page: currentPage,
+        pageSize: 100,
+        providerIds,
+        models,
+      },
+      options,
+    );
     allData.push(...data);
     hasNext = pagination?.has_next ?? false;
     currentPage++;
   }
 
   return allData;
+}
+
+// Registers a new model deployment
+export async function createModel(
+  payload: CreateModelRequest,
+): Promise<CreateModelResponse> {
+  const response = await api.post<CreateModelResponse>(
+    MODEL_MANAGEMENT_ENDPOINTS.CREATE_MODEL,
+    payload,
+  );
+  return response.data;
 }
 
 // Fetches the detail of a single model deployment by ID

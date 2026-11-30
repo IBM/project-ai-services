@@ -88,7 +88,7 @@ Note: --workergateway-port is supported for podman runtime only (default 9191).`
 	PreRunE: func(cmd *cobra.Command, args []string) error {
 		cmd.SilenceUsage = true
 
-		if err := common.InitAndValidateRuntimeFlag(runtimeType); err != nil {
+		if err := common.InitAndValidateRuntimeWithPlatformCheck(runtimeType); err != nil {
 			return err
 		}
 

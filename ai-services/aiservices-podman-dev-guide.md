@@ -92,16 +92,16 @@ View parameters available for a template to be customized:
 
 Create an application:
 ```bash
-./bin/ai-services application create <app-name> --template <template-name> --runtime podman
+./bin/ai-services application create <app-name> --template <template-name>
 ```
 
 Examples:
 ```bash
 # Deploy RAG application (By default llm and reranker runs with Spyre)
-./bin/ai-services application create <app-name> --template rag --runtime podman
+./bin/ai-services application create <app-name> --template rag
 
 # Deploy with custom parameters (running reranker in CPU)
-./bin/ai-services application create <app-name> --template rag --runtime podman --params reranker.vllm-cpu=true
+./bin/ai-services application create <app-name> --template rag --params reranker.vllm-cpu=true
 ```
 
 Use `-h` for more information.
@@ -110,18 +110,18 @@ Use `-h` for more information.
 
 List all applications:
 ```bash
-./bin/ai-services application ps [app-name] --runtime podman
+./bin/ai-services application ps [app-name]
 ```
 
 Get application details:
 ```bash
-./bin/ai-services application info <app-name> --runtime podman
+./bin/ai-services application info <app-name>
 ```
 
 **Step 4: Delete Application**
 
 ```bash
-./bin/ai-services application delete <app-name> --runtime podman
+./bin/ai-services application delete <app-name>
 ```
 
 ## Additional Commands
@@ -143,8 +143,8 @@ Get application details:
 
 **Application commands:**
 ```bash
-./bin/ai-services application start <app-name> --runtime podman
-./bin/ai-services application stop <app-name> --runtime podman
+./bin/ai-services application start <app-name>
+./bin/ai-services application stop <app-name>
 ```
 
 ## Getting Help
@@ -196,8 +196,8 @@ assets/
 1. Rebuild the catalog image: `make build`
 2. Update the image reference in `assets/catalog/podman/values.yaml`
 3. Rebuild the binary: `make bin`
-4. Delete all existing applications: `./bin/ai-services application delete <app-name> --runtime podman`
-5. Verify no applications exist: `./bin/ai-services application ps --runtime podman`
+4. Delete all existing applications: `./bin/ai-services application delete <app-name>`
+5. Verify no applications exist: `./bin/ai-services application ps`
 6. Uninstall existing catalog: `./bin/ai-services catalog uninstall --runtime podman`
 7. Reconfigure catalog: `./bin/ai-services catalog configure --runtime podman`
 

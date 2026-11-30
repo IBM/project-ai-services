@@ -1885,7 +1885,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns registered providers. When type is supplied only that type is returned; omitting it returns all providers across all connector types.",
+                "description": "Returns registered providers. When type is supplied only that type is returned; omitting it returns all providers across all connector types. When service_type is supplied, filters providers compatible with the specified service.",
                 "produces": [
                     "application/json"
                 ],
@@ -1898,6 +1898,12 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Filter by connector type (e.g. 'datasource'). Omit to return all types.",
                         "name": "type",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by service catalog ID (e.g. 'digitize')",
+                        "name": "service_type",
                         "in": "query"
                     }
                 ],
@@ -1918,7 +1924,7 @@ const docTemplate = `{
                         }
                     },
                     "404": {
-                        "description": "Connector type not found",
+                        "description": "Connector type or service not found",
                         "schema": {
                             "$ref": "#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse"
                         }
@@ -1987,7 +1993,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns a paginated list of datasource connectors with optional filters by status and provider.",
+                "description": "Returns a paginated list of datasource connectors with optional filters by status, provider, and service compatibility.",
                 "produces": [
                     "application/json"
                 ],
@@ -2020,6 +2026,12 @@ const docTemplate = `{
                         "type": "string",
                         "description": "Filter by provider ID (e.g. 'object_storage', 'file_system')",
                         "name": "provider",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by service catalog ID (e.g. 'digitize')",
+                        "name": "service_type",
                         "in": "query"
                     },
                     {
@@ -2765,6 +2777,76 @@ const docTemplate = `{
                     },
                     "502": {
                         "description": "LiteLLM failed; the old key may already be revoked, so retry",
+                        "schema": {
+                            "$ref": "#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/models/{id}/ps": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Retrieves the runtime process and pod status of a model. For deployment_type=local, the pods of the model are returned. For deployment_type=remote, the model exists only as a connector in the Connector DB and has no pods, so only the model details are returned with an empty pods list (no worker is contacted). Accessing a model created by another user returns 403 Forbidden.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Models"
+                ],
+                "summary": "Get process and pod status for a model",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Model ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_models.ModelPSResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid model ID format",
+                        "schema": {
+                            "$ref": "#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "User does not own the model",
+                        "schema": {
+                            "$ref": "#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Model not found",
+                        "schema": {
+                            "$ref": "#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Worker unreachable (local models only)",
+                        "schema": {
+                            "$ref": "#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse"
                         }
@@ -4112,6 +4194,50 @@ const docTemplate = `{
                 }
             }
         },
+        "github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_models.ModelPSResponse": {
+            "type": "object",
+            "properties": {
+                "component_type": {
+                    "type": "string"
+                },
+                "deployment_type": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "model": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "namespace": {
+                    "type": "string"
+                },
+                "pods": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_types.Pod"
+                    }
+                },
+                "provider_id": {
+                    "type": "string"
+                },
+                "runtime_type": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "worker_name": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_models.PropagationError": {
             "type": "object",
             "properties": {
@@ -4675,6 +4801,14 @@ const docTemplate = `{
         "github_com_project-ai-services_ai-services_internal_pkg_catalog_types.DatasourceSettings": {
             "type": "object",
             "properties": {
+                "allow_connect": {
+                    "description": "AllowConnect controls whether datasources may be connected after application creation via the connect API.\nDefaults to true when unset.",
+                    "type": "boolean"
+                },
+                "allow_disconnect": {
+                    "description": "AllowDisconnect controls whether datasources may be disconnected after application creation via the disconnect API.\nDefaults to false when required is true, and true otherwise.",
+                    "type": "boolean"
+                },
                 "include_service_settings": {
                     "description": "IncludeServiceSettings, when true, makes the catalog send the service's deploy-time params\nas \"service_settings\" in the downstream POST /v1/connectors request. Defaults to false.",
                     "type": "boolean"
@@ -4684,9 +4818,11 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "required": {
+                    "description": "Required indicates that at least one datasource must be connected before the application can be used.",
                     "type": "boolean"
                 },
                 "supported_providers": {
+                    "description": "SupportedProviders is the list of datasource provider IDs that this service accepts (e.g. \"s3\", \"filesystem\").\nWhen empty, all providers are accepted.",
                     "type": "array",
                     "items": {
                         "type": "string"

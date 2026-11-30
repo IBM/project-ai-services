@@ -100,10 +100,7 @@ func deploySanityService(svc sanityService) (app, baseURL string) {
 	catalogLoginWithDiscovery(ctx, true)
 
 	logger.Infof("[%s] creating %s app %s", svc.logPrefix, svc.template, app)
-	_, err := cli.CreateApp(ctx, cfg, app, svc.template, "", cli.CreateOptions{
-		SkipModelDownload: false,
-		ImagePullPolicy:   "IfNotPresent",
-	}, appRuntime)
+	_, err := cli.CreateApp(ctx, cfg, app, svc.template, "", appRuntime)
 	gomega.Expect(err).NotTo(gomega.HaveOccurred())
 
 	baseURL = waitForSanityServiceReady(svc, app)

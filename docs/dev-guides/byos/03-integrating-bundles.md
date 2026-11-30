@@ -301,8 +301,8 @@ Run `bundle validate` first to catch errors before uploading:
 A running service or component is using this bundle's `catalog_id`. Stop or delete the running application first:
 
 ```bash
-./bin/ai-services application ps --runtime podman
-./bin/ai-services application delete <app-name> --runtime podman
+./bin/ai-services application ps
+./bin/ai-services application delete <app-name>
 # Then retry the update or delete
 ```
 
