@@ -38,8 +38,8 @@ CREATE TABLE IF NOT EXISTS training_configs (
 
 -- Training jobs, also the run history. seq is the primary key and the forecaster version: the database
 -- assigns it (GENERATED ALWAYS), so nothing can pick one.
--- Deleting a connector sets connector_id to NULL on its jobs. For a QUEUED or
--- RUNNING job that violates chk_jobs_active_has_connector, so the delete fails.
+-- Deleting a connector sets connector_id to NULL on its jobs. For a RUNNING job that violates
+-- chk_jobs_active_has_connector, so the delete fails.
 -- result is a JSON object. The worker has no database access: it reports in result.json, and the API
 -- replaces the whole value with the keys it knows from that file once the worker has exited:
 --   rows_read          reported by the worker once it has read the data file; repeated in the final report
@@ -56,11 +56,11 @@ CREATE TABLE IF NOT EXISTS jobs (
     status        TEXT        NOT NULL,
     message       TEXT,
     result        JSONB,
-    created_at    TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,  -- When the job was queued (UTC)
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,  -- When the job was created, as it starts (UTC)
     started_at    TIMESTAMPTZ,                                     -- When the job started running (UTC)
     finished_at   TIMESTAMPTZ,                                     -- When the job completed or failed (UTC)
-    CONSTRAINT chk_jobs_status CHECK (status IN ('QUEUED', 'RUNNING', 'COMPLETED', 'FAILED')),
-    CONSTRAINT chk_jobs_active_has_connector CHECK (status NOT IN ('QUEUED', 'RUNNING') OR connector_id IS NOT NULL)
+    CONSTRAINT chk_jobs_status CHECK (status IN ('RUNNING', 'COMPLETED', 'FAILED')),
+    CONSTRAINT chk_jobs_active_has_connector CHECK (status <> 'RUNNING' OR connector_id IS NOT NULL)
 );
 
 -- At most one running job: a second row with status 'RUNNING' violates the unique index.

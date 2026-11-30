@@ -6,7 +6,6 @@ except POSTGRES_HOST/PORT/DB/USER/PASSWORD, which common.db.connection reads.
 Values can be overridden via environment variables of the same name.
 """
 from pathlib import Path
-from typing import Optional
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -126,28 +125,29 @@ class ForecastConfig(BaseSettings):
         description="Timeout for a streaming extraction query on the source database",
     )
 
-    # 2048 MB is the value measured on the ppc64le target. The worker's memory grows with the table
-    # and the design sets no row limit, so a table that needs more fails once it passes the cap.
-    # It must stay below the container's memory limit. An empty WORKER_MEMORY_LIMIT_MB removes the cap.
-    # The cap is there although only one training runs at a time: the worker is a child of the API in
-    # the same container, so without it a training that outgrows the container is killed by the
-    # container's out-of-memory kill, which takes the API down too. With it, only the worker is stopped
-    # and the job fails with a message.
+    # 0 means no cap, and it is the default: the forecast's own resource requirements have not been
+    # calculated yet, so no value is set until they are. When it is set, it must stay below the
+    # container's memory limit. An empty WORKER_MEMORY_LIMIT_MB also means no cap.
+    # The worker's memory grows with the table and the design sets no row limit, so a table that needs
+    # more fails once it passes the cap.
+    # The cap is meant for this: the worker is a child of the API in the same container, so without it
+    # a training that outgrows the container is killed by the container's out-of-memory kill, which
+    # takes the API down too. With it, only the worker is stopped and the job fails with a message.
     # The API enforces it with a watchdog on the resident memory of the worker's process group
     # (orchestrator/process.py), because no cgroup can be created inside the container. The worker also
-    # logs its peak memory ("peak memory MB", training/main.py).
-    worker_memory_limit_mb: Optional[int] = Field(
-        default=2048,
-        ge=1,
-        description="Hard memory cap in MB applied to the worker subprocess; empty means no cap",
+    # logs its peak memory ("peak memory MB", training/main.py), which is the figure to size it from.
+    worker_memory_limit_mb: int = Field(
+        default=0,
+        ge=0,
+        description="Hard memory cap in MB applied to the worker subprocess; 0 or empty means no cap",
     )
 
     @field_validator("worker_memory_limit_mb", mode="before")
     @classmethod
-    def blank_means_unset(cls, value):
-        """Treat an empty or blank environment value as unset."""
+    def blank_means_no_cap(cls, value):
+        """Treat an empty or blank environment value as 0, which means no cap."""
         if isinstance(value, str) and not value.strip():
-            return None
+            return 0
         return value
 
 

@@ -40,7 +40,6 @@ class ConnectorStatus(StrEnum):
 class JobStatus(StrEnum):
     """The values that chk_jobs_status allows. The column stays TEXT; a member is equal to its string."""
 
-    QUEUED = "QUEUED"
     RUNNING = "RUNNING"
     COMPLETED = "COMPLETED"
     FAILED = "FAILED"
@@ -142,11 +141,11 @@ class Job(Base):
 
     __table_args__ = (
         CheckConstraint(
-            "status IN ('QUEUED', 'RUNNING', 'COMPLETED', 'FAILED')",
+            "status IN ('RUNNING', 'COMPLETED', 'FAILED')",
             name="chk_jobs_status",
         ),
         CheckConstraint(
-            "status NOT IN ('QUEUED', 'RUNNING') OR connector_id IS NOT NULL",
+            "status <> 'RUNNING' OR connector_id IS NOT NULL",
             name="chk_jobs_active_has_connector",
         ),
         # At most one running job.

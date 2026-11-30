@@ -88,13 +88,13 @@ class TestSchemaFile:
 
     def test_active_job_keeps_its_connector(self):
         assert re.search(
-            r"CHECK \(status NOT IN \('QUEUED', 'RUNNING'\) OR connector_id IS NOT NULL\)",
+            r"CHECK \(status <> 'RUNNING' OR connector_id IS NOT NULL\)",
             SCHEMA,
         )
 
     def test_job_status_is_limited_to_the_uppercase_values(self):
         assert re.search(
-            r"chk_jobs_status CHECK \(status IN \('QUEUED', 'RUNNING', 'COMPLETED', 'FAILED'\)\)",
+            r"chk_jobs_status CHECK \(status IN \('RUNNING', 'COMPLETED', 'FAILED'\)\)",
             SCHEMA,
         )
 

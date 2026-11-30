@@ -63,7 +63,7 @@ def read_training_job(job_id: int) -> TrainingJob:
         if row is None:
             raise PermanentFailure(f"Job {job_id} does not exist")
         connector_id, config = row
-        if connector_id is None:  # The connector was deleted after the job was queued.
+        if connector_id is None:  # The connector was deleted after the job started.
             raise PermanentFailure(f"The connector of job {job_id} does not exist")
         if config is None:
             raise PermanentFailure(f"Connector {connector_id} has no training configuration")

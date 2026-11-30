@@ -274,7 +274,7 @@ def test_list_jobs_queries_jobs():
     conn_id = "11111111-1111-1111-1111-111111111111"
     session.execute.return_value.mappings.return_value.all.return_value = [
         {
-            "seq": 1, "status": "QUEUED", "message": None, "result": None,
+            "seq": 1, "status": "RUNNING", "message": None, "result": None,
             "created_at": NOW, "started_at": None, "finished_at": None,
         }
     ]

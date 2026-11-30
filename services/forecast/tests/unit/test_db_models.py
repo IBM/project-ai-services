@@ -140,5 +140,5 @@ def test_reprs_name_the_row():
     cid = uuid.uuid4()
     assert str(cid) in repr(models.Connector(id=cid, name="n", status="ACCEPTED"))
     assert "source_table='T'" in repr(models.TrainingConfig(connector_id=cid, source_table="T"))
-    assert "seq=3" in repr(models.Job(seq=3, connector_id=cid, status="QUEUED"))
+    assert "seq=3" in repr(models.Job(seq=3, connector_id=cid, status="RUNNING"))
     assert "version=7" in repr(models.Forecaster(connector_id=cid, version=7))

@@ -14,7 +14,7 @@ from sqlalchemy import Select, exists, func, select, text, update
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
-from forecast.db.models import Connector, ConnectorStatus, Forecaster, Job, JobStatus, TrainingConfig
+from forecast.db.models import Connector, ConnectorStatus, Forecaster, Job, TrainingConfig
 
 
 @dataclass(frozen=True)
@@ -115,11 +115,6 @@ def insert_failed_connector(
         )
     )
     session.flush()
-
-
-def count_queued_jobs(session: Session) -> int:
-    """Return the number of jobs waiting to run."""
-    return session.scalar(select(func.count(Job.seq)).where(Job.status == JobStatus.QUEUED)) or 0
 
 
 def insert_connector(

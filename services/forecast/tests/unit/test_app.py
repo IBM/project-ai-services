@@ -327,7 +327,7 @@ def test_settings_defaults(monkeypatch):
     assert config.mapepire_port == 8076
     assert config.connector_connect_timeout_s == 30
     assert config.connector_query_timeout_s == 3600
-    assert config.worker_memory_limit_mb == 2048
+    assert config.worker_memory_limit_mb == 0
 
 
 @pytest.mark.unit
@@ -343,13 +343,14 @@ def test_settings_read_the_environment(monkeypatch):
 
 
 @pytest.mark.unit
-def test_blank_memory_limit_removes_the_cap(monkeypatch):
-    monkeypatch.setenv("WORKER_MEMORY_LIMIT_MB", "  ")
+@pytest.mark.parametrize("value", ["  ", "", "0"])
+def test_blank_or_zero_memory_limit_means_no_cap(monkeypatch, value):
+    monkeypatch.setenv("WORKER_MEMORY_LIMIT_MB", value)
 
     from forecast.settings import ForecastConfig
 
     config = ForecastConfig()
-    assert config.worker_memory_limit_mb is None
+    assert config.worker_memory_limit_mb == 0
 
 
 @pytest.mark.unit
