@@ -1,0 +1,273 @@
+"""
+Unit tests of the API's database access for a training run (db/runs.py).
+
+The session is a mock that stands in for get_db_session, so the tests check what is written and the
+SQL that is sent. They do not run the statements: the claim, and its conflict on idx_jobs_single_running,
+are not tested against PostgreSQL.
+"""
+from contextlib import contextmanager
+from unittest.mock import MagicMock
+from uuid import UUID
+
+import pytest
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.exc import IntegrityError
+
+from forecast.db import runs
+from forecast.db.models import Connector, Forecaster, Job, TrainingConfig
+from forecast.errors import PermanentFailure
+
+pytestmark = pytest.mark.unit
+
+CONNECTOR_ID = UUID("c9e66790-7425-40de-944b-e07fc1f90ae7")
+
+
+def sql(statement) -> str:
+    return str(statement.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
+
+
+@pytest.fixture
+def database(monkeypatch):
+    """``database()`` makes runs.get_db_session yield a mock session and returns it.
+
+    ``database.opened`` lists the sessions that were opened: one session is one transaction.
+    """
+    opened = []
+
+    def install(session=None):
+        session = session or MagicMock(name="session")
+
+        @contextmanager
+        def get_db_session():
+            opened.append(session)
+            yield session
+
+        monkeypatch.setattr(runs, "get_db_session", get_db_session)
+        return session
+
+    install.opened = opened
+    return install
+
+
+def make_session(database, job=None, connector=None):
+    session = database()
+    objects = {(Job, 7): job, (Connector, CONNECTOR_ID): connector}
+    session.get.side_effect = lambda model, key: objects[(model, key)]
+    return session
+
+
+def test_start_job_inserts_a_running_job_and_sets_the_connector_training(database):
+    session = database()
+    session.execute.return_value.scalar_one.return_value = 7
+
+    assert runs.start_job(CONNECTOR_ID) == 7
+
+    job_insert, connector_update = (sql(call.args[0]) for call in session.execute.call_args_list)
+    assert job_insert.startswith("INSERT INTO jobs (connector_id, status, started_at)")
+    assert str(CONNECTOR_ID) in job_insert and "'RUNNING'" in job_insert and "'QUEUED'" not in job_insert
+    assert "RETURNING jobs.seq" in job_insert
+    assert "UPDATE connectors SET status='TRAINING', message=NULL" in connector_update
+    assert str(CONNECTOR_ID) in connector_update
+
+
+def test_start_job_does_not_touch_the_connector_when_the_insert_fails(database):
+    session = database()
+    session.execute.side_effect = IntegrityError("insert", {}, Exception("idx_jobs_single_running"))
+
+    with pytest.raises(IntegrityError):
+        runs.start_job(CONNECTOR_ID)
+
+    assert session.execute.call_count == 1
+
+
+def test_the_message_is_replaced(database):
+    session = database()
+
+    runs.set_message(7, None)
+
+    assert "message=NULL" in sql(session.execute.call_args.args[0])
+
+
+def test_an_attempt_starts_without_the_message_and_the_result_of_the_one_before(database):
+    session = database()
+
+    runs.start_attempt(7)
+
+    update = sql(session.execute.call_args.args[0])
+    assert "UPDATE jobs SET message=NULL, result=NULL WHERE jobs.seq = 7" in update  # SQL NULL, not JSON null.
+
+
+def test_the_result_that_the_worker_reported_replaces_jobs_result(database):
+    session = database()
+
+    runs.set_result(7, {"rows_read": 400})
+
+    compiled = session.execute.call_args.args[0].compile(dialect=postgresql.dialect())
+    assert str(compiled).startswith("UPDATE jobs SET result=")
+    assert compiled.params["result"] == {"rows_read": 400} and compiled.params["seq_1"] == 7
+
+
+def job_row(connector=True, config=True):
+    training_config = TrainingConfig(
+        connector_id=CONNECTOR_ID,
+        source_table="SALES.ORDERS",
+        target_column="LATE",
+        input_columns=["REGION", "QUANTITY"],  # Stored as a list of names, as the API validates it.
+    )
+    return (CONNECTOR_ID if connector else None, training_config if config else None)
+
+
+def test_the_training_job_has_what_the_worker_needs_and_not_the_connector(database):
+    session = database()
+    session.execute.return_value.first.return_value = job_row()
+
+    job = runs.read_training_job(7)
+
+    assert (job.job_id, job.connector_id, job.source_table, job.target_column) == (7, CONNECTOR_ID, "SALES.ORDERS", "LATE")
+    assert job.input_names == ["REGION", "QUANTITY"] and job.columns == ["REGION", "QUANTITY", "LATE"]
+    query = sql(session.execute.call_args.args[0])
+    assert "connectors" not in query  # The credentials stay with the loader.
+
+
+@pytest.mark.parametrize(
+    "row, message",
+    [
+        (None, "Job 7 does not exist"),
+        (job_row(connector=False, config=False), "connector of job 7 does not exist"),
+        (job_row(config=False), "has no training configuration"),
+    ],
+)
+def test_a_missing_job_connector_or_configuration_is_a_permanent_failure(row, message, database):
+    session = database()
+    session.execute.return_value.first.return_value = row
+
+    with pytest.raises(PermanentFailure, match=message):
+        runs.read_training_job(7)
+
+
+def load_row(job=True, connector=True, config=True):
+    """The row of read_load_job: the job's connector id, its training configuration and the connector."""
+    if not job:
+        return None
+    connector_id, training_config = job_row(connector=connector, config=config)
+    row_connector = Connector(id=CONNECTOR_ID, connection_details={"host": "h", "password": "encrypted"})
+    return (connector_id, training_config, row_connector if connector else None)
+
+
+def test_the_load_job_has_what_the_loader_needs_and_the_secrets_still_encrypted(database):
+    session = database()
+    session.execute.return_value.first.return_value = load_row()
+
+    load = runs.read_load_job(7)
+
+    assert load.connector_id == CONNECTOR_ID and load.source_table == "SALES.ORDERS"
+    assert load.columns == ["REGION", "QUANTITY", "LATE"]  # The input columns, then the target.
+    assert load.connection_details == {"host": "h", "password": "encrypted"}
+    assert "connectors" in sql(session.execute.call_args.args[0])
+
+
+def test_the_load_job_is_read_in_one_transaction(database):
+    database().execute.return_value.first.return_value = load_row()
+
+    runs.read_load_job(7)
+
+    assert len(database.opened) == 1
+
+
+@pytest.mark.parametrize(
+    "row, message",
+    [
+        (load_row(job=False), "Job 7 does not exist"),
+        (load_row(connector=False, config=False), "connector of job 7 does not exist"),  # ON DELETE SET NULL.
+        ((CONNECTOR_ID, job_row()[1], None), "connector of job 7 does not exist"),
+        (load_row(config=False), "has no training configuration"),
+    ],
+)
+def test_a_load_job_that_cannot_be_read_is_a_permanent_failure(row, message, database):
+    session = database()
+    session.execute.return_value.first.return_value = row
+
+    with pytest.raises(PermanentFailure, match=message):
+        runs.read_load_job(7)
+
+
+def test_mark_completed_records_the_forecaster_and_completes_the_job_and_the_connector(database):
+    job = Job(
+        seq=7,
+        connector_id=CONNECTOR_ID,
+        status="RUNNING",
+        message="an old message",
+        result={
+            "rows_read": 400, "algorithm": "CatBoost", "training_seconds": 12.5,
+            "validation_metric": "accuracy", "validation_score": 0.9, "test_score": 0.88,
+        },
+    )
+    connector = Connector(id=CONNECTOR_ID, status="TRAINING", message="old")
+    session = make_session(database, job, connector)
+
+    runs.mark_completed(7, attempts=2)
+
+    (forecaster,) = [c.args[0] for c in session.add.call_args_list]
+    assert isinstance(forecaster, Forecaster)
+    assert (forecaster.connector_id, forecaster.job_id, forecaster.version) == (CONNECTOR_ID, 7, 7)
+    assert forecaster.metrics == {
+        "metric": "accuracy", "validation_score": 0.9, "test_score": 0.88, "training_seconds": 12.5,
+    }
+    assert job.status == "COMPLETED" and job.message is None and job.finished_at is not None
+    assert job.result["attempts"] == 2 and job.result["rows_read"] == 400  # What the worker wrote is kept.
+    assert connector.status == "TRAINED" and connector.message is None
+    assert connector.last_trained_at == job.finished_at
+
+
+def test_mark_completed_tolerates_a_result_with_missing_keys(database):
+    job = Job(seq=7, connector_id=CONNECTOR_ID, status="RUNNING", result=None)
+    session = make_session(database, job, Connector(id=CONNECTOR_ID, status="TRAINING"))
+
+    runs.mark_completed(7, attempts=1)
+
+    assert session.add.call_args.args[0].metrics == {}
+    assert job.result == {"attempts": 1}
+
+
+def test_mark_failed_keeps_what_the_worker_reported_and_fails_the_connector(database):
+    job = Job(seq=7, connector_id=CONNECTOR_ID, status="RUNNING", result={"rows_read": 400})
+    connector = Connector(id=CONNECTOR_ID, status="TRAINING", message=None)
+    session = make_session(database, job, connector)
+
+    runs.mark_failed(7, "Table X has no rows", attempts=1)
+
+    assert job.status == "FAILED" and job.message == "Table X has no rows" and job.finished_at is not None
+    assert job.result == {"rows_read": 400, "attempts": 1}
+    assert connector.status == "FAILED" and connector.message == "Table X has no rows"
+    session.add.assert_not_called()
+
+
+def test_mark_failed_fails_a_job_whose_connector_was_deleted(database):
+    job = Job(seq=7, connector_id=None, status="RUNNING", result=None)
+    session = make_session(database, job)
+
+    runs.mark_failed(7, "The connector of job 7 does not exist", attempts=1)
+
+    assert job.status == "FAILED"
+    session.get.assert_called_once_with(Job, 7)
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda: runs.start_job(CONNECTOR_ID),
+        lambda: runs.start_attempt(7),
+        lambda: runs.set_message(7, "m"),
+        lambda: runs.set_result(7, {}),
+        lambda: runs.mark_completed(7, attempts=1),
+        lambda: runs.mark_failed(7, "m", attempts=1),
+    ],
+    ids=["start_job", "start_attempt", "set_message", "set_result", "mark_completed", "mark_failed"],
+)
+def test_every_function_runs_in_one_transaction_of_its_own(database, call):
+    """The orchestrator calls them from threads, so none may depend on a session that the caller holds."""
+    make_session(database, Job(seq=7, connector_id=CONNECTOR_ID, status="RUNNING"), Connector(id=CONNECTOR_ID))
+
+    call()
+
+    assert len(database.opened) == 1

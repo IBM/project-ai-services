@@ -3,9 +3,9 @@ Unit tests for the connector API and the connector secret handling.
 
 The database is mocked at the connectors DB layer, so the tests run without
 PostgreSQL. Tests cover:
- - POST /v1/connectors: create, a connector that exists (409), a bad key (201, stored as
+ - POST /v1/connectors: create, a connector that exists (409), a bad key (202, stored as
    FAILED), body validation, encrypted storage and the scheduler call
- - GET /v1/connectors and GET /v1/connectors/{id}: pagination, name filter, safe fields
+ - GET /v1/connectors and GET /v1/connectors/{id}: paging, name filter, safe fields
  - PUT /v1/connectors/{id}: partial merge, re-encryption, validation, rejected fields
  - GET /v1/connectors/{id}/metrics: versions and training summary
  - Encryption helpers: round trip, allowlist, nonce
@@ -29,7 +29,6 @@ import forecast.api.v1.connectors as connectors_api
 import forecast.db.connectors as connectors_db
 from forecast.utils.api_utils import TLS_BOTH_MESSAGE, TLS_NEITHER_MESSAGE, format_timestamp
 from forecast.db.connectors import ConnectorListRow, ConnectorRow, JobRow
-from forecast.training.scheduler import register_connector_job
 from forecast.settings import settings
 from forecast.utils.encryption import (
     decrypt_secrets,
@@ -201,7 +200,7 @@ def _assert_envelope(body: dict, code: str, status: int):
 def test_create_stores_encrypted_connector_and_queues_training(client, db):
     response = client.post("/v1/connectors", json=_create_body(id=CONNECTOR_ID))
 
-    assert response.status_code == 201
+    assert response.status_code == 202
     assert response.json() == {"id": CONNECTOR_ID}
     db.lock_connectors.assert_called_once()
 
@@ -237,7 +236,7 @@ def test_create_without_a_schedule_registers_none(client, db):
 
     response = client.post("/v1/connectors", json=_create_body(service_settings=settings_body))
 
-    assert response.status_code == 201
+    assert response.status_code == 202
     assert db.insert_connector.call_args.kwargs["schedule"] is None
     db.register.assert_called_once_with(CONNECTOR_ID, None)
 
@@ -258,13 +257,13 @@ def test_create_when_a_connector_exists_is_409_and_stores_nothing(client, db, bo
 
 
 @pytest.mark.unit
-def test_create_with_an_existing_id_is_201_and_changes_nothing(client, db):
+def test_create_with_an_existing_id_is_202_and_changes_nothing(client, db):
     db.connector_id_exists.return_value = True
     db.connector_exists.return_value = True
 
     response = client.post("/v1/connectors", json=_create_body())
 
-    assert response.status_code == 201
+    assert response.status_code == 202
     assert response.json() == {"id": CONNECTOR_ID}
     db.connector_id_exists.assert_called_once()
     assert db.connector_id_exists.call_args.args[1] == CONNECTOR_ID
@@ -353,7 +352,7 @@ def test_create_accepts_the_catalog_format_and_ignores_unknown_settings(client, 
 
     response = client.post("/v1/connectors", json=_create_body(service_settings=service_settings))
 
-    assert response.status_code == 201
+    assert response.status_code == 202
     kwargs = db.insert_connector.call_args.kwargs
     assert kwargs["source_table"] == "sales_data"
     assert kwargs["target_column"] == "sales_amount"
@@ -390,13 +389,13 @@ def test_create_without_service_settings_is_422(client, db):
     "key, message",
     [("", "Connector encryption key not found"), ("x" * 31, "must be exactly 32 bytes")],
 )
-def test_create_without_a_usable_key_is_201_and_stored_as_failed_without_the_secrets(db, caplog, key, message):
+def test_create_without_a_usable_key_is_202_and_stored_as_failed_without_the_secrets(db, caplog, key, message):
     client = TestClient(forecast_app.app)
 
     with patch.object(settings.forecast, "db_encryption_key", SecretStr(key)), caplog.at_level("ERROR"):
         response = client.post("/v1/connectors", json=_create_body())
 
-    assert response.status_code == 201
+    assert response.status_code == 202
     assert response.json() == {"id": CONNECTOR_ID}
     db.insert_connector.assert_not_called()
     db.register.assert_not_called()
@@ -427,7 +426,7 @@ def test_create_without_a_key_keeps_the_flag_and_drops_the_certificate(db, body,
     with patch.object(settings.forecast, "db_encryption_key", SecretStr("")):
         response = client.post("/v1/connectors", json=body)
 
-    assert response.status_code == 201
+    assert response.status_code == 202
     config = db.insert_failed_connector.call_args.kwargs["config"]
     assert config["allow_insecure_connection"] is flag
     assert "certificate" not in config
@@ -453,7 +452,7 @@ def test_create_with_an_existing_id_and_no_key_changes_nothing(client, db):
     with patch.object(settings.forecast, "db_encryption_key", SecretStr("")):
         response = client.post("/v1/connectors", json=_create_body())
 
-    assert response.status_code == 201
+    assert response.status_code == 202
     assert response.json() == {"id": CONNECTOR_ID}
     db.insert_connector.assert_not_called()
     db.insert_failed_connector.assert_not_called()
@@ -465,7 +464,7 @@ def test_create_with_an_existing_id_and_no_key_changes_nothing(client, db):
 
 
 @pytest.mark.unit
-def test_list_returns_the_pagination_envelope(client, db):
+def test_list_returns_the_flat_envelope(client, db):
     db.list_connectors.return_value = (
         [
             ConnectorListRow(
@@ -487,11 +486,12 @@ def test_list_returns_the_pagination_envelope(client, db):
 
     assert response.status_code == 200
     body = response.json()
-    assert body["pagination"] == {"total": 1, "limit": 10, "offset": 0}
-    assert body["data"][0]["id"] == CONNECTOR_ID
-    assert body["data"][0]["table"] == "ORDERS"
-    assert body["data"][0]["status"] == "ACCEPTED"
-    assert body["data"][0]["last_trained_at"] is None
+    assert (body["total"], body["limit"], body["offset"]) == (1, 10, 0)
+    assert "pagination" not in body and "data" not in body
+    assert body["items"][0]["id"] == CONNECTOR_ID
+    assert body["items"][0]["table"] == "ORDERS"
+    assert body["items"][0]["status"] == "ACCEPTED"
+    assert body["items"][0]["last_trained_at"] is None
     assert "password" not in response.text
     db.list_connectors.assert_called_once_with(
         db.session, limit=10, offset=0, name="prod"
@@ -844,11 +844,6 @@ def test_safe_connection_details_drops_everything_else():
 
 
 @pytest.mark.unit
-def test_scheduler_stub_is_a_no_op():
-    assert register_connector_job(CONNECTOR_ID, None) is None
-
-
-@pytest.mark.unit
 def test_create_does_not_schedule_when_the_insert_fails(client, db):
     db.insert_connector.side_effect = RuntimeError("insert failed")
     failing_client = TestClient(forecast_app.app, raise_server_exceptions=False)
@@ -867,7 +862,7 @@ def test_create_still_succeeds_when_scheduling_fails(client, db, caplog):
     with caplog.at_level("ERROR"):
         response = client.post("/v1/connectors", json=_create_body())
 
-    assert response.status_code == 201
+    assert response.status_code == 202
     assert response.json() == {"id": CONNECTOR_ID}
     assert "could not be scheduled" in caplog.text
     assert "s3cret" not in caplog.text
@@ -897,7 +892,7 @@ def test_create_checks_only_after_taking_the_table_lock(client, db):
 
     response = client.post("/v1/connectors", json=_create_body())
 
-    assert response.status_code == 201
+    assert response.status_code == 202
     assert calls == ["lock", "id_exists", "exists"]
 
 
@@ -1136,7 +1131,7 @@ def test_create_logs_the_outcome_without_the_secret(client, db, caplog):
     with caplog.at_level("INFO"):
         response = client.post("/v1/connectors", json=_create_body(id=CONNECTOR_ID))
 
-    assert response.status_code == 201
+    assert response.status_code == 202
     assert f"Connector {CONNECTOR_ID} ('prod-sales-db') created" in caplog.text
     assert "s3cret" not in caplog.text
 
@@ -1343,7 +1338,7 @@ def test_create_accepts_a_certificate_of_the_maximum_length(client, db):
 
     response = client.post("/v1/connectors", json=body)
 
-    assert response.status_code == 201
+    assert response.status_code == 202
     config = db.insert_connector.call_args.kwargs["config"]
     assert decrypt_secrets(config)["certificate"] == certificate
 
@@ -1362,7 +1357,7 @@ def _tls_body(certificate=None, allow_insecure_connection=None):
 
 def _assert_stored_as_failed(db, response, message):
     """The call succeeded, the connector was stored as FAILED, and no training was queued."""
-    assert response.status_code == 201
+    assert response.status_code == 202
     assert response.json() == {"id": CONNECTOR_ID}
     db.insert_connector.assert_not_called()
     db.register.assert_not_called()
@@ -1383,7 +1378,7 @@ def _assert_stored_as_failed(db, response, message):
     ],
     ids=["nothing sent", "flag false and no certificate"],
 )
-def test_create_with_neither_a_certificate_nor_the_flag_is_201_and_stored_as_failed(client, db, caplog, body):
+def test_create_with_neither_a_certificate_nor_the_flag_is_202_and_stored_as_failed(client, db, caplog, body):
     with caplog.at_level("INFO"):
         response = client.post("/v1/connectors", json=body)
 
@@ -1393,7 +1388,7 @@ def test_create_with_neither_a_certificate_nor_the_flag_is_201_and_stored_as_fai
 
 
 @pytest.mark.unit
-def test_create_with_both_a_certificate_and_the_flag_is_201_and_stored_as_failed(client, db, caplog):
+def test_create_with_both_a_certificate_and_the_flag_is_202_and_stored_as_failed(client, db, caplog):
     with caplog.at_level("INFO"):
         response = client.post(
             "/v1/connectors", json=_tls_body(certificate=CERTIFICATE, allow_insecure_connection=True)
@@ -1419,7 +1414,7 @@ def test_create_with_both_a_certificate_and_the_flag_is_201_and_stored_as_failed
 def test_create_with_exactly_one_of_the_two_is_accepted(client, db, body, flag, has_certificate):
     response = client.post("/v1/connectors", json=body)
 
-    assert response.status_code == 201
+    assert response.status_code == 202
     db.insert_failed_connector.assert_not_called()
     config = db.insert_connector.call_args.kwargs["config"]
     assert config["allow_insecure_connection"] is flag
@@ -1461,7 +1456,7 @@ def test_create_with_invalid_tls_settings_and_an_existing_id_changes_nothing(cli
 
     response = client.post("/v1/connectors", json=_tls_body())
 
-    assert response.status_code == 201
+    assert response.status_code == 202
     assert response.json() == {"id": CONNECTOR_ID}
     db.insert_connector.assert_not_called()
     db.insert_failed_connector.assert_not_called()

@@ -36,8 +36,6 @@ spec:
         - |
           export POSTGRES_USER=$(cat /etc/secret/forecast-db-secret/username)
           export POSTGRES_PASSWORD=$(cat /etc/secret/forecast-db-secret/password)
-          export WORKER_POSTGRES_USER=$(cat /etc/secret/forecast-db-secret/worker_username)
-          export WORKER_POSTGRES_PASSWORD=$(cat /etc/secret/forecast-db-secret/worker_password)
           exec /var/venv/bin/python db/scripts/init_db.py
       env:
         - name: POSTGRES_HOST
@@ -60,8 +58,6 @@ spec:
         - |
           export POSTGRES_USER=$(cat /etc/secret/forecast-db-secret/username)
           export POSTGRES_PASSWORD=$(cat /etc/secret/forecast-db-secret/password)
-          export WORKER_POSTGRES_USER=$(cat /etc/secret/forecast-db-secret/worker_username)
-          export WORKER_POSTGRES_PASSWORD=$(cat /etc/secret/forecast-db-secret/worker_password)
           export DB_ENCRYPTION_KEY=$(cat /etc/secret/forecast-db-encryption-secret/db-encryption-key)
           exec /var/venv/bin/python -m uvicorn app:app \
             --host 0.0.0.0 \

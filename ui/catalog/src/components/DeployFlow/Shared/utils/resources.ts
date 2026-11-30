@@ -16,7 +16,7 @@ export const bytesToGB = (bytes: number): number => {
   return Math.round(bytes / 1024 ** 3);
 };
 
-type ProviderResourceEntry = {
+export type ProviderResourceEntry = {
   cpu: number;
   memory: number;
   storage: number;

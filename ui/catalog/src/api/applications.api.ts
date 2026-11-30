@@ -1,12 +1,18 @@
 import { calculateUptime } from "@/utils/time";
+import { dedupe } from "@/utils/requestManager";
 import { api } from "@/api/axios";
+import { fetchCatalogModelsByUrl } from "@/api/models.api";
+import {
+  hasProviderSchema,
+  isModelProvider,
+  toModelOptions,
+} from "@/components/DeployFlow/Shared/utils/modelComponent";
 import {
   DIGITAL_ASSISTANTS_ENDPOINTS,
   APPLICATION_ENDPOINTS,
   SERVICE_ENDPOINTS,
 } from "@/constants/api-endpoints.constants";
-import { API_BASE_URL } from "@/constants/env.constants";
-import { COMPONENT_TYPES } from "@/constants";
+import { normalizeApiPath } from "@/utils/apiPath";
 import { WORKER_RUNTIME_LABELS } from "@/constants/app.constants";
 import type {
   ArchitectureSummary,
@@ -23,8 +29,9 @@ import type {
   Service,
   ServiceDeployOptions,
   DeployOptions,
+  Provider,
   ProviderSchema,
-  LLMOption,
+  ModelOption,
   DeploymentPayload,
   ApplicationDatasourceApiItem,
   ApplicationDatasourcesListResponse,
@@ -101,18 +108,6 @@ export async function fetchDigitalAssistantDeployOptions(): Promise<DeployOption
   return response.data;
 }
 
-// Fetches configuration parameters schema for a specific service
-export async function fetchServiceParams(
-  serviceId: string,
-  runtime?: string,
-): Promise<ProviderSchema> {
-  const response = await api.get(
-    DIGITAL_ASSISTANTS_ENDPOINTS.SERVICE_PARAMS(serviceId),
-    { params: runtime ? { runtime } : undefined },
-  );
-  return response.data;
-}
-
 // Fetches a service-level schema from a direct URL path declared in deployOptions.schema.
 // Normalises the path by stripping the API_BASE_URL prefix if present, since axios
 // already sets baseURL and would double-prefix it otherwise.
@@ -121,12 +116,7 @@ export async function fetchServiceParams(
 export async function fetchServiceSchemaParams(
   schemaPath: string,
 ): Promise<ProviderSchema> {
-  const base = API_BASE_URL.replace(/\/$/, "");
-  const normalizedPath =
-    schemaPath.startsWith(base + "/") || schemaPath === base
-      ? schemaPath.slice(base.length)
-      : schemaPath;
-  const response = await api.get<ProviderSchema>(normalizedPath);
+  const response = await api.get<ProviderSchema>(normalizeApiPath(schemaPath));
   return response.data;
 }
 
@@ -143,84 +133,20 @@ export async function fetchProviderSchema(
   return response.data;
 }
 
-// Fetches LLM options with model information from provider schemas
-export async function fetchLLMOptionsWithModels(
-  serviceId: string,
-  setProviderSchema?: (
-    serviceId: string,
-    componentType: string,
-    providerId: string,
-    schema: ProviderSchema,
-  ) => void,
-  deployOptions?: ServiceDeployOptions,
-  runtime?: string,
-): Promise<LLMOption[]> {
-  const options =
-    deployOptions || (await fetchServiceDeployOptions(serviceId, runtime));
-
-  const llmComponent = options.components.find(
-    (component) => component.type === COMPONENT_TYPES.LLM,
-  );
-
-  if (!llmComponent || !llmComponent.providers) {
-    return [];
+// Fetches the models of a Model Management provider from its `models.url` link.
+// Model providers do not expose their models through the schema API.
+export async function fetchProviderModels(
+  provider: Pick<Provider, "id" | "name" | "models">,
+): Promise<ModelOption[]> {
+  const url = provider.models?.url;
+  if (!url) {
+    throw new Error(`Provider "${provider.id}" has no models link`);
   }
-
-  const llmOptionsPromises = llmComponent.providers.map(async (provider) => {
-    if (!provider.schema) {
-      return [
-        {
-          id: provider.id,
-          text: provider.name,
-          providerId: provider.id,
-          providerName: provider.name,
-        },
-      ];
-    }
-
-    const schema = await fetchProviderSchema(
-      COMPONENT_TYPES.LLM,
-      provider.id,
-      runtime,
-    );
-
-    if (setProviderSchema) {
-      setProviderSchema(serviceId, COMPONENT_TYPES.LLM, provider.id, schema);
-    }
-
-    if (schema.properties.model?.oneOf) {
-      return schema.properties.model.oneOf.map((option) => ({
-        id: option.const,
-        text: option.title || option.const,
-        providerId: provider.id,
-        providerName: provider.name,
-      }));
-    }
-
-    const modelDefault = schema.properties.model?.default;
-    if (modelDefault) {
-      return [
-        {
-          id: modelDefault,
-          text: modelDefault,
-          providerId: provider.id,
-          providerName: provider.name,
-        },
-      ];
-    }
-
-    return [
-      {
-        id: provider.id,
-        text: provider.name,
-        providerId: provider.id,
-        providerName: provider.name,
-      },
-    ];
-  });
-
-  const allOptionsArrays = await Promise.all(llmOptionsPromises);
-  return allOptionsArrays.flat();
+  // Every provider of a component type shares one URL, so concurrent calls share one request.
+  const models = await dedupe(`catalogModels:${url}`, () =>
+    fetchCatalogModelsByUrl(url),
+  );
+  return toModelOptions(models, provider);
 }
 
 // Fetches component models with schemas for any component type
@@ -235,7 +161,7 @@ export async function fetchComponentModelsWithSchemas(
   ) => void,
   deployOptions?: ServiceDeployOptions,
   runtime?: string,
-): Promise<LLMOption[]> {
+): Promise<ModelOption[]> {
   const options =
     deployOptions || (await fetchServiceDeployOptions(serviceId, runtime));
 
@@ -246,54 +172,45 @@ export async function fetchComponentModelsWithSchemas(
   }
 
   const modelOptionsPromises = component.providers.map(async (provider) => {
-    if (!provider.schema) {
-      return [];
+    // Model Management providers: models come from `models.url`. The schema API is
+    // only called when the provider declares a schema (credentials and similar).
+    if (isModelProvider(component, provider)) {
+      const [modelOptions] = await Promise.all([
+        fetchProviderModels(provider),
+        hasProviderSchema(provider)
+          ? fetchProviderSchema(componentType, provider.id, runtime).then(
+              (schema) =>
+                setProviderSchema?.(
+                  serviceId,
+                  componentType,
+                  provider.id,
+                  schema,
+                ),
+            )
+          : undefined,
+      ]);
+      return modelOptions;
     }
 
-    const schema = await fetchProviderSchema(
-      componentType,
-      provider.id,
-      runtime,
-    );
+    // Other providers have no model list. A declared schema (credentials and
+    // similar) is still fetched and cached.
+    if (provider.schema) {
+      const schema = await fetchProviderSchema(
+        componentType,
+        provider.id,
+        runtime,
+      );
 
-    if (setProviderSchema) {
-      setProviderSchema(serviceId, componentType, provider.id, schema);
-    }
-
-    if (schema.properties.model?.oneOf) {
-      return schema.properties.model.oneOf.map((option) => ({
-        id: option.const,
-        text: option.title || option.const,
-        providerId: provider.id,
-        providerName: provider.name,
-      }));
-    }
-
-    const modelDefault = schema.properties.model?.default;
-    if (modelDefault) {
-      return [
-        {
-          id: modelDefault,
-          text: modelDefault,
-          providerId: provider.id,
-          providerName: provider.name,
-        },
-      ];
+      if (setProviderSchema) {
+        setProviderSchema(serviceId, componentType, provider.id, schema);
+      }
     }
 
     return [];
   });
 
   const allOptionsArrays = await Promise.all(modelOptionsPromises);
-  const allOptions = allOptionsArrays.flat();
-
-  // Deduplicate by model ID
-  return allOptions.reduce((acc, option) => {
-    if (!acc.some((existing) => existing.id === option.id)) {
-      acc.push(option);
-    }
-    return acc;
-  }, [] as LLMOption[]);
+  return allOptionsArrays.flat();
 }
 
 // Fetches a list of deployed applications with optional filtering parameters

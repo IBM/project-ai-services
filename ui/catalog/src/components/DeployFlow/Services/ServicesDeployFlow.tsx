@@ -6,7 +6,6 @@ import {
   useState,
   useCallback,
 } from "react";
-import { COMPONENT_TYPES } from "@/constants";
 import { useWorkers } from "@/hooks/useWorkers";
 import type {
   ServicesDeployFlowProps,
@@ -19,6 +18,7 @@ import {
   useDeployFlowReducer,
 } from "../Shared/hooks/useDeployFlowReducer";
 import { getRequiredFieldKeys } from "../Shared/utils/paramFilter";
+import { usesExistingInstance } from "../Shared/utils/modelComponent";
 import { deployApplication } from "@/api/applications.api";
 import { transformToDeploymentPayload } from "./utils/serviceDeploymentTransform";
 import { runDeployment } from "../Shared/utils/runDeployment";
@@ -120,19 +120,12 @@ export const ServicesDeployFlow = ({
   // Only fetch deploy options when on step 1 or later (after user clicks Next)
   const shouldFetchDeployOptions =
     state.currentStep >= STEP_ONE && state.selectedServiceId;
-  const {
-    deployOptions,
-    serviceSchema,
-    serviceSchemaError,
-    llmModels,
-    isLoading,
-    error,
-    llmError,
-  } = useServiceDeployOptions(
-    shouldFetchDeployOptions ? state.selectedServiceId : null,
-    open,
-    runtime,
-  );
+  const { deployOptions, serviceSchema, serviceSchemaError, isLoading, error } =
+    useServiceDeployOptions(
+      shouldFetchDeployOptions ? state.selectedServiceId : null,
+      open,
+      runtime,
+    );
 
   // Derive the dynamic step list once deploy options are loaded.
   // Must be declared after deployOptions to avoid a TDZ ReferenceError.
@@ -213,8 +206,8 @@ export const ServicesDeployFlow = ({
   );
 
   // Helper function to check if all required fields are filled for the selected service.
-  // Covers LLM provider credential fields, custom component provider fields, and
-  // service-level schema required fields.
+  // Covers component provider credential fields (LLM, embedding, vector store,
+  // reranker, custom) and service-level schema required fields.
   const areAllRequiredFieldsFilled = useMemo(() => {
     if (
       !state.selectedServiceId ||
@@ -225,47 +218,24 @@ export const ServicesDeployFlow = ({
 
     const serviceConfig = state.formData.services[state.selectedServiceId];
 
-    // --- 1. LLM provider required credential fields (unchanged) ---
-    const llmComponent = serviceConfig?.components?.llm;
-    if (llmComponent?.providerId) {
-      const schemaKey = `${state.selectedServiceId}:llm:${llmComponent.providerId}:${runtime}`;
-      const providerSchema = providerSchemas[schemaKey];
-
-      if (providerSchema?.required) {
-        // Credentials land in serviceConfig.params; model lands in llmComponent.params.
-        const allParams = {
-          ...(llmComponent.params || {}),
-          ...(serviceConfig.params || {}),
-        };
-        const allFilled = providerSchema.required.every((fieldKey) => {
-          const value = allParams[fieldKey];
-          return (
-            value !== undefined && value !== null && String(value).trim() !== ""
-          );
-        });
-        if (!allFilled) return false;
-      }
-    }
-
-    // --- 2. Non-LLM component provider required credential fields ---
-    // Covers embedding, vector store, reranker, and all custom component types.
+    // --- 1. Component provider required credential fields ---
+    // Covers LLM, embedding, vector store, reranker, and all custom component types.
     // These all use the isCustomComponent path in the service card, so their
     // credentials live in componentConfig.params (not serviceConfig.params).
     if (deployOptions) {
       for (const component of deployOptions.components) {
-        if (component.type === COMPONENT_TYPES.LLM) continue;
-
         const componentConfig = serviceConfig?.components?.[component.type];
         if (!componentConfig?.providerId) continue;
+        // An existing instance hides the credential inputs and needs none.
+        if (usesExistingInstance(componentConfig)) continue;
 
         const schemaKey = `${state.selectedServiceId}:${component.type}:${componentConfig.providerId}:${runtime}`;
         const providerSchema = providerSchemas[schemaKey];
 
         if (!providerSchema?.required) continue;
 
-        const schemaHasModel = !!providerSchema.properties?.model;
         const allFilled = providerSchema.required
-          .filter((fieldKey) => schemaHasModel || fieldKey !== "model")
+          .filter((fieldKey) => fieldKey !== "model")
           .every((fieldKey) => {
             const value = componentConfig.params?.[fieldKey];
             return (
@@ -278,7 +248,7 @@ export const ServicesDeployFlow = ({
       }
     }
 
-    // --- 3. Service-level schema required fields ---
+    // --- 2. Service-level schema required fields ---
     if (serviceSchema) {
       const requiredFields = getRequiredFieldKeys(serviceSchema);
       if (requiredFields.length > 0) {
@@ -352,7 +322,6 @@ export const ServicesDeployFlow = ({
           state.formData,
           deployOptions,
           resolvedSchemas,
-          state.selectedServiceId,
           serviceSchema,
         );
         await deployApplication(deploymentPayload);
@@ -383,8 +352,6 @@ export const ServicesDeployFlow = ({
         !serviceSchemaError &&
         isLoading));
   const shellError = onLoadingStep ? (error ?? serviceSchemaError) : null;
-  const hasLlmError = onLoadingStep ? !!llmError : false;
-
   // The configure step is always the step just before the optional datasource step.
   const CONFIGURE_STEP = hasDatasourceStep ? LAST_STEP - 1 : LAST_STEP;
 
@@ -394,7 +361,6 @@ export const ServicesDeployFlow = ({
     !!shellError ||
     (state.currentStep === CONFIGURE_STEP &&
       (hasStep2SchemaError ||
-        hasLlmError ||
         state.isEditing ||
         !areAllRequiredFieldsFilled)) ||
     (isLastStep && hasDatasourceStep && state.hasDatasourceStepError);
@@ -475,9 +441,8 @@ export const ServicesDeployFlow = ({
           onEditingChange={handleEditingChange}
           onResourceStatusChange={handleResourceStatusChange}
           selectedServiceId={state.selectedServiceId}
-          llmModelsWithProviders={llmModels}
           serviceDescription={selectedService?.description}
-          isLoadingLlmModels={!!isLoading}
+          isLoadingOptions={!!isLoading}
           onComponentError={setHasStep2SchemaError}
           runtime={runtime}
           serviceSchema={serviceSchema}

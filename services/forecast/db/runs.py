@@ -1,0 +1,177 @@
+"""
+The API's database access for a training run, with the API's role.
+
+Neither the data loader nor the training worker has database access. Everything about a run belongs to
+the API: the status of the job and of the connector, the timestamps, what the loader reads (the API puts
+it in a file) and ``jobs.result`` and ``jobs.message`` (which the API copies from the files that the
+loader and the worker wrote, see forecast.utils.job_files), the number of attempts and the
+``forecasters`` row.
+
+Every function is blocking and runs in one transaction of its own: it opens a session, commits when
+it returns and rolls back when it raises. The orchestrator calls them directly: the database is
+dedicated to this service and the calls are short.
+"""
+from datetime import datetime, timezone
+from typing import Optional
+from uuid import UUID
+
+from sqlalchemy import insert, null, select, update
+from sqlalchemy.orm import Session
+
+from forecast.db.connection import get_db_session
+from forecast.db.models import Connector, ConnectorStatus, Forecaster, Job, JobStatus, TrainingConfig
+from forecast.errors import PermanentFailure
+from forecast.utils.job_files import LoadJob, TrainingJob
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def start_job(connector_id: UUID | str) -> int:
+    """Insert a RUNNING job for the connector, set the connector TRAINING and return the job's ``seq``.
+
+    A job exists only from the moment it runs: there is no QUEUED state. The unique index on RUNNING
+    jobs is what keeps two trainings from running at once.
+
+    Raises:
+        sqlalchemy.exc.IntegrityError: another job is RUNNING (idx_jobs_single_running), or the connector
+            does not exist.
+    """
+    with get_db_session() as session:
+        job_id = session.execute(
+            insert(Job).values(connector_id=connector_id, status=JobStatus.RUNNING, started_at=_now()).returning(Job.seq)
+        ).scalar_one()
+        session.execute(
+            update(Connector).where(Connector.id == connector_id).values(status=ConnectorStatus.TRAINING, message=None)
+        )
+        return job_id
+
+
+def read_load_job(job_id: int) -> LoadJob:
+    """Read what the loader needs to read the source: the table, the columns and the connector's details.
+
+    The secret fields of the connection details are still encrypted: only the loader holds the key.
+
+    Raises:
+        PermanentFailure: the job, its connector or its training configuration does not exist.
+    """
+    with get_db_session() as session:
+        row = session.execute(
+            select(Job.connector_id, TrainingConfig, Connector)
+            .select_from(Job)
+            .outerjoin(TrainingConfig, TrainingConfig.connector_id == Job.connector_id)
+            .outerjoin(Connector, Connector.id == Job.connector_id)
+            .where(Job.seq == job_id)
+        ).first()
+        if row is None:
+            raise PermanentFailure(f"Job {job_id} does not exist")
+        connector_id, config, connector = row
+        if connector_id is None or connector is None:  # The connector was deleted after the job started.
+            raise PermanentFailure(f"The connector of job {job_id} does not exist")
+        if config is None:
+            raise PermanentFailure(f"Connector {connector_id} has no training configuration")
+        return LoadJob(
+            connector_id=connector_id,
+            source_table=config.source_table,
+            columns=[*config.input_columns, config.target_column],
+            connection_details=dict(connector.connection_details),
+        )
+
+
+def read_training_job(job_id: int) -> TrainingJob:
+    """Read what the worker needs to know about the job. The connector's credentials are not read.
+
+    Raises:
+        PermanentFailure: the job, its connector or its training configuration does not exist.
+    """
+    with get_db_session() as session:
+        row = session.execute(
+            select(Job.connector_id, TrainingConfig)
+            .select_from(Job)
+            .outerjoin(TrainingConfig, TrainingConfig.connector_id == Job.connector_id)
+            .where(Job.seq == job_id)
+        ).first()
+        if row is None:
+            raise PermanentFailure(f"Job {job_id} does not exist")
+        connector_id, config = row
+        if connector_id is None:  # The connector was deleted after the job started.
+            raise PermanentFailure(f"The connector of job {job_id} does not exist")
+        if config is None:
+            raise PermanentFailure(f"Connector {connector_id} has no training configuration")
+        return TrainingJob(
+            job_id=job_id,
+            connector_id=connector_id,
+            source_table=config.source_table,
+            target_column=config.target_column,
+            input_names=list(config.input_columns),
+        )
+
+
+def start_attempt(job_id: int) -> None:
+    """Empty jobs.message and jobs.result, so that an attempt does not keep what the one before it left."""
+    with get_db_session() as session:
+        session.execute(update(Job).where(Job.seq == job_id).values(message=None, result=null()))
+
+
+def set_result(job_id: int, result: dict) -> None:
+    """Replace jobs.result with what the worker reported. ``attempts`` is added when the job ends."""
+    with get_db_session() as session:
+        session.execute(update(Job).where(Job.seq == job_id).values(result=result))
+
+
+def set_message(job_id: int, message: Optional[str]) -> None:
+    """Replace jobs.message."""
+    with get_db_session() as session:
+        session.execute(update(Job).where(Job.seq == job_id).values(message=message))
+
+
+def _finish(session: Session, job: Job, status: JobStatus, message: Optional[str], attempts: int) -> Optional[Connector]:
+    # The API copied the worker's result into jobs.result. Readers tolerate missing keys.
+    job.result = {**(job.result or {}), "attempts": attempts}
+    job.status = status
+    job.message = message
+    job.finished_at = _now()
+    return session.get(Connector, job.connector_id) if job.connector_id else None
+
+
+def mark_completed(job_id: int, attempts: int) -> None:
+    """Record the forecaster that the job trained, then set the job COMPLETED and its connector TRAINED.
+
+    Raises:
+        sqlalchemy.exc.IntegrityError: the forecaster is already recorded.
+    """
+    with get_db_session() as session:
+        job = session.get(Job, job_id)
+        result = job.result or {}
+        # The shape of the API's samples: the validation metric (the worker calls it validation_metric), its score,
+        # the score on the held-out test rows and the training time. A key that the result lacks is left out.
+        wanted = {
+            "metric": "validation_metric",
+            "validation_score": "validation_score",
+            "test_score": "test_score",
+            "training_seconds": "training_seconds",
+        }
+        session.add(
+            Forecaster(
+                connector_id=job.connector_id,
+                job_id=job_id,
+                version=job_id,
+                metrics={name: result[key] for name, key in wanted.items() if key in result},
+            )
+        )
+        connector = _finish(session, job, JobStatus.COMPLETED, None, attempts)
+        if connector is not None:
+            connector.status = ConnectorStatus.TRAINED
+            connector.message = None
+            connector.last_trained_at = job.finished_at
+
+
+def mark_failed(job_id: int, message: str, attempts: int) -> None:
+    """Set the job FAILED with ``message``, and its connector FAILED."""
+    with get_db_session() as session:
+        job = session.get(Job, job_id)
+        connector = _finish(session, job, JobStatus.FAILED, message, attempts)
+        if connector is not None:
+            connector.status = ConnectorStatus.FAILED
+            connector.message = message

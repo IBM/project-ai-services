@@ -12,8 +12,13 @@ import type {
   ConnectorRef,
 } from "@/types/api.types";
 import { fetchProviderSchema } from "@/api/applications.api";
-import { COMPONENT_TYPES } from "@/constants";
 import { splitServiceParams } from "@/components/DeployFlow/Shared/utils/paramFilter";
+import {
+  buildModelDeploymentComponent,
+  hasProviderSchema,
+  isModelProvider,
+  usesExistingInstance,
+} from "@/components/DeployFlow/Shared/utils/modelComponent";
 
 /**
  * Re-nests a flat params object to match the structure of the given JSON Schema.
@@ -124,18 +129,40 @@ async function buildDeploymentComponent(
   componentConfig: ComponentConfig,
   deployOptions: ServiceDeployOptions,
   schemaPromise: Promise<Record<string, unknown>>,
-  extraParams?: Record<string, unknown>,
 ): Promise<DeploymentComponent> {
   const schemaParams = await schemaPromise;
 
-  // Start from schema defaults, then apply user values and any extra params (e.g. credentials).
+  // Start from schema defaults, then apply user values (model and credentials).
   // Only non-empty user values are written so empty strings don't override a valid default.
-  const userValues = { ...componentConfig.params, ...(extraParams || {}) };
   const params = { ...schemaParams };
-  for (const [key, value] of Object.entries(userValues)) {
+  for (const [key, value] of Object.entries(componentConfig.params ?? {})) {
     if (value !== undefined && value !== null && value !== "") {
       params[key] = value;
     }
+  }
+
+  // Model Management components use their own request shapes (a new model, or an
+  // existing instance). Every other component keeps the shape below.
+  const componentDef = deployOptions.components.find(
+    (c) => c.type === componentType,
+  );
+  const providerDef = componentDef?.providers.find(
+    (p) => p.id === componentConfig.providerId,
+  );
+  if (isModelProvider(componentDef, providerDef)) {
+    return buildModelDeploymentComponent(
+      componentType,
+      componentConfig,
+      componentConfig.providerId,
+      usesExistingInstance(componentConfig)
+        ? ""
+        : getProviderVersion(
+            componentType,
+            componentConfig.providerId,
+            deployOptions,
+          ),
+      params,
+    );
   }
 
   // Build base component
@@ -162,7 +189,6 @@ export async function transformToDeploymentPayload(
   formData: DeployFormData,
   deployOptions: ServiceDeployOptions,
   cachedSchemas?: Record<string, ProviderSchema>,
-  serviceId?: string | null,
   serviceSchema?: JSONSchema | null,
 ): Promise<ServiceDeploymentPayload> {
   const services: DeploymentService[] = [];
@@ -177,7 +203,24 @@ export async function transformToDeploymentPayload(
     componentType: string,
     providerId: string,
     currentServiceId: string,
+    skip = false,
   ) => {
+    // An existing instance needs no schema defaults, so don't fetch a schema for it.
+    if (skip) return Promise.resolve({});
+    // A Model Management provider takes its models from `models.url`; the schema is
+    // only for other params and exists only when the provider exposes a schema URL.
+    const componentDef = deployOptions.components.find(
+      (c) => c.type === componentType,
+    );
+    const providerDef = componentDef?.providers.find(
+      (p) => p.id === providerId,
+    );
+    if (
+      isModelProvider(componentDef, providerDef) &&
+      !hasProviderSchema(providerDef)
+    ) {
+      return Promise.resolve({});
+    }
     const key = `${componentType}:${providerId}`;
     if (!schemaFetchPromises.has(key)) {
       // cachedSchemas keys are pre-resolved to "serviceId:componentType:providerId" by the caller
@@ -233,30 +276,11 @@ export async function transformToDeploymentPayload(
     }
 
     // ── Scenario A / C: has provider components ──────────────────────────────
-    const inferenceComponentType =
-      COMPONENT_TYPES.LLM in serviceConfig.components
-        ? COMPONENT_TYPES.LLM
-        : COMPONENT_TYPES.RERANKER in serviceConfig.components
-          ? COMPONENT_TYPES.RERANKER
-          : null;
-
-    const inferenceProviderId = inferenceComponentType
-      ? serviceConfig.components[inferenceComponentType]?.providerId
-      : null;
-    const inferenceProviderSchema =
-      inferenceComponentType && inferenceProviderId && serviceId
-        ? (cachedSchemas?.[
-            `${serviceId}:${inferenceComponentType}:${inferenceProviderId}`
-          ] ?? null)
-        : null;
-
-    const {
-      inferenceCredentialParams: credentialParams,
-      serviceBackendParams,
-    } = splitServiceParams(
+    // Every component keeps its credentials in componentConfig.params, so the
+    // service-level params hold only service-schema values.
+    const { serviceBackendParams } = splitServiceParams(
       serviceConfig.params || {},
       serviceSchema ?? null,
-      inferenceProviderSchema,
     );
 
     const componentPromises: Promise<DeploymentComponent>[] = [];
@@ -264,7 +288,6 @@ export async function transformToDeploymentPayload(
     for (const [componentType, componentConfig] of Object.entries(
       serviceConfig.components,
     )) {
-      const isInferenceComp = componentType === inferenceComponentType;
       componentPromises.push(
         buildDeploymentComponent(
           componentType,
@@ -274,10 +297,8 @@ export async function transformToDeploymentPayload(
             componentType,
             componentConfig.providerId,
             currentServiceId,
+            usesExistingInstance(componentConfig),
           ),
-          isInferenceComp && Object.keys(credentialParams).length > 0
-            ? credentialParams
-            : undefined,
         ),
       );
     }

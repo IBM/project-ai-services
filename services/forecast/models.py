@@ -147,17 +147,11 @@ class ConnectorUpdateRequest(BaseModel):
 
 
 class ConnectorCreateResponse(BaseModel):
-    """Response of POST /v1/connectors."""
+    """Response body for POST /v1/connectors (202 Accepted)."""
 
-    id: str
+    id: str = Field(..., description="Unique identifier of the created connector")
 
-
-class Pagination(BaseModel):
-    """Paging details of a list response."""
-
-    total: int
-    limit: int
-    offset: int
+    model_config = {"json_schema_extra": {"example": {"id": "c1d2e3f4-a5b6-7890-abcd-ef1234567890"}}}
 
 
 class ConnectorListItem(BaseModel):
@@ -175,10 +169,35 @@ class ConnectorListItem(BaseModel):
 
 
 class ConnectorListResponse(BaseModel):
-    """Response of GET /v1/connectors."""
+    """Paginated response for GET /v1/connectors. The envelope is the one digitize returns."""
 
-    pagination: Pagination
-    data: list[ConnectorListItem]
+    total: int
+    limit: int
+    offset: int
+    items: list[ConnectorListItem]
+
+    model_config = {
+        "json_schema_extra": {
+            "example": {
+                "total": 1,
+                "limit": 50,
+                "offset": 0,
+                "items": [
+                    {
+                        "id": "c1d2e3f4-a5b6-7890-abcd-ef1234567890",
+                        "name": "prod-sales-db",
+                        "type": "db2_for_i",
+                        "created_at": "2026-10-26T08:55:00Z",
+                        "last_trained_at": "2026-10-26T09:10:00Z",
+                        "status": "TRAINED",
+                        "table": "SALES.ORDERS",
+                        "target_column": "PRICE",
+                        "message": "",
+                    }
+                ],
+            }
+        }
+    }
 
 
 class ConnectorResponse(BaseModel):

@@ -15,6 +15,11 @@ import type {
 } from "@/types/api.types";
 import { COMPONENT_TYPES } from "@/constants";
 import { splitServiceParams } from "@/components/DeployFlow/Shared/utils/paramFilter";
+import {
+  buildModelDeploymentComponent,
+  isModelProvider,
+  usesExistingInstance,
+} from "@/components/DeployFlow/Shared/utils/modelComponent";
 import { isKnowledgeBaseComponent } from "./knowledgeBase";
 
 /**
@@ -138,6 +143,37 @@ function buildDeploymentComponent(
     };
   } else {
     params = { ...componentConfig.params, ...(extraParams || {}) };
+  }
+
+  // Model Management components use their own request shapes (a new model, or an
+  // existing instance). The user's selection follows the same precedence as above:
+  // the global (knowledge base) config wins over the service-level one.
+  const componentDef = serviceDefinition?.components.find(
+    (c: Component) => c.type === componentType,
+  );
+  const globalComponentDef = deployOptions.global_components.find(
+    (c: Component) => c.type === componentType,
+  );
+  const modelComponentDef = componentDef ?? globalComponentDef;
+  const providerDef = modelComponentDef?.providers.find(
+    (p: Provider) => p.id === providerId,
+  );
+  if (isModelProvider(modelComponentDef, providerDef)) {
+    const effectiveConfig = globalConfig ?? componentConfig;
+    return buildModelDeploymentComponent(
+      componentType,
+      effectiveConfig,
+      providerId,
+      usesExistingInstance(effectiveConfig)
+        ? ""
+        : getProviderVersion(
+            componentType,
+            providerId,
+            serviceDefinition,
+            deployOptions,
+          ),
+      params,
+    );
   }
 
   const component: DeploymentComponent = {

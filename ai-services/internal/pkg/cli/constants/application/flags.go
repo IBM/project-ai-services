@@ -4,6 +4,7 @@ package application
 type CreateFlags struct {
 	Template   string
 	Params     string
+	Model      string
 	WorkerName string
 }
 
@@ -11,6 +12,7 @@ type CreateFlags struct {
 var Create = CreateFlags{
 	Template:   "template",
 	Params:     "params",
+	Model:      "model",
 	WorkerName: "worker",
 }
 

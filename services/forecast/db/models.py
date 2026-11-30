@@ -3,14 +3,11 @@ SQLAlchemy ORM models for the forecast metadata tables.
 
 The tables are created by db/scripts/init_schema.sql, not by Base.metadata.create_all,
 so these models must match that file. tests/unit/test_db_models.py checks this.
-
-The restricted forecast_worker role has column-level grants on jobs, so the worker
-must update only jobs.result and jobs.message and must not flush other columns.
 """
 
 import uuid
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 from typing import Optional
 
 from sqlalchemy import (
@@ -31,20 +28,25 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
-class Base(DeclarativeBase):
-    """Base class for all ORM models."""
-
-
-class ConnectorStatus(str, Enum):
-    """Status of a connector. The values are those of chk_connectors_status."""
+class ConnectorStatus(StrEnum):
+    """The values that chk_connectors_status allows. The column stays TEXT; a member is equal to its string."""
 
     ACCEPTED = "ACCEPTED"
     TRAINING = "TRAINING"
     TRAINED = "TRAINED"
     FAILED = "FAILED"
 
-    def __str__(self) -> str:
-        return self.value
+
+class JobStatus(StrEnum):
+    """The values that chk_jobs_status allows. The column stays TEXT; a member is equal to its string."""
+
+    RUNNING = "RUNNING"
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
+
+
+class Base(DeclarativeBase):
+    """Base class for all ORM models."""
 
 
 class Connector(Base):
@@ -129,7 +131,7 @@ class Job(Base):
     status: Mapped[str] = mapped_column(Text, nullable=False)
     message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     # rows_read, algorithm, validation_metric, validation_score, test_score, training_seconds
-    # (written by the worker) and attempts (written by the API). Keys can be missing.
+    # (reported by the worker in result.json, stored by the API) and attempts (added by the API). Keys can be missing.
     result: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.current_timestamp()
@@ -139,11 +141,11 @@ class Job(Base):
 
     __table_args__ = (
         CheckConstraint(
-            "status IN ('QUEUED', 'RUNNING', 'COMPLETED', 'FAILED')",
+            "status IN ('RUNNING', 'COMPLETED', 'FAILED')",
             name="chk_jobs_status",
         ),
         CheckConstraint(
-            "status NOT IN ('QUEUED', 'RUNNING') OR connector_id IS NOT NULL",
+            "status <> 'RUNNING' OR connector_id IS NOT NULL",
             name="chk_jobs_active_has_connector",
         ),
         # At most one running job.
@@ -172,7 +174,7 @@ class Forecaster(Base):
         BigInteger, ForeignKey("jobs.seq", ondelete="SET NULL"), nullable=True
     )
     version: Mapped[int] = mapped_column(BigInteger, nullable=False)
-    # algorithm and training_seconds, copied from the job's result.
+    # {metric, validation_score, training_seconds}, copied from the job's result (metric is its validation_metric).
     metrics: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.current_timestamp()

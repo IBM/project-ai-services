@@ -1,6 +1,5 @@
 import type {
   ServiceDeployOptions,
-  LLMOption,
   WorkerApiResponse,
   JSONSchema,
 } from "@/types/api.types";
@@ -47,9 +46,8 @@ export type DeployFlowAction =
 export interface StepProps extends BaseStepProps {
   deployOptions: ServiceDeployOptions;
   selectedServiceId?: string | null;
-  llmModelsWithProviders?: LLMOption[];
   serviceDescription?: string;
-  isLoadingLlmModels?: boolean;
+  isLoadingOptions?: boolean;
   runtime?: string;
   workers?: WorkerApiResponse[];
   isLoadingWorkers?: boolean;
