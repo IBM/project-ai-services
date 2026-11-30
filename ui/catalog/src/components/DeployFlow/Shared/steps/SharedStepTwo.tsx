@@ -3,7 +3,7 @@ import { ServiceConfigCard } from "../components/ServiceConfigCard";
 import type { ServiceConfig, ServiceConfigField } from "../types";
 import type {
   DeployOptionsComponent as Component,
-  LLMOption,
+  ModelOption,
   JSONSchema,
   ProviderSchema,
 } from "@/types/api.types";
@@ -16,7 +16,7 @@ export interface SharedStepTwoServiceItem {
   fields: ServiceConfigField[];
   inferenceComponent: Component | null;
   serviceSchema: JSONSchema | null;
-  llmModelsWithProviders: LLMOption[];
+  llmModelsWithProviders: ModelOption[];
 }
 
 export interface SharedStepTwoProps {

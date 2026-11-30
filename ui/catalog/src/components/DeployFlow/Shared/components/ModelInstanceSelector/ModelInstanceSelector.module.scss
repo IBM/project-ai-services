@@ -1,0 +1,17 @@
+@use "carbonTokens" as *;
+
+.selector {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-05;
+  width: 100%;
+}
+
+.table {
+  background-color: $layer;
+}
+
+.error {
+  @include type-style("helper-text-01");
+  color: $text-error;
+}

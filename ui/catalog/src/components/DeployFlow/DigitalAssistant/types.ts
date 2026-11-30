@@ -1,5 +1,6 @@
 import type {
   DeployOptionsResponse,
+  ModelOption,
   ProviderSchema,
   WorkerApiResponse,
 } from "@/types/api.types";
@@ -18,6 +19,8 @@ export type DeployFlowAction =
 export interface StepProps extends BaseStepProps {
   deployOptions: DeployOptionsResponse;
   providerParamsByType: Record<string, Record<string, ProviderSchema>>;
+  /** Models of Model Management providers, by component type and provider id. */
+  providerModelsByType: Record<string, Record<string, ModelOption[]>>;
   runtime?: string;
   workers: WorkerApiResponse[];
   isLoadingWorkers: boolean;

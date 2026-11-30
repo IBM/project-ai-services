@@ -1,22 +1,28 @@
 import { Fragment, useMemo, useState } from "react";
-import {
-  Button,
-  Dropdown,
-  TextInput,
-  Accordion,
-  AccordionItem,
-} from "@carbon/react";
+import { Button, Dropdown, TextInput } from "@carbon/react";
 import { ProductiveCard } from "@carbon/ibm-products";
 import { Edit, View, ViewOff } from "@carbon/icons-react";
 import styles from "../DeployFlow.shared.module.scss";
-import type { ServiceConfig, ServiceConfigField } from "../types";
+import type {
+  ComponentConfig,
+  ServiceConfig,
+  ServiceConfigField,
+} from "../types";
+import { ModelInstanceSelector } from "./ModelInstanceSelector/ModelInstanceSelector";
+import {
+  getInstancesUrl,
+  hasMissingInstance,
+  usesExistingInstance,
+  withInstanceSelection,
+  withModelMode,
+} from "../utils/modelComponent";
 import { getDisplayName } from "../utils/displayHelpers";
 import { DynamicSchemaFields } from "./DynamicSchemaFields";
 import type {
   DeployOptionsComponent as Component,
   ProviderSchema,
   JSONSchema,
-  LLMOption,
+  ModelOption,
 } from "@/types/api.types";
 import { parseSchema, validateField } from "@/utils/schemaParser";
 import { shouldShowParam } from "../utils/paramFilter";
@@ -37,10 +43,9 @@ export interface ServiceConfigCardProps {
   serviceSchema: JSONSchema | null;
   /**
    * Model→provider mapping used to auto-select a compatible inference backend
-   * when the user picks an LLM model. Both flows supply this; DA derives it from
-   * providerParamsByType, Services fetches it via useServiceDeployOptions.
+   * when the user picks a model.
    */
-  llmModelsWithProviders: LLMOption[];
+  llmModelsWithProviders: ModelOption[];
   onEdit: () => void;
   onApply: () => void;
   onCancel: () => void;
@@ -75,82 +80,12 @@ export const ServiceConfigCard: React.FC<ServiceConfigCardProps> = ({
   );
   const [hasValidationError, setHasValidationError] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [showInstanceError, setShowInstanceError] = useState(false);
 
-  // Helper function to get model description from provider schema
-  const getModelDescription = (
-    componentType: string,
-    providerId: string | undefined,
-    modelId: string | undefined,
-  ) => {
-    if (!modelId || !providerId) {
-      return null;
-    }
-
-    const paramsMap = providerParamsByType[componentType] || {};
-    const providerSchema = paramsMap[providerId];
-
-    if (
-      !providerSchema ||
-      !providerSchema.properties ||
-      typeof providerSchema.properties !== "object"
-    ) {
-      return null;
-    }
-
-    const properties = providerSchema.properties as Record<
-      string,
-      {
-        oneOf?: Array<{
-          const?: string;
-          description?: string;
-        }>;
-      }
-    >;
-
-    if (!properties.model?.oneOf) {
-      return null;
-    }
-
-    const modelOption = properties.model.oneOf.find(
-      (option) => option.const === modelId,
-    );
-
-    return modelOption?.description || null;
-  };
-
-  // Helper function to parse model description into structured sections
-  const parseModelDescription = (description: string) => {
-    const sections: {
-      introduction?: string;
-      useCases?: string;
-      languages?: string;
-      strengths?: string;
-    } = {};
-
-    const parts = description.split(/\*\*(.*?)\*\*/g);
-
-    if (parts[0] && parts[0].trim()) {
-      sections.introduction = parts[0].trim();
-    }
-
-    for (let i = 1; i < parts.length; i += 2) {
-      const title = parts[i].trim().replace(/:$/, "");
-      let content = parts[i + 1]?.trim() || "";
-      content = content.replace(/^:\s*/, "");
-
-      if (title && content) {
-        if (title.toLowerCase().includes("use case")) {
-          sections.useCases = content;
-        } else if (title.toLowerCase().includes("language")) {
-          sections.languages = content;
-        } else if (title.toLowerCase().includes("strength")) {
-          sections.strengths = content;
-        }
-      }
-    }
-
-    return sections;
-  };
+  // Components using an already-deployed model instance have no params to validate
+  // and no backend or credentials to show.
+  const isExistingInstance = (componentType: string) =>
+    usesExistingInstance(currentConfig?.components?.[componentType]);
 
   // Parse service-level schema fields
   const serviceFields = useMemo(() => {
@@ -176,7 +111,11 @@ export const ServiceConfigCard: React.FC<ServiceConfigCardProps> = ({
     const currentInferenceProviderId = inferenceComponentType
       ? currentConfig.components?.[inferenceComponentType]?.providerId
       : undefined;
-    if (currentInferenceProviderId && inferenceComponentType) {
+    if (
+      currentInferenceProviderId &&
+      inferenceComponentType &&
+      !isExistingInstance(inferenceComponentType)
+    ) {
       const paramsMap = providerParamsByType[inferenceComponentType] || {};
       const providerSchema = paramsMap[currentInferenceProviderId];
 
@@ -208,6 +147,7 @@ export const ServiceConfigCard: React.FC<ServiceConfigCardProps> = ({
     for (const field of fields) {
       if (!field.isCustomComponent) continue;
       const componentType = String(field.key);
+      if (isExistingInstance(componentType)) continue;
       const selectedProviderId =
         currentConfig.components?.[componentType]?.providerId ?? "";
       if (!selectedProviderId) continue;
@@ -230,6 +170,12 @@ export const ServiceConfigCard: React.FC<ServiceConfigCardProps> = ({
   };
 
   const handleApplyWithValidation = () => {
+    if (hasMissingInstance(currentConfig?.components)) {
+      setShowInstanceError(true);
+      return;
+    }
+    setShowInstanceError(false);
+
     const errors = buildFieldErrors();
 
     if (Object.keys(errors).length > 0) {
@@ -298,13 +244,10 @@ export const ServiceConfigCard: React.FC<ServiceConfigCardProps> = ({
   ]);
 
   /**
-   * Handle LLM model selection — auto-select a compatible inference backend.
+   * Handle model selection — auto-select a compatible inference backend.
    * Keeps the current backend if it supports the newly selected model;
-   * otherwise switches to the first compatible backend. Matches the pattern
-   * already in Services/StepTwo (lines 701–728).
+   * otherwise switches to the first compatible backend.
    */
-  // Only called for isModelFirst LLM fields (Services flow).
-  // Auto-selects a compatible inference backend provider for the chosen model.
   const handleLlmModelChange = (fieldKey: string, newModelId: string) => {
     const supportingProviders = llmModelsWithProviders
       .filter((option) => option.id === newModelId)
@@ -347,6 +290,52 @@ export const ServiceConfigCard: React.FC<ServiceConfigCardProps> = ({
     });
   };
 
+  // Toggle + deployed-instances table of a model field. Null when the selected provider
+  // is not served by Model Management, which keeps the existing flow untouched.
+  const renderModelSelector = (field: ServiceConfigField) => {
+    const type = String(field.key);
+    const componentConfig = currentConfig?.components?.[type];
+    const instancesUrl = getInstancesUrl(
+      field.deployComponent,
+      componentConfig?.providerId,
+    );
+    if (!instancesUrl || !componentConfig) return null;
+
+    const existing = usesExistingInstance(componentConfig);
+    const update = (next: ComponentConfig) => {
+      setShowInstanceError(false);
+      onUpdateConfig({
+        components: { ...currentConfig?.components, [type]: next },
+      });
+    };
+
+    return {
+      existing,
+      node: (
+        <div className={styles.fullWidth} key={`${type}-model-selector`}>
+          <ModelInstanceSelector
+            label={field.label}
+            componentType={type}
+            instancesUrl={instancesUrl}
+            existing={existing}
+            selectedInstanceId={componentConfig.instanceId}
+            errorText={
+              showInstanceError && !componentConfig.instanceId
+                ? "Select a model instance to continue."
+                : undefined
+            }
+            onModeChange={(mode) =>
+              update(withModelMode(componentConfig, mode))
+            }
+            onSelect={(instance) =>
+              update(withInstanceSelection(componentConfig, instance))
+            }
+          />
+        </div>
+      ),
+    };
+  };
+
   return (
     <ProductiveCard
       title={serviceName}
@@ -373,6 +362,7 @@ export const ServiceConfigCard: React.FC<ServiceConfigCardProps> = ({
             size="sm"
             onClick={() => {
               setHasValidationError(false);
+              setShowInstanceError(false);
               setShowPasswords({});
               onCancel();
             }}
@@ -388,6 +378,40 @@ export const ServiceConfigCard: React.FC<ServiceConfigCardProps> = ({
       {!isEditing ? (
         <div className={styles.serviceConfigContent}>
           {fields.map((field) => {
+            // Already-deployed model instance: show it instead of model and backend.
+            const existingConfig = config.components?.[field.key];
+            if (field.deployComponent && usesExistingInstance(existingConfig)) {
+              const instance = existingConfig?.instance;
+              return (
+                <Fragment key={field.key}>
+                  <div className={styles.serviceConfigItem}>
+                    <span className={styles.serviceConfigItemLabel}>
+                      {field.label} instance
+                    </span>
+                    <span className={styles.serviceConfigItemValue}>
+                      {instance?.name ?? ""}
+                    </span>
+                  </div>
+                  <div className={styles.serviceConfigItem}>
+                    <span className={styles.serviceConfigItemLabel}>
+                      {field.label}
+                    </span>
+                    <span className={styles.serviceConfigItemValue}>
+                      {instance?.model ?? ""}
+                    </span>
+                  </div>
+                  <div className={styles.serviceConfigItem}>
+                    <span className={styles.serviceConfigItemLabel}>
+                      {field.label} backend
+                    </span>
+                    <span className={styles.serviceConfigItemValue}>
+                      {instance?.backend ?? ""}
+                    </span>
+                  </div>
+                </Fragment>
+              );
+            }
+
             // Custom component: model row first, then backend row (matches LLM pattern)
             if (field.isCustomComponent) {
               const modelId = config.components?.[field.key]?.params?.model as
@@ -561,6 +585,12 @@ export const ServiceConfigCard: React.FC<ServiceConfigCardProps> = ({
               const providerId =
                 config.components?.[inferenceComponentType]?.providerId;
               if (!providerId) return null;
+              if (
+                usesExistingInstance(
+                  config.components?.[inferenceComponentType],
+                )
+              )
+                return null;
               const provider = inferenceComponent.providers.find(
                 (p) => p.id === providerId,
               );
@@ -589,6 +619,7 @@ export const ServiceConfigCard: React.FC<ServiceConfigCardProps> = ({
 
             const componentConfig = config.components?.[field.key];
             if (!componentConfig?.params) return null;
+            if (usesExistingInstance(componentConfig)) return null;
 
             const paramsMap = providerParamsByType[field.key] || {};
             const schema = paramsMap[componentConfig.providerId];
@@ -655,6 +686,7 @@ export const ServiceConfigCard: React.FC<ServiceConfigCardProps> = ({
           {/* Render inference backend service-level parameters */}
           {inferenceComponentType &&
             config.components?.[inferenceComponentType]?.providerId &&
+            !usesExistingInstance(config.components[inferenceComponentType]) &&
             config.params &&
             Object.keys(config.params).length > 0 &&
             (() => {
@@ -811,311 +843,322 @@ export const ServiceConfigCard: React.FC<ServiceConfigCardProps> = ({
         <>
           <div className={styles.serviceConfigFieldRow}>
             {fields.map((field, index) => {
-              // Custom component: model-first then backend — exactly mirrors LLM flow.
-              // field.options = flat model list across all providers (LLMOption[]).
-              // field.providerOptions = all providers for the backend dropdown.
-              if (field.isCustomComponent) {
-                const selectedModelId = currentConfig?.components?.[field.key]
-                  ?.params?.model as string | undefined;
-                const selectedModelItem =
-                  field.options.find((m) => m.id === selectedModelId) ?? null;
+              const modelSelector = renderModelSelector(field);
+              const renderFieldBody = () => {
+                // Custom component: model-first then backend — exactly mirrors LLM flow.
+                // field.options = flat model list across all providers (ModelOption[]).
+                // field.providerOptions = all providers for the backend dropdown.
+                if (field.isCustomComponent) {
+                  const selectedModelId = currentConfig?.components?.[field.key]
+                    ?.params?.model as string | undefined;
+                  const selectedModelItem =
+                    field.options.find((m) => m.id === selectedModelId) ?? null;
 
-                const selectedProviderId =
-                  currentConfig?.components?.[field.key]?.providerId ?? "";
+                  const selectedProviderId =
+                    currentConfig?.components?.[field.key]?.providerId ?? "";
 
-                // Find providers that carry the selected model by checking each
-                // provider's schema in providerParamsByType. This correctly handles
-                // the case where the same model const appears in multiple providers —
-                // unlike field.options which is deduplicated by fetchComponentModelsWithSchemas.
-                const componentSchemas =
-                  providerParamsByType[String(field.key)] ?? {};
-                const supportingProviderIds = selectedModelId
-                  ? new Set(
-                      (field.providerOptions ?? [])
-                        .filter((p) => {
-                          const schema = componentSchemas[p.id];
-                          return schema?.properties?.model?.oneOf?.some(
-                            (entry) => entry.const === selectedModelId,
-                          );
-                        })
-                        .map((p) => p.id),
-                    )
-                  : null;
+                  // Provider schemas of this component type, used for the credential fields.
+                  const componentSchemas =
+                    providerParamsByType[String(field.key)] ?? {};
 
-                const backendOptions = (field.providerOptions ?? []).filter(
-                  (p) =>
-                    supportingProviderIds
-                      ? supportingProviderIds.has(p.id)
-                      : true,
-                );
+                  // A provider supports a model when it lists it in the model list.
+                  // This handles the same model appearing in multiple providers,
+                  // which the de-duplicated field.options cannot.
+                  const providerSupportsModel = (
+                    providerId: string,
+                    modelId: string,
+                  ): boolean =>
+                    !!field.modelsWithProviders?.some(
+                      (m) => m.id === modelId && m.providerId === providerId,
+                    );
+                  const supportingProviderIds = selectedModelId
+                    ? new Set(
+                        (field.providerOptions ?? [])
+                          .filter((p) =>
+                            providerSupportsModel(p.id, selectedModelId),
+                          )
+                          .map((p) => p.id),
+                      )
+                    : null;
 
-                const selectedBackendItem =
-                  backendOptions.find((p) => p.id === selectedProviderId) ??
-                  null;
+                  const backendOptions = (field.providerOptions ?? []).filter(
+                    (p) =>
+                      supportingProviderIds
+                        ? supportingProviderIds.has(p.id)
+                        : true,
+                  );
 
-                // Helper: find supporting providers for a given model using schemas.
-                const getSupportingProviders = (modelId: string): string[] =>
-                  (field.providerOptions ?? [])
-                    .filter((p) => {
-                      const schema = componentSchemas[p.id];
-                      return schema?.properties?.model?.oneOf?.some(
-                        (entry) => entry.const === modelId,
-                      );
-                    })
-                    .map((p) => p.id);
+                  const selectedBackendItem =
+                    backendOptions.find((p) => p.id === selectedProviderId) ??
+                    null;
 
-                // No model options → show only the backend/provider dropdown
-                // (same single-dropdown pattern as vector store).
-                const hasModelOptions = field.options.length > 0;
-                return (
-                  <div
-                    key={`${String(field.key)}-custom`}
-                    className={styles.componentRow}
-                  >
-                    {/* Model dropdown — only when model options exist */}
-                    {hasModelOptions && (
+                  // Helper: find supporting providers for a given model.
+                  const getSupportingProviders = (modelId: string): string[] =>
+                    (field.providerOptions ?? [])
+                      .filter((p) => providerSupportsModel(p.id, modelId))
+                      .map((p) => p.id);
+
+                  // No model options → show only the backend/provider dropdown
+                  // (same single-dropdown pattern as vector store).
+                  const hasModelOptions = field.options.length > 0;
+                  return (
+                    <div
+                      key={`${String(field.key)}-custom`}
+                      className={styles.componentRow}
+                    >
+                      {/* Model dropdown — only when model options exist */}
+                      {hasModelOptions && (
+                        <div>
+                          <Dropdown
+                            id={`${serviceName}-${String(field.key)}-model`}
+                            titleText={field.label}
+                            label="Choose an option"
+                            invalid={!selectedModelItem}
+                            invalidText={`Provide a valid ${field.label}`}
+                            items={field.options}
+                            itemToString={(item) => (item ? item.text : "")}
+                            selectedItem={selectedModelItem}
+                            onChange={({ selectedItem }) => {
+                              const newModelId = selectedItem?.id ?? "";
+                              const supporting =
+                                getSupportingProviders(newModelId);
+                              // Keep current provider if compatible, else switch to first
+                              const newProviderId = supporting.includes(
+                                selectedProviderId,
+                              )
+                                ? selectedProviderId
+                                : (supporting[0] ?? "");
+                              const providerChanged =
+                                newProviderId !== selectedProviderId;
+                              // Mirror handleLlmModelChange: preserve existing credential
+                              // params when the provider hasn't changed; clear them when
+                              // it has (stale credentials for the old provider are invalid).
+                              const existingParams =
+                                currentConfig?.components?.[field.key]
+                                  ?.params ?? {};
+                              const updatedParams = providerChanged
+                                ? { model: newModelId }
+                                : { ...existingParams, model: newModelId };
+                              onUpdateConfig({
+                                components: {
+                                  ...currentConfig?.components,
+                                  [field.key]: {
+                                    providerId: newProviderId,
+                                    params: updatedParams,
+                                  },
+                                },
+                              });
+                            }}
+                          />
+                        </div>
+                      )}
+                      {/* Backend/provider dropdown — always shown; label adjusts when no model */}
                       <div>
                         <Dropdown
-                          id={`${serviceName}-${String(field.key)}-model`}
-                          titleText={field.label}
+                          id={`${serviceName}-${String(field.key)}-backend`}
+                          titleText={
+                            hasModelOptions
+                              ? `${field.label} Backend`
+                              : field.label
+                          }
                           label="Choose an option"
-                          invalid={!selectedModelItem}
-                          invalidText={`Provide a valid ${field.label}`}
-                          items={field.options}
+                          invalid={!selectedBackendItem}
+                          invalidText={`Provide a valid ${field.label} Backend`}
+                          items={backendOptions}
                           itemToString={(item) => (item ? item.text : "")}
-                          selectedItem={selectedModelItem}
+                          selectedItem={selectedBackendItem}
                           onChange={({ selectedItem }) => {
-                            const newModelId = selectedItem?.id ?? "";
-                            const supporting =
-                              getSupportingProviders(newModelId);
-                            // Keep current provider if compatible, else switch to first
-                            const newProviderId = supporting.includes(
-                              selectedProviderId,
-                            )
-                              ? selectedProviderId
-                              : (supporting[0] ?? "");
-                            const providerChanged =
-                              newProviderId !== selectedProviderId;
-                            // Mirror handleLlmModelChange: preserve existing credential
-                            // params when the provider hasn't changed; clear them when
-                            // it has (stale credentials for the old provider are invalid).
-                            const existingParams =
-                              currentConfig?.components?.[field.key]?.params ??
-                              {};
-                            const updatedParams = providerChanged
-                              ? { model: newModelId }
-                              : { ...existingParams, model: newModelId };
                             onUpdateConfig({
                               components: {
                                 ...currentConfig?.components,
                                 [field.key]: {
-                                  providerId: newProviderId,
-                                  params: updatedParams,
+                                  providerId: selectedItem?.id ?? "",
+                                  params: {
+                                    model: selectedModelId ?? "",
+                                  },
                                 },
                               },
                             });
                           }}
                         />
                       </div>
-                    )}
-                    {/* Backend/provider dropdown — always shown; label adjusts when no model */}
-                    <div>
-                      <Dropdown
-                        id={`${serviceName}-${String(field.key)}-backend`}
-                        titleText={
-                          hasModelOptions
-                            ? `${field.label} Backend`
-                            : field.label
-                        }
-                        label="Choose an option"
-                        invalid={!selectedBackendItem}
-                        invalidText={`Provide a valid ${field.label} Backend`}
-                        items={backendOptions}
-                        itemToString={(item) => (item ? item.text : "")}
-                        selectedItem={selectedBackendItem}
-                        onChange={({ selectedItem }) => {
-                          onUpdateConfig({
-                            components: {
-                              ...currentConfig?.components,
-                              [field.key]: {
-                                providerId: selectedItem?.id ?? "",
-                                params: {
-                                  model: selectedModelId ?? "",
-                                },
-                              },
-                            },
-                          });
-                        }}
-                      />
-                    </div>
-                    {/* Credential fields for the selected custom component backend */}
-                    {(() => {
-                      const customProviderSchema =
-                        componentSchemas[selectedProviderId];
-                      const credentialKeys = customProviderSchema?.properties
-                        ? Object.keys(customProviderSchema.properties).filter(
-                            (key) => key !== "model",
-                          )
-                        : [];
+                      {/* Credential fields for the selected custom component backend */}
+                      {(() => {
+                        const customProviderSchema =
+                          componentSchemas[selectedProviderId];
+                        const credentialKeys = customProviderSchema?.properties
+                          ? Object.keys(customProviderSchema.properties).filter(
+                              (key) => key !== "model",
+                            )
+                          : [];
 
-                      return credentialKeys.length > 0 ? (
-                        <>
-                          <div className={styles.fullWidth}>
-                            <h4 className={styles.cloudCredentialsTitle}>
-                              {selectedBackendItem?.text
-                                ? `${selectedBackendItem.text} credentials`
-                                : "Backend credentials"}
-                            </h4>
-                            <DynamicSchemaFields
-                              componentType={String(field.key)}
-                              providerId={selectedProviderId}
-                              values={
-                                currentConfig?.components?.[field.key]
-                                  ?.params ?? {}
-                              }
-                              onChange={(params) => {
-                                setHasValidationError(false);
-                                setFieldErrors({});
-                                const customKeys = new Set(
-                                  customProviderSchema
-                                    ? parseSchema(customProviderSchema).map(
-                                        (f) => f.key,
-                                      )
-                                    : [],
-                                );
-                                // Keep model and any non-schema params; overwrite
-                                // only keys belonging to this provider's schema.
-                                const mergedParams: Record<string, unknown> =
-                                  {};
-                                Object.entries(
+                        return credentialKeys.length > 0 ? (
+                          <>
+                            <div className={styles.fullWidth}>
+                              <h4 className={styles.cloudCredentialsTitle}>
+                                {selectedBackendItem?.text
+                                  ? `${selectedBackendItem.text} credentials`
+                                  : "Backend credentials"}
+                              </h4>
+                              <DynamicSchemaFields
+                                componentType={String(field.key)}
+                                providerId={selectedProviderId}
+                                values={
                                   currentConfig?.components?.[field.key]
-                                    ?.params ?? {},
-                                ).forEach(([key, value]) => {
-                                  if (!customKeys.has(key)) {
-                                    mergedParams[key] = value;
-                                  }
-                                });
-                                Object.entries(params).forEach(
-                                  ([key, value]) => {
-                                    mergedParams[key] = value;
-                                  },
-                                );
-                                onUpdateConfig({
-                                  components: {
-                                    ...currentConfig?.components,
-                                    [field.key]: {
-                                      providerId: selectedProviderId,
-                                      params: mergedParams,
-                                    },
-                                  },
-                                });
-                              }}
-                              providerParamsMap={
-                                componentSchemas as Record<string, JSONSchema>
-                              }
-                              hasValidationError={hasValidationError}
-                              fieldErrors={fieldErrors}
-                            />
-                          </div>
-                        </>
-                      ) : null;
-                    })()}
-                  </div>
-                );
-              }
-
-              let fieldValue: string | undefined;
-
-              if (field.globalValue !== undefined) {
-                fieldValue = field.globalValue;
-              } else if (field.key === "version") {
-                fieldValue = currentConfig?.version;
-              } else if (field.isModelFirst) {
-                fieldValue = currentConfig?.components?.[field.key]?.params
-                  ?.model as string | undefined;
-              } else if (
-                currentConfig?.components &&
-                currentConfig.components[field.key]
-              ) {
-                fieldValue = currentConfig.components[field.key].providerId;
-              }
-
-              const selectedItem =
-                field.options.find(
-                  (opt: { id: string; text: string }) => opt.id === fieldValue,
-                ) || null;
-
-              return (
-                <Fragment key={`${field.key}-${index}`}>
-                  <div className={field.readonly ? styles.readonlyField : ""}>
-                    {field.readonly ? (
-                      <TextInput
-                        id={`${serviceName}-${field.key}`}
-                        labelText={field.label}
-                        value={selectedItem?.text || ""}
-                        readOnly
-                      />
-                    ) : (
-                      <Dropdown
-                        id={`${serviceName}-${field.key}`}
-                        titleText={field.label}
-                        label={`Select ${field.label.toLowerCase()}`}
-                        invalid={!selectedItem}
-                        invalidText={`Provide a valid ${field.label}`}
-                        items={field.options}
-                        itemToString={(item) => (item ? item.text : "")}
-                        selectedItem={selectedItem}
-                        onChange={({ selectedItem }) => {
-                          if (field.key === "version") {
-                            onUpdateConfig({
-                              version: selectedItem?.id || "",
-                            });
-                          } else if (
-                            field.isModelFirst &&
-                            inferenceComponentType &&
-                            String(field.key) === inferenceComponentType
-                          ) {
-                            // Inference component (LLM or reranker): model-first, auto-resolve provider
-                            handleLlmModelChange(
-                              field.key,
-                              selectedItem?.id || "",
-                            );
-                          } else if (field.isModelFirst) {
-                            // Other model-first fields: write model directly into params
-                            onUpdateConfig({
-                              components: {
-                                ...currentConfig?.components,
-                                [field.key]: {
-                                  providerId:
-                                    currentConfig?.components?.[field.key]
-                                      ?.providerId ?? "",
-                                  params: {
-                                    ...currentConfig?.components?.[field.key]
-                                      ?.params,
-                                    model: selectedItem?.id || "",
-                                  },
-                                },
-                              },
-                            });
-                          } else {
-                            // DA and provider-first fields: write providerId directly
-                            onUpdateConfig({
-                              components: {
-                                ...currentConfig?.components,
-                                [field.key]: {
-                                  providerId: selectedItem?.id || "",
-                                  params:
+                                    ?.params ?? {}
+                                }
+                                onChange={(params) => {
+                                  setHasValidationError(false);
+                                  setFieldErrors({});
+                                  const customKeys = new Set(
+                                    customProviderSchema
+                                      ? parseSchema(customProviderSchema).map(
+                                          (f) => f.key,
+                                        )
+                                      : [],
+                                  );
+                                  // Keep model and any non-schema params; overwrite
+                                  // only keys belonging to this provider's schema.
+                                  const mergedParams: Record<string, unknown> =
+                                    {};
+                                  Object.entries(
                                     currentConfig?.components?.[field.key]
                                       ?.params ?? {},
+                                  ).forEach(([key, value]) => {
+                                    if (!customKeys.has(key)) {
+                                      mergedParams[key] = value;
+                                    }
+                                  });
+                                  Object.entries(params).forEach(
+                                    ([key, value]) => {
+                                      mergedParams[key] = value;
+                                    },
+                                  );
+                                  onUpdateConfig({
+                                    components: {
+                                      ...currentConfig?.components,
+                                      [field.key]: {
+                                        providerId: selectedProviderId,
+                                        params: mergedParams,
+                                      },
+                                    },
+                                  });
+                                }}
+                                providerParamsMap={
+                                  componentSchemas as Record<string, JSONSchema>
+                                }
+                                hasValidationError={hasValidationError}
+                                fieldErrors={fieldErrors}
+                              />
+                            </div>
+                          </>
+                        ) : null;
+                      })()}
+                    </div>
+                  );
+                }
+
+                let fieldValue: string | undefined;
+
+                if (field.globalValue !== undefined) {
+                  fieldValue = field.globalValue;
+                } else if (field.key === "version") {
+                  fieldValue = currentConfig?.version;
+                } else if (field.isModelFirst) {
+                  fieldValue = currentConfig?.components?.[field.key]?.params
+                    ?.model as string | undefined;
+                } else if (
+                  currentConfig?.components &&
+                  currentConfig.components[field.key]
+                ) {
+                  fieldValue = currentConfig.components[field.key].providerId;
+                }
+
+                const selectedItem =
+                  field.options.find(
+                    (opt: { id: string; text: string }) =>
+                      opt.id === fieldValue,
+                  ) || null;
+
+                return (
+                  <Fragment key={`${field.key}-${index}`}>
+                    <div className={field.readonly ? styles.readonlyField : ""}>
+                      {field.readonly ? (
+                        <TextInput
+                          id={`${serviceName}-${field.key}`}
+                          labelText={field.label}
+                          value={selectedItem?.text || ""}
+                          readOnly
+                        />
+                      ) : (
+                        <Dropdown
+                          id={`${serviceName}-${field.key}`}
+                          titleText={field.label}
+                          label={`Select ${field.label.toLowerCase()}`}
+                          invalid={!selectedItem}
+                          invalidText={`Provide a valid ${field.label}`}
+                          items={field.options}
+                          itemToString={(item) => (item ? item.text : "")}
+                          selectedItem={selectedItem}
+                          onChange={({ selectedItem }) => {
+                            if (field.key === "version") {
+                              onUpdateConfig({
+                                version: selectedItem?.id || "",
+                              });
+                            } else if (
+                              field.isModelFirst &&
+                              inferenceComponentType &&
+                              String(field.key) === inferenceComponentType
+                            ) {
+                              // Inference component (LLM or reranker): model-first, auto-resolve provider
+                              handleLlmModelChange(
+                                field.key,
+                                selectedItem?.id || "",
+                              );
+                            } else if (field.isModelFirst) {
+                              // Other model-first fields: write model directly into params
+                              onUpdateConfig({
+                                components: {
+                                  ...currentConfig?.components,
+                                  [field.key]: {
+                                    providerId:
+                                      currentConfig?.components?.[field.key]
+                                        ?.providerId ?? "",
+                                    params: {
+                                      ...currentConfig?.components?.[field.key]
+                                        ?.params,
+                                      model: selectedItem?.id || "",
+                                    },
+                                  },
                                 },
-                              },
-                            });
-                          }
-                        }}
-                      />
-                    )}
-                  </div>
-                  {index === 0 && <div />}
+                              });
+                            } else {
+                              // DA and provider-first fields: write providerId directly
+                              onUpdateConfig({
+                                components: {
+                                  ...currentConfig?.components,
+                                  [field.key]: {
+                                    providerId: selectedItem?.id || "",
+                                    params:
+                                      currentConfig?.components?.[field.key]
+                                        ?.params ?? {},
+                                  },
+                                },
+                              });
+                            }
+                          }}
+                        />
+                      )}
+                    </div>
+                    {index === 0 && <div />}
+                  </Fragment>
+                );
+              };
+              if (!modelSelector) return renderFieldBody();
+              return (
+                <Fragment key={`${field.key}-model-management`}>
+                  {modelSelector.node}
+                  {modelSelector.existing ? null : renderFieldBody()}
                 </Fragment>
               );
             })}
@@ -1123,6 +1166,7 @@ export const ServiceConfigCard: React.FC<ServiceConfigCardProps> = ({
             {/* Render inference backend dropdown and parameters */}
             {inferenceBackendField &&
               inferenceComponentType &&
+              !isExistingInstance(inferenceComponentType) &&
               (() => {
                 const fieldValue = inferenceComponentType
                   ? currentConfig?.components?.[inferenceComponentType]
@@ -1284,93 +1328,6 @@ export const ServiceConfigCard: React.FC<ServiceConfigCardProps> = ({
                 />
               </div>
             )}
-
-            {/* Model Description Accordion - In edit mode */}
-            {inferenceComponent &&
-              inferenceComponentType &&
-              (() => {
-                const providerId =
-                  currentConfig?.components?.[inferenceComponentType]
-                    ?.providerId;
-                const modelId = currentConfig?.components?.[
-                  inferenceComponentType
-                ]?.params?.model as string | undefined;
-
-                if (!modelId || !providerId) return null;
-
-                const modelDescription = getModelDescription(
-                  inferenceComponentType,
-                  providerId,
-                  modelId,
-                );
-
-                if (!modelDescription) return null;
-
-                const sections = parseModelDescription(modelDescription);
-
-                if (
-                  !sections.introduction &&
-                  !sections.useCases &&
-                  !sections.strengths &&
-                  !sections.languages
-                ) {
-                  return null;
-                }
-
-                return (
-                  <div
-                    className={`${styles.modelDescriptionSection} ${styles.fullWidth}`}
-                  >
-                    <Accordion>
-                      <AccordionItem title="What is this LLM good at?">
-                        <div className={styles.modelDescriptionContent}>
-                          {sections.introduction && (
-                            <div className={styles.modelDescriptionFullWidth}>
-                              <p className={styles.modelDescriptionText}>
-                                {sections.introduction}
-                              </p>
-                            </div>
-                          )}
-
-                          {sections.useCases && (
-                            <div className={styles.modelDescriptionFullWidth}>
-                              <p className={styles.modelDescriptionText}>
-                                {sections.useCases}
-                              </p>
-                            </div>
-                          )}
-
-                          {(sections.strengths || sections.languages) && (
-                            <div className={styles.modelDescriptionRow}>
-                              {sections.strengths && (
-                                <div className={styles.modelDescriptionHalf}>
-                                  <h5 className={styles.modelDescriptionTitle}>
-                                    Model strengths
-                                  </h5>
-                                  <p className={styles.modelDescriptionText}>
-                                    {sections.strengths}
-                                  </p>
-                                </div>
-                              )}
-
-                              {sections.languages && (
-                                <div className={styles.modelDescriptionHalf}>
-                                  <h5 className={styles.modelDescriptionTitle}>
-                                    Supported languages
-                                  </h5>
-                                  <p className={styles.modelDescriptionText}>
-                                    {sections.languages}
-                                  </p>
-                                </div>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      </AccordionItem>
-                    </Accordion>
-                  </div>
-                );
-              })()}
           </div>
         </>
       )}
