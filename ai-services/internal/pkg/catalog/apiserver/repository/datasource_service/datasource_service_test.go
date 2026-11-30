@@ -173,7 +173,7 @@ func TestListDatasources_ServiceTypeFiltering(t *testing.T) {
 		catalogProvider: catalogProvider,
 	}
 
-	t.Run("unknown service_type returns 404", func(t *testing.T) {
+	t.Run("unknown service_type returns 400", func(t *testing.T) {
 		resp, err := svc.ListDatasources(context.Background(), apimodels.ListDatasourcesRequest{
 			Page:        1,
 			PageSize:    10,
@@ -184,7 +184,7 @@ func TestListDatasources_ServiceTypeFiltering(t *testing.T) {
 
 		valErr, ok := err.(*ValidationError)
 		require.True(t, ok)
-		assert.Equal(t, http.StatusNotFound, valErr.Code)
+		assert.Equal(t, http.StatusBadRequest, valErr.Code)
 		assert.Contains(t, valErr.Message, "nonexistent-service")
 	})
 

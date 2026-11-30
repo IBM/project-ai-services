@@ -305,7 +305,7 @@ func (s *DatasourceService) resolveServiceProviders(serviceType, provider string
 
 	svc, err := s.catalogProvider.LoadService(serviceType)
 	if err != nil {
-		return nil, false, validators.NotFound("service %q not found", serviceType)
+		return nil, false, validators.BadRequest("invalid service_type %q; service not found", serviceType)
 	}
 
 	if svc.Datasource == nil {

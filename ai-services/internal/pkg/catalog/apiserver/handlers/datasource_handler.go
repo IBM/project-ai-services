@@ -224,7 +224,6 @@ func (h *DatasourceHandler) DeleteDatasource(c *gin.Context) {
 //	@Success		200				{object}	models.DatasourceListResponse
 //	@Failure		400				{object}	ErrorResponse	"Invalid query parameters"
 //	@Failure		401				{object}	ErrorResponse	"Unauthorized"
-//	@Failure		404				{object}	ErrorResponse	"Service not found"
 //	@Failure		500				{object}	ErrorResponse	"Internal Server Error"
 //	@Router			/datasources [get]
 func (h *DatasourceHandler) ListDatasources(c *gin.Context) {
