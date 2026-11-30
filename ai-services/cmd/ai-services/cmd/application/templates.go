@@ -2,25 +2,20 @@ package application
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"sort"
 	"strings"
 
 	"github.com/spf13/cobra"
 
-	"github.com/project-ai-services/ai-services/assets"
 	appTemplates "github.com/project-ai-services/ai-services/cmd/ai-services/cmd/application/templates"
+	cmdcommon "github.com/project-ai-services/ai-services/cmd/ai-services/cmd/common"
 	catalogClient "github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
 	catalogTypes "github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
-	"github.com/project-ai-services/ai-services/internal/pkg/cli/templates"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 	"github.com/project-ai-services/ai-services/internal/pkg/vars"
 )
 
-var (
-	legacyTemplates bool
-)
+var runtimeType string
 
 var templatesCmd = &cobra.Command{
 	Use:   "templates",
@@ -33,9 +28,6 @@ var templatesCmd = &cobra.Command{
   # List parameters for a specific template (see subcommand)
   ai-services application templates parameters --template digitize --runtime podman
 
-  # List templates using legacy implementation
-  ai-services application templates --legacy --runtime podman
-
   For OpenShift:
   # List all available application templates (OpenShift)
   ai-services application templates --runtime openshift
@@ -45,79 +37,19 @@ var templatesCmd = &cobra.Command{
 	PreRunE: func(cmd *cobra.Command, args []string) error {
 		// --runtime is required for templates: listing templates uses the runtime
 		// to filter supported parameter sets.
-		if runtimeType == "" {
-			return fmt.Errorf("required flag(s) \"runtime\" not set")
-		}
-
-		return nil
+		return cmdcommon.InitAndValidateRuntime(runtimeType)
 	},
 	RunE: func(cmd *cobra.Command, args []string) error {
 		// Once precheck passes, silence usage for any *later* internal errors.
 		cmd.SilenceUsage = true
 
-		// When legacyTemplates is true, use the older/stable code path
-		if !legacyTemplates {
-			// Use catalog templates listing (architectures and services)
-			return listCatalogTemplates(cmd)
-		}
-
-		tp := templates.NewEmbedTemplateProvider(&assets.ApplicationFS)
-
-		appTemplateNames, err := tp.ListApplications(hiddenTemplates)
-		if err != nil {
-			return fmt.Errorf("failed to list application templates: %w", err)
-		}
-
-		if len(appTemplateNames) == 0 {
-			logger.Infoln("No application templates found.")
-
-			return nil
-		}
-
-		// sort appTemplateNames alphabetically
-		sort.Strings(appTemplateNames)
-
-		logger.Infoln("Available application templates:")
-		for _, name := range appTemplateNames {
-			appTemplatesParametersWithDescription, err := tp.ListApplicationTemplateValues(name)
-			if err != nil {
-				// Skip applications that don't support the current runtime (silently)
-				if errors.Is(err, templates.ErrRuntimeNotSupported) {
-					continue
-				}
-				// Log other errors
-				logger.Errorf("failed to list application template values: %v", err)
-
-				continue
-			}
-
-			logger.Infof("- %s", name)
-			var metadata templates.AppMetadata
-			if err := tp.LoadMetadata(name, false, &metadata); err != nil {
-				logger.Errorf("failed to load application metadata: %v", err)
-
-				continue
-			}
-			if metadata.Description != "" {
-				logger.Infof("  Description: %s", metadata.Description)
-			}
-
-			logger.Infoln("\n  Supported Parameters:")
-			if len(appTemplatesParametersWithDescription) == 0 {
-				logger.Infoln("\t" + "NONE")
-			}
-
-			for k, v := range appTemplatesParametersWithDescription {
-				logger.Infoln("\t" + k + ":  " + v)
-			}
-		}
-
-		return nil
+		// Use catalog templates listing (architectures and services)
+		return listCatalogTemplates(cmd)
 	},
 }
 
 func init() {
-	templatesCmd.Flags().BoolVar(&legacyTemplates, "legacy", false, "Use legacy application templates implementation")
+	cmdcommon.ConfigureRuntimeFlag(templatesCmd, &runtimeType)
 
 	// Add parameters subcommand
 	templatesCmd.AddCommand(appTemplates.NewParametersCmd())

@@ -30,15 +30,11 @@ Note:
 	 ai-services application model download --template chat --runtime podman
 
 	 # Download models to a custom directory
-	 ai-services application model download --template chat --dir /path/to/models --runtime podman
-
-	 # Download models using legacy implementation
-	 ai-services application model download --template rag --legacy --runtime podman`,
+	 ai-services application model download --template chat --dir /path/to/models --runtime podman`,
 	Args: cobra.MaximumNArgs(0),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		// Once precheck passes, silence usage for any *later* internal errors.
 		cmd.SilenceUsage = true
-		hiddenTemplates, _ = cmd.Flags().GetBool("hidden")
 
 		return download(cmd)
 	},
@@ -55,30 +51,13 @@ func init() {
 func download(cmd *cobra.Command) error {
 	ctx := cmd.Context()
 
-	if !legacyModel && vars.RuntimeFactory.GetRuntimeType() == types.RuntimeTypePodman {
-		return downloadCatalogModels(ctx, templateName)
-	}
-
-	if vars.RuntimeFactory.GetRuntimeType() == types.RuntimeTypeOpenShift {
-		// Since we do not have tmpl files in OpenShift marking it as unsupported for now
+	if vars.RuntimeFactory.GetRuntimeType() != types.RuntimeTypePodman {
 		logger.Warningln("Not supported for openshift runtime")
 
 		return nil
 	}
 
-	models, err := models(templateName)
-	if err != nil {
-		return err
-	}
-	logger.Infoln("Downloaded Models in application template" + templateName + ":")
-	for _, model := range models {
-		err := helpers.DownloadModel(ctx, model, modelDirectory)
-		if err != nil {
-			return fmt.Errorf("failed to download model: %w", err)
-		}
-	}
-
-	return nil
+	return downloadCatalogModels(ctx, templateName)
 }
 
 // downloadCatalogModels downloads models for services or architectures from the catalog.

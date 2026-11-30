@@ -15,19 +15,9 @@ import (
 
 // Start starts a stopped application.
 func (p *PodmanApplication) Start(ctx context.Context, opts appTypes.StartOptions) error {
-	var pods []types.Pod
-	var err error
-	// if legacy flag is set, get pods from runtime; otherwise use catalog API
-	if opts.Legacy {
-		pods, err = p.fetchPodsFromRuntime(ctx, opts.Name)
-		if err != nil {
-			return err
-		}
-	} else {
-		pods, err = cliutils.GetPodsFromApplicationsPS(ctx, opts.Name)
-		if err != nil {
-			return err
-		}
+	pods, err := cliutils.GetPodsFromApplicationsPS(ctx, opts.Name)
+	if err != nil {
+		return err
 	}
 
 	if len(pods) == 0 {
@@ -51,17 +41,6 @@ func (p *PodmanApplication) Start(ctx context.Context, opts appTypes.StartOption
 }
 
 // Start implementation helper methods.
-func (p *PodmanApplication) fetchPodsFromRuntime(ctx context.Context, appName string) ([]types.Pod, error) {
-	pods, err := p.runtime.ListPods(ctx, map[string][]string{
-		"label": {fmt.Sprintf("ai-services.io/application=%s", appName)},
-	})
-	if err != nil {
-		return nil, fmt.Errorf("failed to list pods: %w", err)
-	}
-
-	return pods, nil
-}
-
 func (p *PodmanApplication) fetchPodsToStart(ctx context.Context, pods []types.Pod, podNames []string) ([]types.Pod, error) {
 	if len(podNames) > 0 {
 		return p.filterPodsByNameForStart(pods, podNames)

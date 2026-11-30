@@ -39,7 +39,7 @@ Note: Supported for podman runtime only.`,
 	PreRunE: func(cmd *cobra.Command, _ []string) error {
 		cmd.SilenceUsage = true
 
-		if err := cmdcommon.InitAndValidateRuntimeFlag(runtimeType); err != nil {
+		if err := cmdcommon.InitAndValidateRuntimeWithPlatformCheck(runtimeType); err != nil {
 			return err
 		}
 
