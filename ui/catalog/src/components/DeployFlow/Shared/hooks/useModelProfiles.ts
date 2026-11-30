@@ -11,6 +11,8 @@ interface UseModelProfilesResult {
   getProfiles: GetModelProfiles;
   /** True while a requested (provider, model) pair has no result yet. */
   profilesLoading: boolean;
+  /** True when loading the profiles of a requested (provider, model) pair failed. */
+  profilesError: boolean;
 }
 
 const pairKey = (providerId: string, model: string) =>
@@ -18,9 +20,10 @@ const pairKey = (providerId: string, model: string) =>
 
 /**
  * Loads the hardware profiles (with resources) of the requested (provider, model)
- * pairs, so a deployment's resource requirements can be sized per model. A pair that
- * fails to load resolves to no profiles; callers then fall back to provider-level
- * resources. Results are kept for the lifetime of the component.
+ * pairs, so a deployment's resource requirements can be sized per model. Successful
+ * results are kept for the lifetime of the component. A pair that fails to load is
+ * not stored: callers fall back to provider-level resources and `profilesError` is
+ * set. The pair is requested again the next time the requested pairs change.
  */
 export const useModelProfiles = (
   requests: ModelProfileRequest[],
@@ -29,6 +32,7 @@ export const useModelProfiles = (
   const [results, setResults] = useState<Record<string, ModelDeployProfile[]>>(
     {},
   );
+  const [failed, setFailed] = useState<Set<string>>(() => new Set());
   const requested = useRef(new Set<string>());
   const mounted = useRef(false);
 
@@ -55,12 +59,24 @@ export const useModelProfiles = (
       const [providerId, model] = JSON.parse(pair) as [string, string];
       dedupe(`fetchModelProfiles:${resultKey}`, () =>
         fetchModelProfiles(model, providerId, rt),
-      )
-        .catch((): ModelDeployProfile[] => [])
-        .then((profiles) => {
+      ).then(
+        (profiles) => {
           if (!mounted.current) return;
           setResults((prev) => ({ ...prev, [resultKey]: profiles }));
-        });
+          setFailed((prev) => {
+            if (!prev.has(resultKey)) return prev;
+            const next = new Set(prev);
+            next.delete(resultKey);
+            return next;
+          });
+        },
+        () => {
+          // Don't store the failure, so the pair can be requested again.
+          requested.current.delete(resultKey);
+          if (!mounted.current) return;
+          setFailed((prev) => new Set(prev).add(resultKey));
+        },
+      );
     });
   }, [requestKey]);
 
@@ -70,9 +86,11 @@ export const useModelProfiles = (
     [results, runtime],
   );
 
-  const profilesLoading = pairs.some(
-    (pair) => results[`${runtime}|${pair}`] === undefined,
-  );
+  const profilesLoading = pairs.some((pair) => {
+    const key = `${runtime}|${pair}`;
+    return results[key] === undefined && !failed.has(key);
+  });
+  const profilesError = pairs.some((pair) => failed.has(`${runtime}|${pair}`));
 
-  return { getProfiles, profilesLoading };
+  return { getProfiles, profilesLoading, profilesError };
 };

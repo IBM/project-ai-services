@@ -489,7 +489,10 @@ export const useServiceDeployStore = create<ServiceDeployState>()(
       // v1: model lists are no longer converted to a provider schema. Drop what older
       // versions persisted (schema-shaped model data) so it is fetched again.
       version: 1,
-      migrate: (persistedState) => {
+      migrate: (persistedState, version) => {
+        if (version >= 1) {
+          return persistedState as ServiceDeployState;
+        }
         const {
           serviceDeployOptions: _options,
           componentModels: _models,

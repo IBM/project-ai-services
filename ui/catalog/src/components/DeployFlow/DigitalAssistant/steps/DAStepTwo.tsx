@@ -24,6 +24,7 @@ import {
   type ResourceEntry,
 } from "../../Shared/utils/modelResources";
 import { useModelProfiles } from "../../Shared/hooks/useModelProfiles";
+import { ModelProfilesErrorToast } from "../../Shared/components/ModelProfilesErrorToast";
 import { useDeployStore, type ServiceParamsCache } from "@/store/deploy.store";
 import { parseSchema, getFieldDefault } from "@/utils/schemaParser";
 import type {
@@ -36,7 +37,6 @@ import { COMPONENT_TYPES, DEFAULT_RUNTIME } from "@/constants";
 import { isKnowledgeBaseComponent } from "../utils/knowledgeBase";
 import {
   getDefaultModelId,
-  hasMissingInstance,
   usesExistingInstance,
 } from "../../Shared/utils/modelComponent";
 
@@ -78,6 +78,8 @@ type DAStepProps = Omit<
     services: Record<string, ServiceConfig>;
   };
   runtime?: string;
+  /** Set once the user tried to continue without picking an existing instance. */
+  showKnowledgeBaseInstanceError?: boolean;
 };
 
 type DAFormData = DAStepProps["formData"];
@@ -210,6 +212,7 @@ export const DAStepTwo: React.FC<DAStepProps> = ({
   onResourceStatusChange,
   onComponentError,
   runtime = DEFAULT_RUNTIME,
+  showKnowledgeBaseInstanceError = false,
 }) => {
   const { getServiceDescription } = useDeployStore();
   const serviceParamsError = useDeployStore(
@@ -259,24 +262,16 @@ export const DAStepTwo: React.FC<DAStepProps> = ({
     runtime,
   ]);
 
-  // The knowledge base has no Save step, so a model component set to an existing
-  // instance without a pick blocks Deploy.
-  const knowledgeBaseMissingInstance = hasMissingInstance(
-    formData.globalComponents,
-  );
-
   useEffect(() => {
     onComponentError?.(
       failedServiceNames.length > 0 ||
         hasProviderParamsError ||
-        failedGlobalComponentNames.length > 0 ||
-        knowledgeBaseMissingInstance,
+        failedGlobalComponentNames.length > 0,
     );
   }, [
     failedServiceNames,
     hasProviderParamsError,
     failedGlobalComponentNames,
-    knowledgeBaseMissingInstance,
     onComponentError,
   ]);
 
@@ -287,7 +282,7 @@ export const DAStepTwo: React.FC<DAStepProps> = ({
     () => collectDAResourceEntries(formData, deployOptions),
     [formData, deployOptions],
   );
-  const { getProfiles, profilesLoading } = useModelProfiles(
+  const { getProfiles, profilesLoading, profilesError } = useModelProfiles(
     getModelProfileRequests(resourceEntries),
     runtime,
   );
@@ -565,6 +560,8 @@ export const DAStepTwo: React.FC<DAStepProps> = ({
         <h2 className={styles.stepTitle}>{title}</h2>
       </div>
 
+      {profilesError && <ModelProfilesErrorToast />}
+
       <ResourceRequirementsPanel
         calculatedResources={calculatedResources}
         resourceData={resources}
@@ -604,6 +601,7 @@ export const DAStepTwo: React.FC<DAStepProps> = ({
           deployOptions={deployOptions}
           providerModelsByType={providerModelsByType}
           runtime={runtime}
+          showInstanceError={showKnowledgeBaseInstanceError}
         />
         <SharedStepTwo
           services={serviceItems}

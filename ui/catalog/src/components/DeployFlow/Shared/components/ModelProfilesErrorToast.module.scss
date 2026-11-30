@@ -1,0 +1,9 @@
+@use "carbonTokens" as *;
+
+// Fixed-position toast, top right
+.toast {
+  position: fixed;
+  top: $spacing-10;
+  right: $spacing-07;
+  z-index: 9000;
+}

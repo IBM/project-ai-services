@@ -144,6 +144,12 @@ export const useDeployOptions = (open: boolean, runtime: string) => {
         ? source.provider
         : null;
     };
+    // Fallback error message: model providers load their models from `models.url`,
+    // so point at the models rather than the schema.
+    const getLoadErrorMessage = (componentType: string, providerId: string) =>
+      getModelProviderSource(componentType, providerId)
+        ? "Failed to load models"
+        : "Failed to load schema";
 
     // Loads a provider. Model providers take their models from `models.url` (stored
     // in `providerModels`) and only call the schema API when they declare a schema
@@ -322,7 +328,9 @@ export const useDeployOptions = (open: boolean, runtime: string) => {
               componentType,
               providerId,
               runtime,
-              err instanceof Error ? err.message : "Failed to load schema",
+              err instanceof Error
+                ? err.message
+                : getLoadErrorMessage(componentType, providerId),
             );
             globalModelResults.push({ componentType, models: [] });
           })
@@ -357,7 +365,9 @@ export const useDeployOptions = (open: boolean, runtime: string) => {
               componentType,
               providerId,
               runtime,
-              err instanceof Error ? err.message : "Failed to load schema",
+              err instanceof Error
+                ? err.message
+                : getLoadErrorMessage(componentType, providerId),
             );
           });
       }),

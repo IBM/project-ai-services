@@ -19,6 +19,7 @@ import {
   useDeployFlowReducer,
 } from "../Shared/hooks/useDeployFlowReducer";
 import { getRequiredFieldKeys } from "../Shared/utils/paramFilter";
+import { hasMissingInstance } from "../Shared/utils/modelComponent";
 import { deployApplication, fetchServices } from "@/api/applications.api";
 import { transformToDeploymentPayload } from "./utils/digitalAssistantDeploymentTransform";
 import { runDeployment } from "../Shared/utils/runDeployment";
@@ -90,6 +91,10 @@ export const DeployFlow = ({
   // Flipped to true on the first deploy attempt when toggle is on but nothing
   // is selected. Cleared when the user changes the toggle or closes the flow.
   const [showStep3SelectionError, setShowStep3SelectionError] = useState(false);
+  // Flipped to true when the user tries to continue from step two while a
+  // knowledge base component uses an existing instance but none is selected.
+  const [showKnowledgeBaseInstanceError, setShowKnowledgeBaseInstanceError] =
+    useState(false);
 
   const {
     workers,
@@ -254,6 +259,12 @@ export const DeployFlow = ({
       return;
     }
 
+    // The knowledge base has no Save button, so validate the instance pick here.
+    if (hasMissingInstance(state.formData.globalComponents)) {
+      setShowKnowledgeBaseInstanceError(true);
+      return;
+    }
+
     // If toggle is on but no data sources selected, show inline error and bail.
     const uploadEnabled = state.formData.uploadFromSourceEnabled ?? false;
     const hasDataSources = (state.formData.dataSources ?? []).length > 0;
@@ -298,7 +309,19 @@ export const DeployFlow = ({
     setHasStep2SchemaError(false);
     setHasStep3SchemaError(false);
     setShowStep3SelectionError(false);
+    setShowKnowledgeBaseInstanceError(false);
     onClose();
+  };
+
+  const handleNextWithValidation = () => {
+    if (
+      state.currentStep === STEP_TWO &&
+      hasMissingInstance(state.formData.globalComponents)
+    ) {
+      setShowKnowledgeBaseInstanceError(true);
+      return;
+    }
+    handleNext(state.formData.name, state.formData.workerName);
   };
 
   const isLastStep = state.currentStep === LAST_STEP;
@@ -380,7 +403,7 @@ export const DeployFlow = ({
       isDeploying={state.isDeploying}
       isPrimaryDisabled={isPrimaryDisabled}
       onBack={handleBack}
-      onNext={() => handleNext(state.formData.name, state.formData.workerName)}
+      onNext={handleNextWithValidation}
       onSubmit={handleSubmit}
       deployError={state.deployError}
       deployToastOpen={state.deployToastOpen}
@@ -418,6 +441,7 @@ export const DeployFlow = ({
           onResourceStatusChange={handleResourceStatusChange}
           onComponentError={setHasStep2SchemaError}
           runtime={runtime}
+          showKnowledgeBaseInstanceError={showKnowledgeBaseInstanceError}
         />
       )}
       {isLastStep && hasDatasourceStep && (

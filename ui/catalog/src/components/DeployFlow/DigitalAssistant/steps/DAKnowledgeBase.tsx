@@ -24,6 +24,8 @@ type DAKnowledgeBaseProps = Pick<
 > & {
   formData: Pick<DeployFormData, "globalComponents">;
   onChange: (updates: Partial<DeployFormData>) => void;
+  /** Set once the user tried to continue without picking an existing instance. */
+  showInstanceError?: boolean;
 };
 
 interface ComponentRow {
@@ -47,6 +49,7 @@ export const DAKnowledgeBase: React.FC<DAKnowledgeBaseProps> = ({
   deployOptions,
   providerModelsByType,
   runtime = DEFAULT_RUNTIME,
+  showInstanceError = false,
 }) => {
   const globalComponentModels = useDeployStore(
     (state) => state.globalComponentModels,
@@ -278,7 +281,9 @@ export const DAKnowledgeBase: React.FC<DAKnowledgeBaseProps> = ({
                     existing={component.existing}
                     selectedInstanceId={config.instanceId}
                     errorText={
-                      component.existing && !config.instanceId
+                      showInstanceError &&
+                      component.existing &&
+                      !config.instanceId
                         ? "Select a model instance to continue."
                         : undefined
                     }

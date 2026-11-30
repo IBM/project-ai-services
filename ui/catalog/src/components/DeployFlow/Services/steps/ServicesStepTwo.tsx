@@ -12,6 +12,7 @@ import {
   type ResourceEntry,
 } from "../../Shared/utils/modelResources";
 import { useModelProfiles } from "../../Shared/hooks/useModelProfiles";
+import { ModelProfilesErrorToast } from "../../Shared/components/ModelProfilesErrorToast";
 import {
   getDefaultModelId,
   usesExistingInstance,
@@ -235,7 +236,7 @@ export const ServicesStepTwo: React.FC<StepProps> = ({
     () => collectResourceEntries(formData, deployOptions),
     [formData, deployOptions],
   );
-  const { getProfiles, profilesLoading } = useModelProfiles(
+  const { getProfiles, profilesLoading, profilesError } = useModelProfiles(
     getModelProfileRequests(resourceEntries),
     runtime,
   );
@@ -384,6 +385,8 @@ export const ServicesStepTwo: React.FC<StepProps> = ({
       <div className={styles.stepHeader}>
         <h2 className={styles.stepTitle}>{title}</h2>
       </div>
+
+      {profilesError && <ModelProfilesErrorToast />}
 
       <ResourceRequirementsPanel
         calculatedResources={calculatedResources}

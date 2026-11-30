@@ -30,7 +30,7 @@ const PAGE_SIZES = [5, 10, 20];
 const toggleValue = (list: string[], value: string) =>
   list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
 
-const HEADERS = ["Instance name", "Uptime", "Model", "Backend", "Services"];
+const HEADERS = ["Instance name", "Created", "Model", "Backend", "Services"];
 
 export interface DeployedInstancesTableProps {
   /** `instances.url` of the selected provider. */
