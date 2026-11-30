@@ -25,6 +25,8 @@ const (
 	// db2ForIProperties works around a misspelled JSON key in the mapepire-go SDK connect payload: the value injects
 	// "technique":"TCP" into the connect payload, forcing the TCP Db2 driver and avoiding the
 	// CCSID 65535 exception. It must be set verbatim.
+	// TODO: remove this workaround once the mapepire-go SDK fixes the "techinque" typo in its connect
+	// payload; then set Technique: "TCP" on mapepire.DaemonServer and pass plain Properties instead.
 	db2ForIProperties = "translate binary=true;ccsid=37\",\"technique\":\"TCP"
 )
 
