@@ -1,0 +1,25 @@
+@use "carbonTokens" as *;
+
+// Side filter panel (when open) next to the table, as on the Models page.
+.tableContent {
+  display: flex;
+  align-items: stretch;
+}
+
+.tableContainer {
+  flex: 1;
+  min-width: 0;
+}
+
+.emptyMessage {
+  @include type-style("body-compact-01");
+  padding: $spacing-05;
+  color: $text-secondary;
+  background-color: $layer;
+}
+
+// Dims the rows while the next page or search result loads.
+.loadingTable {
+  opacity: 0.4;
+  pointer-events: none;
+}

@@ -1,13 +1,17 @@
 import { api } from "@/api/axios";
 import { MODEL_MANAGEMENT_ENDPOINTS } from "@/constants/api-endpoints.constants";
+import { normalizeApiPath } from "@/utils/apiPath";
 import type {
   CatalogModel,
+  FetchModelInstancesParams,
   FetchModelsPageParams,
   CatalogModelDetails,
   GenerateModelKeyResponse,
   ModelDeployment,
   ModelDeploymentDetail,
   ModelDeploymentsListResponse,
+  ModelDeployOptions,
+  ModelDeployProfile,
 } from "@/types/api.types";
 import type { ModelDeploymentRow } from "@/components/ModelsTable/types";
 import { formatDateTime } from "@/utils/time";
@@ -15,6 +19,45 @@ import { formatDateTime } from "@/utils/time";
 export async function fetchCatalogModels(): Promise<CatalogModel[]> {
   const response = await api.get<CatalogModel[]>(
     MODEL_MANAGEMENT_ENDPOINTS.GET_CATALOG_MODELS,
+  );
+  return response.data;
+}
+
+// Fetches catalog models from the `models.url` link of a deploy-options provider.
+// The link is unfiltered by provider, so callers filter the result by provider id.
+export async function fetchCatalogModelsByUrl(
+  modelsUrl: string,
+): Promise<CatalogModel[]> {
+  const response = await api.get<CatalogModel[]>(normalizeApiPath(modelsUrl));
+  return response.data;
+}
+
+// Fetches one page of already-deployed model instances from the `instances.url` link
+// of a deploy-options provider. The link is generic (status filters only), so axios
+// appends the component type, paging, search and filter params to its query string.
+// The provider is not sent unless a Backend filter is given: the user may pick an
+// instance of any backend.
+export async function fetchModelInstances(
+  instancesUrl: string,
+  params: FetchModelInstancesParams,
+  options?: { signal?: AbortSignal },
+): Promise<ModelDeploymentsListResponse> {
+  const queryParams: Record<string, unknown> = {
+    component_type: params.componentType,
+    page: params.page,
+    page_size: params.pageSize,
+    ...(params.search ? { q: params.search } : {}),
+    ...(params.providerIds?.length ? { provider_id: params.providerIds } : {}),
+    ...(params.models?.length ? { model: params.models } : {}),
+  };
+  const response = await api.get<ModelDeploymentsListResponse>(
+    normalizeApiPath(instancesUrl),
+    {
+      params: queryParams,
+      // `indexes: null` serialises arrays as repeated params
+      paramsSerializer: { indexes: null },
+      signal: options?.signal,
+    },
   );
   return response.data;
 }
@@ -27,6 +70,22 @@ export async function fetchCatalogModelDetails(
     MODEL_MANAGEMENT_ENDPOINTS.GET_CATALOG_MODEL_DETAILS(id),
   );
   return response.data;
+}
+
+// Fetches the hardware profiles (with their resources) a catalog model can be deployed
+// with on one provider and runtime. Empty when the provider does not list the model.
+export async function fetchModelProfiles(
+  modelId: string,
+  providerId: string,
+  runtime: string,
+): Promise<ModelDeployProfile[]> {
+  const response = await api.get<ModelDeployOptions>(
+    MODEL_MANAGEMENT_ENDPOINTS.GET_CATALOG_MODEL_DEPLOY_OPTIONS(modelId),
+    { params: { provider_id: providerId, runtime } },
+  );
+  return (
+    response.data.providers.find((p) => p.id === providerId)?.profiles ?? []
+  );
 }
 
 // ─── Transform ────────────────────────────────────────────────────────────────

@@ -13,6 +13,9 @@ export const COMPONENT_TYPES = {
 export type ComponentType =
   (typeof COMPONENT_TYPES)[keyof typeof COMPONENT_TYPES];
 
+// `category` that deploy-options gives to components served by Model Management.
+export const MODEL_COMPONENT_CATEGORY = "models" as const;
+
 export const DEPLOYMENT_STATUS = {
   INITIALIZING: "Initializing",
   DOWNLOADING: "Downloading",

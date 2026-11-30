@@ -1,18 +1,26 @@
-import { useMemo, useEffect } from "react";
+import { Fragment, useMemo, useEffect } from "react";
 import { Dropdown } from "@carbon/react";
 import styles from "../../Shared/DeployFlow.shared.module.scss";
 import type { StepProps } from "../types";
 import type { ComponentConfig, DeployFormData } from "../../Shared/types";
-import type { LLMOption } from "@/types/api.types";
+import type { ModelOption } from "@/types/api.types";
 import { useDeployStore } from "@/store/deploy.store";
 import { COMPONENT_TYPES, DEFAULT_RUNTIME } from "@/constants";
 import { getKnowledgeBaseComponents } from "../utils/knowledgeBase";
+import { ModelInstanceSelector } from "../../Shared/components/ModelInstanceSelector/ModelInstanceSelector";
+import {
+  getDefaultModelId,
+  getInstancesUrl,
+  usesExistingInstance,
+  withInstanceSelection,
+  withModelMode,
+} from "../../Shared/utils/modelComponent";
 
-const EMPTY: LLMOption[] = [];
+const EMPTY: ModelOption[] = [];
 
 type DAKnowledgeBaseProps = Pick<
   StepProps,
-  "deployOptions" | "providerParamsByType" | "runtime"
+  "deployOptions" | "providerModelsByType" | "runtime"
 > & {
   formData: Pick<DeployFormData, "globalComponents">;
   onChange: (updates: Partial<DeployFormData>) => void;
@@ -28,13 +36,16 @@ interface ComponentRow {
   /** Providers filtered to those that offer the currently-selected model. */
   filteredProviderOptions: Array<{ id: string; text: string }>;
   selectedProviderId: string;
+  /** `instances.url` of the selected provider; set only for Model Management providers. */
+  instancesUrl?: string;
+  existing: boolean;
 }
 
 export const DAKnowledgeBase: React.FC<DAKnowledgeBaseProps> = ({
   formData,
   onChange,
   deployOptions,
-  providerParamsByType,
+  providerModelsByType,
   runtime = DEFAULT_RUNTIME,
 }) => {
   const globalComponentModels = useDeployStore(
@@ -51,19 +62,25 @@ export const DAKnowledgeBase: React.FC<DAKnowledgeBaseProps> = ({
 
     kbComponents.forEach((component) => {
       const config = formData.globalComponents[component.type];
-      if (config?.params?.model) return;
+      if (config?.params?.model || usesExistingInstance(config)) return;
 
       const models =
         globalComponentModels[`${runtime}:${component.type}`] ?? EMPTY;
       if (models.length === 0) return;
 
-      // Prefer the selected or default provider's first model, fall back to first overall.
+      // Prefer the selected or default provider's default model (the one it flags,
+      // else its first), fall back to first overall.
       const defaultProviderId =
         config?.providerId ||
         component.providers.find((p) => p.default)?.id ||
         component.providers[0]?.id;
+      const providerModels = models.filter(
+        (m) => m.providerId === defaultProviderId,
+      );
       const defaultModel =
-        models.find((m) => m.providerId === defaultProviderId) ?? models[0];
+        providerModels.find(
+          (m) => m.id === getDefaultModelId(providerModels),
+        ) ?? models[0];
 
       updates[component.type] = {
         providerId: defaultModel.providerId,
@@ -133,6 +150,13 @@ export const DAKnowledgeBase: React.FC<DAKnowledgeBaseProps> = ({
         filteredProviderOptions,
         selectedProviderId:
           formData.globalComponents[component.type]?.providerId || "",
+        instancesUrl: getInstancesUrl(
+          component,
+          formData.globalComponents[component.type]?.providerId,
+        ),
+        existing: usesExistingInstance(
+          formData.globalComponents[component.type],
+        ),
       };
     });
 
@@ -191,15 +215,13 @@ export const DAKnowledgeBase: React.FC<DAKnowledgeBaseProps> = ({
   };
 
   const handleProviderChange = (componentType: string, providerId: string) => {
-    const paramsMap = providerParamsByType[componentType] || {};
-    const cachedParams = paramsMap[providerId];
-    const properties = cachedParams?.properties as Record<
-      string,
-      { default?: unknown }
-    >;
+    const providerModels = providerModelsByType[componentType]?.[providerId];
+    const defaultModel = providerModels
+      ? getDefaultModelId(providerModels)
+      : undefined;
     const modelParam: Record<string, unknown> = {};
-    if (properties?.model?.default) {
-      modelParam.model = properties.model.default;
+    if (defaultModel) {
+      modelParam.model = defaultModel;
     }
 
     onChange({
@@ -237,47 +259,86 @@ export const DAKnowledgeBase: React.FC<DAKnowledgeBaseProps> = ({
                     .trim()
                     .toLowerCase()} backend`;
 
+            const config = formData.globalComponents[component.type];
+            const updateConfig = (next: ComponentConfig) =>
+              onChange({
+                globalComponents: {
+                  ...formData.globalComponents,
+                  [component.type]: next,
+                },
+              });
+
             return (
-              <div key={component.type} className={styles.knowledgeBaseRow}>
-                <Dropdown
-                  id={`${component.type}-model`}
-                  titleText={component.name}
-                  label={`Select ${component.name.toLowerCase()}`}
-                  items={component.modelOptions}
-                  selectedItem={
-                    component.modelOptions.find(
-                      (m) => m.id === component.selectedModel,
-                    ) || null
-                  }
-                  itemToString={(item) => (item ? item.text : "")}
-                  onChange={({
-                    selectedItem,
-                  }: {
-                    selectedItem: { id: string; text: string } | null;
-                  }) =>
-                    handleModelChange(component.type, selectedItem?.id || "")
-                  }
-                />
-                <Dropdown
-                  id={`${component.type}-backend`}
-                  titleText={backendTitle}
-                  label={backendLabel}
-                  items={component.filteredProviderOptions}
-                  selectedItem={
-                    component.filteredProviderOptions.find(
-                      (p) => p.id === component.selectedProviderId,
-                    ) || null
-                  }
-                  itemToString={(item) => (item ? item.text : "")}
-                  onChange={({
-                    selectedItem,
-                  }: {
-                    selectedItem: { id: string; text: string } | null;
-                  }) =>
-                    handleBackendChange(component.type, selectedItem?.id || "")
-                  }
-                />
-              </div>
+              <Fragment key={component.type}>
+                {component.instancesUrl && config && (
+                  <ModelInstanceSelector
+                    label={component.name}
+                    componentType={component.type}
+                    instancesUrl={component.instancesUrl}
+                    existing={component.existing}
+                    selectedInstanceId={config.instanceId}
+                    errorText={
+                      component.existing && !config.instanceId
+                        ? "Select a model instance to continue."
+                        : undefined
+                    }
+                    onModeChange={(mode) =>
+                      updateConfig(withModelMode(config, mode))
+                    }
+                    onSelect={(instance) =>
+                      updateConfig(withInstanceSelection(config, instance))
+                    }
+                  />
+                )}
+                {!component.existing && (
+                  <div className={styles.knowledgeBaseRow}>
+                    <Dropdown
+                      id={`${component.type}-model`}
+                      titleText={component.name}
+                      label={`Select ${component.name.toLowerCase()}`}
+                      items={component.modelOptions}
+                      selectedItem={
+                        component.modelOptions.find(
+                          (m) => m.id === component.selectedModel,
+                        ) || null
+                      }
+                      itemToString={(item) => (item ? item.text : "")}
+                      onChange={({
+                        selectedItem,
+                      }: {
+                        selectedItem: { id: string; text: string } | null;
+                      }) =>
+                        handleModelChange(
+                          component.type,
+                          selectedItem?.id || "",
+                        )
+                      }
+                    />
+                    <Dropdown
+                      id={`${component.type}-backend`}
+                      titleText={backendTitle}
+                      label={backendLabel}
+                      items={component.filteredProviderOptions}
+                      selectedItem={
+                        component.filteredProviderOptions.find(
+                          (p) => p.id === component.selectedProviderId,
+                        ) || null
+                      }
+                      itemToString={(item) => (item ? item.text : "")}
+                      onChange={({
+                        selectedItem,
+                      }: {
+                        selectedItem: { id: string; text: string } | null;
+                      }) =>
+                        handleBackendChange(
+                          component.type,
+                          selectedItem?.id || "",
+                        )
+                      }
+                    />
+                  </div>
+                )}
+              </Fragment>
             );
           }
 

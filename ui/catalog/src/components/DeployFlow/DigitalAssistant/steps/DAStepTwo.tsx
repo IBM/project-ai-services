@@ -13,77 +13,56 @@ import {
 } from "../../Shared/steps/SharedStepTwo";
 import { useResources } from "../../Shared/hooks/useResources";
 import { getResourceSharingKey } from "../utils/resourceSharing";
-import { sumProviderResources } from "../../Shared/utils/resources";
+import {
+  sumProviderResources,
+  type ProviderResourceEntry,
+} from "../../Shared/utils/resources";
+import {
+  addEntryResources,
+  getModelProfileRequests,
+  type GetModelProfiles,
+  type ResourceEntry,
+} from "../../Shared/utils/modelResources";
+import { useModelProfiles } from "../../Shared/hooks/useModelProfiles";
 import { useDeployStore, type ServiceParamsCache } from "@/store/deploy.store";
 import { parseSchema, getFieldDefault } from "@/utils/schemaParser";
 import type {
   DeployOptionsResponse,
   DeployOptionsComponent as Component,
+  ModelOption,
+  Provider,
 } from "@/types/api.types";
 import { COMPONENT_TYPES, DEFAULT_RUNTIME } from "@/constants";
 import { isKnowledgeBaseComponent } from "../utils/knowledgeBase";
+import {
+  getDefaultModelId,
+  hasMissingInstance,
+  usesExistingInstance,
+} from "../../Shared/utils/modelComponent";
 
 type InferenceOptions = {
   options: Array<{ id: string; text: string }>;
-
-  modelsWithProviders: Array<{
-    id: string;
-    text: string;
-    providerId: string;
-    providerName: string;
-  }>;
+  modelsWithProviders: ModelOption[];
 };
 
 function buildInferenceOptions(
-  providerParamsByType: Record<
-    string,
-    Record<string, { properties?: unknown; name?: string }>
-  >,
+  providerModelsByType: Record<string, Record<string, ModelOption[]>>,
   componentType: string,
 ): InferenceOptions {
-  const schemas = providerParamsByType[componentType] || {};
+  const providerModels = providerModelsByType[componentType] || {};
   const seen = new Set<string>();
   const options: Array<{ id: string; text: string }> = [];
-  const modelsWithProviders: Array<{
-    id: string;
-    text: string;
-    providerId: string;
-    providerName: string;
-  }> = [];
+  const modelsWithProviders: ModelOption[] = [];
 
-  Object.entries(schemas).forEach(([providerId, schema]) => {
-    const providerName = schema.name ?? providerId;
-    const properties = schema.properties as Record<
-      string,
-      { oneOf?: Array<{ const: string; title?: string }>; default?: string }
-    >;
-    if (properties?.model?.oneOf) {
-      properties.model.oneOf.forEach((opt) => {
-        const text = opt.title || opt.const;
-        modelsWithProviders.push({
-          id: opt.const,
-          text,
-          providerId,
-          providerName,
-        });
-        if (!seen.has(opt.const)) {
-          seen.add(opt.const);
-          options.push({ id: opt.const, text });
-        }
-      });
-    } else if (properties?.model?.default) {
-      const modelId = properties.model.default;
-      modelsWithProviders.push({
-        id: modelId,
-        text: modelId,
-        providerId,
-        providerName,
-      });
-      if (!seen.has(modelId)) {
-        seen.add(modelId);
-        options.push({ id: modelId, text: modelId });
+  // Model Management providers: models come straight from `models.url`.
+  Object.values(providerModels).forEach((models) => {
+    models.forEach((model) => {
+      modelsWithProviders.push(model);
+      if (!seen.has(model.id)) {
+        seen.add(model.id);
+        options.push({ id: model.id, text: model.text });
       }
-    }
+    });
   });
 
   return { options, modelsWithProviders };
@@ -103,26 +82,22 @@ type DAStepProps = Omit<
 
 type DAFormData = DAStepProps["formData"];
 
-const calculateDARequiredResources = (
+// The selected components of the deployment, as the resource calculation reads them.
+const collectDAResourceEntries = (
   formData: DAFormData,
   deployOptions: DeployOptionsResponse,
-) => {
-  const uniqueProviders: Record<
-    string,
-    {
-      cpu: number;
-      memory: number;
-      storage: number;
-      accelerators: Record<string, number>;
-    }
-  > = {};
+): ResourceEntry[] => {
+  const entries: ResourceEntry[] = [];
 
   // Global components — shared across all services
   deployOptions.global_components.forEach((globalComponent) => {
     const globalConfig = formData.globalComponents[globalComponent.type];
     if (!globalConfig?.providerId) return;
 
-    let resourceProvider = null;
+    // Global components carry no resources or recommendations of their own; both are
+    // read from the provider of the first service that offers it.
+    let resourceProvider: Provider | undefined;
+    let resourceComponent: Component | undefined;
     for (const service of deployOptions.services) {
       const serviceComponent = service.components.find(
         (c) => c.type === globalComponent.type,
@@ -131,27 +106,25 @@ const calculateDARequiredResources = (
         resourceProvider = serviceComponent.providers.find(
           (p) => p.id === globalConfig.providerId,
         );
+        resourceComponent = serviceComponent;
         if (resourceProvider?.resources) break;
       }
     }
 
-    if (!resourceProvider?.resources) return;
+    if (!resourceProvider || !resourceComponent) return;
 
-    const uniqueKey = getResourceSharingKey(
-      "global",
-      globalComponent.type,
-      globalConfig.providerId,
-      globalConfig.params || {},
-    );
-
-    if (!uniqueProviders[uniqueKey]) {
-      uniqueProviders[uniqueKey] = {
-        cpu: resourceProvider.resources.cpu || 0,
-        memory: resourceProvider.resources.memory || 0,
-        storage: resourceProvider.resources.storage || 0,
-        accelerators: { ...(resourceProvider.resources.accelerators || {}) },
-      };
-    }
+    entries.push({
+      componentType: globalComponent.type,
+      category: resourceComponent.category ?? globalComponent.category,
+      provider: resourceProvider,
+      config: globalConfig,
+      fallbackKey: getResourceSharingKey(
+        "global",
+        globalComponent.type,
+        globalConfig.providerId,
+        globalConfig.params || {},
+      ),
+    });
   });
 
   // Service-specific components for each enabled service
@@ -160,18 +133,6 @@ const calculateDARequiredResources = (
 
     const service = deployOptions.services.find((s) => s.id === serviceId);
     if (!service) return;
-
-    if (service.resources) {
-      const serviceKey = `service-${serviceId}`;
-      if (!uniqueProviders[serviceKey]) {
-        uniqueProviders[serviceKey] = {
-          cpu: service.resources.cpu || 0,
-          memory: service.resources.memory || 0,
-          storage: service.resources.storage || 0,
-          accelerators: { ...(service.resources.accelerators || {}) },
-        };
-      }
-    }
 
     service.components.forEach((component) => {
       const isGlobalComponent = deployOptions.global_components.some(
@@ -188,25 +149,52 @@ const calculateDARequiredResources = (
       const provider = component.providers.find(
         (p) => p.id === selectedProviderId,
       );
-      if (!provider?.resources) return;
+      if (!provider) return;
 
-      const uniqueKey = getResourceSharingKey(
-        serviceId,
-        component.type,
-        selectedProviderId,
-        componentConfig.params || {},
-      );
-
-      if (!uniqueProviders[uniqueKey]) {
-        uniqueProviders[uniqueKey] = {
-          cpu: provider.resources.cpu || 0,
-          memory: provider.resources.memory || 0,
-          storage: provider.resources.storage || 0,
-          accelerators: { ...(provider.resources.accelerators || {}) },
-        };
-      }
+      entries.push({
+        componentType: component.type,
+        category: component.category,
+        provider,
+        config: componentConfig,
+        fallbackKey: getResourceSharingKey(
+          serviceId,
+          component.type,
+          selectedProviderId,
+          componentConfig.params || {},
+        ),
+      });
     });
   });
+
+  return entries;
+};
+
+const calculateDARequiredResources = (
+  formData: DAFormData,
+  deployOptions: DeployOptionsResponse,
+  entries: ResourceEntry[],
+  getProfiles: GetModelProfiles,
+) => {
+  const uniqueProviders: Record<string, ProviderResourceEntry> = {};
+
+  Object.entries(formData.services).forEach(([serviceId, serviceConfig]) => {
+    if (!serviceConfig.enabled) return;
+
+    const service = deployOptions.services.find((s) => s.id === serviceId);
+    if (!service?.resources) return;
+
+    const serviceKey = `service-${serviceId}`;
+    if (!uniqueProviders[serviceKey]) {
+      uniqueProviders[serviceKey] = {
+        cpu: service.resources.cpu || 0,
+        memory: service.resources.memory || 0,
+        storage: service.resources.storage || 0,
+        accelerators: { ...(service.resources.accelerators || {}) },
+      };
+    }
+  });
+
+  addEntryResources(uniqueProviders, entries, getProfiles);
 
   return sumProviderResources(uniqueProviders);
 };
@@ -217,6 +205,7 @@ export const DAStepTwo: React.FC<DAStepProps> = ({
   onChange,
   deployOptions,
   providerParamsByType,
+  providerModelsByType,
   onEditingChange,
   onResourceStatusChange,
   onComponentError,
@@ -270,25 +259,47 @@ export const DAStepTwo: React.FC<DAStepProps> = ({
     runtime,
   ]);
 
+  // The knowledge base has no Save step, so a model component set to an existing
+  // instance without a pick blocks Deploy.
+  const knowledgeBaseMissingInstance = hasMissingInstance(
+    formData.globalComponents,
+  );
+
   useEffect(() => {
     onComponentError?.(
       failedServiceNames.length > 0 ||
         hasProviderParamsError ||
-        failedGlobalComponentNames.length > 0,
+        failedGlobalComponentNames.length > 0 ||
+        knowledgeBaseMissingInstance,
     );
   }, [
     failedServiceNames,
     hasProviderParamsError,
     failedGlobalComponentNames,
+    knowledgeBaseMissingInstance,
     onComponentError,
   ]);
 
   const { resources, resourcesLoading, resourcesError } = useResources(
     formData.workerName,
   );
-  const calculatedResources = useMemo(
-    () => calculateDARequiredResources(formData, deployOptions),
+  const resourceEntries = useMemo(
+    () => collectDAResourceEntries(formData, deployOptions),
     [formData, deployOptions],
+  );
+  const { getProfiles, profilesLoading } = useModelProfiles(
+    getModelProfileRequests(resourceEntries),
+    runtime,
+  );
+  const calculatedResources = useMemo(
+    () =>
+      calculateDARequiredResources(
+        formData,
+        deployOptions,
+        resourceEntries,
+        getProfiles,
+      ),
+    [formData, deployOptions, resourceEntries, getProfiles],
   );
 
   const serviceVersionOptions = useMemo(
@@ -347,11 +358,11 @@ export const DAStepTwo: React.FC<DAStepProps> = ({
     seedNoComponentServiceParams();
   }, [seedNoComponentServiceParams]);
 
-  // Populate default model params once provider schemas are loaded.
+  // Populate default model params once provider models are loaded.
   // Guarded by `if (config.params?.model) return` so this is idempotent —
-  // safe to re-run whenever services or schemas change.
+  // safe to re-run whenever services or models change.
   useEffect(() => {
-    if (Object.keys(providerParamsByType).length === 0) return;
+    if (Object.keys(providerModelsByType).length === 0) return;
 
     const serviceUpdates: Record<string, ServiceConfig> = {};
     let hasUpdates = false;
@@ -362,19 +373,18 @@ export const DAStepTwo: React.FC<DAStepProps> = ({
 
       Object.entries(serviceConfig.components).forEach(
         ([componentType, config]) => {
-          if (config.params?.model) return;
+          if (config.params?.model || usesExistingInstance(config)) return;
 
-          const paramsMap = providerParamsByType[componentType] || {};
-          const cachedParams = paramsMap[config.providerId];
-          const properties = cachedParams?.properties as Record<
-            string,
-            { default?: unknown }
-          >;
+          const providerModels =
+            providerModelsByType[componentType]?.[config.providerId];
+          const defaultModel = providerModels
+            ? getDefaultModelId(providerModels)
+            : undefined;
 
-          if (properties?.model?.default) {
+          if (defaultModel) {
             componentUpdates[componentType] = {
               ...config,
-              params: { ...config.params, model: properties.model.default },
+              params: { ...config.params, model: defaultModel },
             };
             hasComponentUpdates = true;
           }
@@ -393,22 +403,22 @@ export const DAStepTwo: React.FC<DAStepProps> = ({
     if (hasUpdates) {
       onChange({ services: { ...formData.services, ...serviceUpdates } });
     }
-  }, [providerParamsByType, formData.services, onChange]);
+  }, [providerModelsByType, formData.services, onChange]);
 
   const {
     options: deduplicatedLlmOptions,
     modelsWithProviders: daLlmModelsWithProviders,
   } = useMemo(
-    () => buildInferenceOptions(providerParamsByType, COMPONENT_TYPES.LLM),
-    [providerParamsByType],
+    () => buildInferenceOptions(providerModelsByType, COMPONENT_TYPES.LLM),
+    [providerModelsByType],
   );
 
   const {
     options: deduplicatedRerankerOptions,
     modelsWithProviders: daRerankerModelsWithProviders,
   } = useMemo(
-    () => buildInferenceOptions(providerParamsByType, COMPONENT_TYPES.RERANKER),
-    [providerParamsByType],
+    () => buildInferenceOptions(providerModelsByType, COMPONENT_TYPES.RERANKER),
+    [providerModelsByType],
   );
 
   // Build the services array for SharedStepTwo
@@ -464,6 +474,7 @@ export const DAStepTwo: React.FC<DAStepProps> = ({
               label: component.name,
               options: deduplicatedLlmOptions,
               isModelFirst: true,
+              deployComponent: component,
             });
             return;
           }
@@ -476,6 +487,7 @@ export const DAStepTwo: React.FC<DAStepProps> = ({
               label: component.name,
               options: deduplicatedRerankerOptions,
               isModelFirst: true,
+              deployComponent: component,
             });
             return;
           }
@@ -485,13 +497,8 @@ export const DAStepTwo: React.FC<DAStepProps> = ({
             (typeof component.providers)[0]
           >();
           component.providers.forEach((provider) => {
-            const schema = providerParamsByType[component.type]?.[provider.id];
-            const modelTitle = (
-              schema?.properties as Record<
-                string,
-                { oneOf?: Array<{ title?: string }> }
-              >
-            )?.model?.oneOf?.[0]?.title;
+            const modelTitle =
+              providerModelsByType[component.type]?.[provider.id]?.[0]?.text;
             const displayName = modelTitle || provider.name;
             const existing = providersByDisplayName.get(displayName);
             if (!existing || (provider.default && !existing.default)) {
@@ -508,6 +515,7 @@ export const DAStepTwo: React.FC<DAStepProps> = ({
             key: component.type as keyof ServiceConfig,
             label: component.name,
             options: providers,
+            deployComponent: component,
           });
         });
 
@@ -537,7 +545,7 @@ export const DAStepTwo: React.FC<DAStepProps> = ({
     deployOptions,
     formData.services,
     serviceVersionOptions,
-    providerParamsByType,
+    providerModelsByType,
     serviceParamsMap,
     daLlmModelsWithProviders,
     daRerankerModelsWithProviders,
@@ -560,7 +568,7 @@ export const DAStepTwo: React.FC<DAStepProps> = ({
       <ResourceRequirementsPanel
         calculatedResources={calculatedResources}
         resourceData={resources}
-        resourcesLoading={resourcesLoading}
+        resourcesLoading={resourcesLoading || profilesLoading}
         resourcesError={resourcesError}
         onResourceStatusChange={onResourceStatusChange}
       />
@@ -594,7 +602,7 @@ export const DAStepTwo: React.FC<DAStepProps> = ({
           formData={formData}
           onChange={onChange}
           deployOptions={deployOptions}
-          providerParamsByType={providerParamsByType}
+          providerModelsByType={providerModelsByType}
           runtime={runtime}
         />
         <SharedStepTwo

@@ -12,7 +12,7 @@ import type {
   BaseDeployFlowState,
   DeployFormData,
 } from "../Shared/types";
-import type { ProviderSchema } from "@/types/api.types";
+import type { ModelOption, ProviderSchema } from "@/types/api.types";
 import { ACTION_TYPES } from "./types";
 import {
   sharedDeployFlowReducer,
@@ -104,6 +104,7 @@ export const DeployFlow = ({
     setServiceSummariesError,
     isServiceSummariesStale,
     providerParams,
+    providerModels,
     serviceParams,
     serviceParamsError,
     initialize,
@@ -161,6 +162,27 @@ export const DeployFlow = ({
     });
     return result;
   }, [deployOptions, providerParams, runtime]);
+
+  // Models of Model Management providers, read as they come from `models.url`.
+  // Built in deploy-options order so dropdowns keep a stable provider order.
+  const providerModelsByType = useMemo(() => {
+    if (!deployOptions) return {};
+    const result: Record<string, Record<string, ModelOption[]>> = {};
+    const allComponents = [
+      ...deployOptions.global_components,
+      ...deployOptions.services.flatMap((s) => s.components),
+    ];
+    allComponents.forEach((component) => {
+      component.providers.forEach((provider) => {
+        const cached =
+          providerModels[`${runtime}:${component.type}:${provider.id}`];
+        if (!cached) return;
+        if (!result[component.type]) result[component.type] = {};
+        result[component.type][provider.id] = cached.data;
+      });
+    });
+    return result;
+  }, [deployOptions, providerModels, runtime]);
 
   // Initialize store and validate cache version on mount
   useEffect(() => {
@@ -308,8 +330,7 @@ export const DeployFlow = ({
         return false;
       }
 
-      // A schema fetch that failed for a service without an explicit schema URL
-      // (legacy endpoint path) should also block.
+      // Any failed schema fetch blocks deployment.
       if (fetchFailed) return false;
 
       if (!schema) return true;
@@ -375,6 +396,7 @@ export const DeployFlow = ({
           onChange={handleFormDataChange}
           deployOptions={deployOptions}
           providerParamsByType={providerParamsByType}
+          providerModelsByType={providerModelsByType}
           showNameError={state.showStepOneNameError}
           showWorkerError={state.showStepOneWorkerError}
           onWorkerErrorReset={handleWorkerErrorReset}
@@ -391,6 +413,7 @@ export const DeployFlow = ({
           onChange={handleFormDataChange}
           deployOptions={deployOptions}
           providerParamsByType={providerParamsByType}
+          providerModelsByType={providerModelsByType}
           onEditingChange={handleEditingChange}
           onResourceStatusChange={handleResourceStatusChange}
           onComponentError={setHasStep2SchemaError}

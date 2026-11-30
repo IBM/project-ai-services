@@ -2,15 +2,13 @@ import { useEffect, useRef } from "react";
 import { useServiceDeployStore } from "@/store/serviceDeploy.store";
 import {
   fetchServiceDeployOptions,
-  fetchLLMOptionsWithModels,
   fetchComponentModelsWithSchemas,
   fetchServiceSchemaParams,
 } from "@/api/applications.api";
-import { COMPONENT_TYPES } from "@/constants";
 import type { ProviderSchema, ServiceDeployOptions } from "@/types/api.types";
 
 /**
- * Custom hook to fetch and cache service deploy options, LLM models, and component models.
+ * Custom hook to fetch and cache service deploy options and component models.
  * Uses Zustand store to cache data per service+runtime and avoid redundant API calls.
  * On reopen, retries only errored models.
  */
@@ -24,7 +22,6 @@ export const useServiceDeployOptions = (
     setServiceDeployOptions,
     setServiceDeployOptionsLoading,
     setServiceDeployOptionsError,
-    getComponentModels,
     setComponentModels,
     setComponentModelsLoading,
     setComponentModelsError,
@@ -43,9 +40,6 @@ export const useServiceDeployOptions = (
     ? getServiceDeployOptions(serviceId, runtime)
     : null;
   const serviceSchema = serviceId ? getServiceSchema(serviceId, runtime) : null;
-  const llmModels = serviceId
-    ? getComponentModels(serviceId, COMPONENT_TYPES.LLM, runtime)
-    : [];
 
   // Get loading and error states from store
   const deployOptionsLoading = useServiceDeployStore((state) =>
@@ -68,21 +62,6 @@ export const useServiceDeployOptions = (
       ? state.serviceSchemasError[`${serviceId}:${runtime}`] || null
       : null,
   );
-  const llmModelsLoading = useServiceDeployStore((state) =>
-    serviceId
-      ? state.componentModelsLoading[
-          `${serviceId}:${COMPONENT_TYPES.LLM}:${runtime}`
-        ] || false
-      : false,
-  );
-  const llmModelsError = useServiceDeployStore((state) =>
-    serviceId
-      ? state.componentModelsError[
-          `${serviceId}:${COMPONENT_TYPES.LLM}:${runtime}`
-        ] || null
-      : null,
-  );
-
   // Determine if we should be in loading state
   const shouldBeLoading =
     serviceId && !deployOptions && !deployOptionsError && !deployOptionsLoading;
@@ -96,9 +75,8 @@ export const useServiceDeployOptions = (
     const fetchKey = `${serviceId}:${runtime}`;
 
     // Loads the model list for one component type and records loading/error state.
-    // LLM has its own fetcher (it falls back to provider entries when a schema has
-    // no model); every other type — embedding, vector store, reranker, custom —
-    // uses the generic schema-driven fetcher.
+    // Every type — LLM, embedding, vector store, reranker, custom — uses the
+    // generic fetcher.
     const loadComponentModels = (
       options: ServiceDeployOptions,
       componentType: string,
@@ -113,18 +91,13 @@ export const useServiceDeployOptions = (
         schema: ProviderSchema,
       ) => setProviderSchema(svcId, compType, providerId, runtime, schema);
 
-      const request =
-        componentType === COMPONENT_TYPES.LLM
-          ? fetchLLMOptionsWithModels(serviceId, onSchema, options, runtime)
-          : fetchComponentModelsWithSchemas(
-              serviceId,
-              componentType,
-              onSchema,
-              options,
-              runtime,
-            );
-
-      return request
+      return fetchComponentModelsWithSchemas(
+        serviceId,
+        componentType,
+        onSchema,
+        options,
+        runtime,
+      )
         .then((models) =>
           setComponentModels(serviceId, componentType, runtime, models),
         )
@@ -148,9 +121,7 @@ export const useServiceDeployOptions = (
     ) {
       hasFetchedOptions.current[fetchKey] = true;
       setServiceDeployOptionsLoading(serviceId, runtime, true);
-      setComponentModelsLoading(serviceId, COMPONENT_TYPES.LLM, runtime, true);
       setServiceDeployOptionsError(serviceId, runtime, null);
-      setComponentModelsError(serviceId, COMPONENT_TYPES.LLM, runtime, null);
 
       // First, fetch deploy options to know which components exist
       fetchServiceDeployOptions(serviceId, runtime)
@@ -192,12 +163,6 @@ export const useServiceDeployOptions = (
               ? err.message
               : "Failed to load deploy options";
           setServiceDeployOptionsError(serviceId, runtime, errorMessage);
-          setComponentModelsError(
-            serviceId,
-            COMPONENT_TYPES.LLM,
-            runtime,
-            errorMessage,
-          );
         })
         .finally(() => {
           hasFetchedOptions.current[fetchKey] = false;
@@ -263,13 +228,7 @@ export const useServiceDeployOptions = (
     deployOptions,
     serviceSchema,
     serviceSchemaError,
-    llmModels,
-    isLoading:
-      deployOptionsLoading ||
-      llmModelsLoading ||
-      shouldBeLoading ||
-      serviceSchemaLoading,
+    isLoading: deployOptionsLoading || shouldBeLoading || serviceSchemaLoading,
     error: deployOptionsError,
-    llmError: llmModelsError,
   };
 };

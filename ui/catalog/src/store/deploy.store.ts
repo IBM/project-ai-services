@@ -6,8 +6,13 @@ import type {
   ArchitectureDetailsResponse,
   DeployOptionsResponse,
   ProviderSchema,
-  LLMOption,
+  ModelOption,
 } from "@/types/api.types";
+
+interface ProviderModelsCache {
+  data: ModelOption[];
+  fetchedAt: number;
+}
 
 interface ProviderParamsCache {
   data: ProviderSchema;
@@ -63,17 +68,36 @@ interface DeployState {
   // Service params error map - keyed by "runtime:serviceId", absent means loading or cached
   serviceParamsError: Record<string, string>;
 
+  // Models of Model Management providers, keyed "runtime:componentType:providerId" — not persisted
+  providerModels: Record<string, ProviderModelsCache>;
+  setProviderModels: (
+    componentType: string,
+    providerId: string,
+    runtime: string,
+    models: ModelOption[],
+  ) => void;
+  getProviderModels: (
+    componentType: string,
+    providerId: string,
+    runtime: string,
+  ) => ModelOption[] | null;
+  isProviderModelsStale: (
+    componentType: string,
+    providerId: string,
+    runtime: string,
+  ) => boolean;
+
   // Model options for global components, keyed by "runtime:componentType" — not persisted
-  globalComponentModels: Record<string, LLMOption[]>;
+  globalComponentModels: Record<string, ModelOption[]>;
   setGlobalComponentModels: (
     componentType: string,
     runtime: string,
-    models: LLMOption[],
+    models: ModelOption[],
   ) => void;
   getGlobalComponentModels: (
     componentType: string,
     runtime: string,
-  ) => LLMOption[];
+  ) => ModelOption[];
 
   // Architecture actions
   setArchitectures: (data: ArchitectureSummary[]) => void;
@@ -216,6 +240,32 @@ export const useDeployStore = create<DeployState>()(
       // Service params state
       serviceParams: {},
       serviceParamsError: {},
+
+      // Model Management provider models (not persisted)
+      providerModels: {},
+      setProviderModels: (componentType, providerId, runtime, models) => {
+        const key = `${runtime}:${componentType}:${providerId}`;
+        set((state) => {
+          const { [key]: _removed, ...remainingErrors } =
+            state.providerParamsError;
+          return {
+            providerModels: {
+              ...state.providerModels,
+              [key]: { data: models, fetchedAt: Date.now() },
+            },
+            providerParamsError: remainingErrors,
+          };
+        });
+      },
+      getProviderModels: (componentType, providerId, runtime) =>
+        get().providerModels[`${runtime}:${componentType}:${providerId}`]
+          ?.data ?? null,
+      isProviderModelsStale: (componentType, providerId, runtime) => {
+        const cached =
+          get().providerModels[`${runtime}:${componentType}:${providerId}`];
+        if (!cached || !cached.fetchedAt) return true;
+        return Date.now() - cached.fetchedAt > PARAMS_CACHE_DURATION;
+      },
 
       // Global component model options (not persisted)
       globalComponentModels: {},
@@ -377,7 +427,11 @@ export const useDeployStore = create<DeployState>()(
       },
 
       clearProviderParams: () =>
-        set({ providerParams: {}, providerParamsError: {} }),
+        set({
+          providerParams: {},
+          providerModels: {},
+          providerParamsError: {},
+        }),
 
       // Service params actions — keyed by "runtime:serviceId"
       setServiceParams: (serviceId, runtime, data) => {
@@ -484,6 +538,7 @@ export const useDeployStore = create<DeployState>()(
           deployOptionsError: null,
           providerParams: {},
           providerParamsError: {},
+          providerModels: {},
           serviceParams: {},
           serviceParamsError: {},
           globalComponentModels: {},

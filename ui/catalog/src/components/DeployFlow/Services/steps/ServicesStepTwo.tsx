@@ -1,13 +1,23 @@
 import { useMemo, useEffect } from "react";
 import { formatVersion } from "@/utils/string";
 import { InlineNotification, SkeletonText } from "@carbon/react";
-import { sumProviderResources } from "../../Shared/utils/resources";
-import { COMPONENT_TYPES, DEFAULT_RUNTIME } from "@/constants";
-import type {
-  ServiceDeployOptions,
-  DeployOptionsComponent,
-  ProviderSchema,
-} from "@/types/api.types";
+import {
+  sumProviderResources,
+  type ProviderResourceEntry,
+} from "../../Shared/utils/resources";
+import {
+  addEntryResources,
+  getModelProfileRequests,
+  type GetModelProfiles,
+  type ResourceEntry,
+} from "../../Shared/utils/modelResources";
+import { useModelProfiles } from "../../Shared/hooks/useModelProfiles";
+import {
+  getDefaultModelId,
+  usesExistingInstance,
+} from "../../Shared/utils/modelComponent";
+import { DEFAULT_RUNTIME } from "@/constants";
+import type { ServiceDeployOptions, ProviderSchema } from "@/types/api.types";
 import { useResources } from "../../Shared/hooks/useResources";
 import { useServiceDeployStore } from "@/store/serviceDeploy.store";
 import styles from "../../Shared/DeployFlow.shared.module.scss";
@@ -26,34 +36,15 @@ import {
   type SharedStepTwoServiceItem,
 } from "../../Shared/steps/SharedStepTwo";
 
-const calculateRequiredResources = (
+// The selected components of the enabled services, as the resource calculation reads them.
+const collectResourceEntries = (
   formData: DeployFormData,
   deployOptions: ServiceDeployOptions,
-): CalculatedResources => {
-  const uniqueProviders: Record<
-    string,
-    {
-      cpu: number;
-      memory: number;
-      storage: number;
-      accelerators: Record<string, number>;
-    }
-  > = {};
+): ResourceEntry[] => {
+  const entries: ResourceEntry[] = [];
 
-  Object.entries(formData.services).forEach(([serviceKey, serviceConfig]) => {
+  Object.values(formData.services).forEach((serviceConfig) => {
     if (!serviceConfig.enabled) return;
-
-    if (deployOptions.resources) {
-      const serviceResourceKey = `service-${serviceKey}`;
-      if (!uniqueProviders[serviceResourceKey]) {
-        uniqueProviders[serviceResourceKey] = {
-          cpu: deployOptions.resources.cpu || 0,
-          memory: deployOptions.resources.memory || 0,
-          storage: deployOptions.resources.storage || 0,
-          accelerators: { ...(deployOptions.resources.accelerators || {}) },
-        };
-      }
-    }
 
     Object.entries(serviceConfig.components).forEach(
       ([componentType, componentConfig]) => {
@@ -63,24 +54,48 @@ const calculateRequiredResources = (
         const component = deployOptions.components.find(
           (c) => c.type === componentType,
         );
-        if (!component) return;
-
-        const provider = component.providers.find(
+        const provider = component?.providers.find(
           (p) => p.id === selectedProviderId,
         );
-        const uniqueKey = `${selectedProviderId}-${componentType}`;
+        if (!component || !provider) return;
 
-        if (provider?.resources && !uniqueProviders[uniqueKey]) {
-          uniqueProviders[uniqueKey] = {
-            cpu: provider.resources.cpu || 0,
-            memory: provider.resources.memory || 0,
-            storage: provider.resources.storage || 0,
-            accelerators: { ...(provider.resources.accelerators || {}) },
-          };
-        }
+        entries.push({
+          componentType,
+          category: component.category,
+          provider,
+          config: componentConfig,
+          fallbackKey: `${selectedProviderId}-${componentType}`,
+        });
       },
     );
   });
+
+  return entries;
+};
+
+const calculateRequiredResources = (
+  formData: DeployFormData,
+  deployOptions: ServiceDeployOptions,
+  entries: ResourceEntry[],
+  getProfiles: GetModelProfiles,
+): CalculatedResources => {
+  const uniqueProviders: Record<string, ProviderResourceEntry> = {};
+
+  Object.entries(formData.services).forEach(([serviceKey, serviceConfig]) => {
+    if (!serviceConfig.enabled || !deployOptions.resources) return;
+
+    const serviceResourceKey = `service-${serviceKey}`;
+    if (!uniqueProviders[serviceResourceKey]) {
+      uniqueProviders[serviceResourceKey] = {
+        cpu: deployOptions.resources.cpu || 0,
+        memory: deployOptions.resources.memory || 0,
+        storage: deployOptions.resources.storage || 0,
+        accelerators: { ...(deployOptions.resources.accelerators || {}) },
+      };
+    }
+  });
+
+  addEntryResources(uniqueProviders, entries, getProfiles);
 
   return sumProviderResources(uniqueProviders);
 };
@@ -93,9 +108,8 @@ export const ServicesStepTwo: React.FC<StepProps> = ({
   onEditingChange,
   onResourceStatusChange,
   selectedServiceId,
-  llmModelsWithProviders = [],
   serviceDescription,
-  isLoadingLlmModels = false,
+  isLoadingOptions = false,
   onComponentError,
   runtime = DEFAULT_RUNTIME,
   serviceSchema = null,
@@ -143,51 +157,7 @@ export const ServicesStepTwo: React.FC<StepProps> = ({
     onComponentError?.(hasComponentModelsError);
   }, [hasComponentModelsError, onComponentError]);
 
-  // Seed default model param for the LLM component when its models arrive from
-  // the store. Guarded by `if (llmConfig.params?.model) return` so it is
-  // idempotent — safe to re-run whenever componentModels changes.
-  useEffect(() => {
-    if (!selectedServiceId) return;
-
-    const serviceConfig = formData.services[selectedServiceId];
-    if (!serviceConfig) return;
-
-    const llmConfig = serviceConfig.components[COMPONENT_TYPES.LLM];
-    if (!llmConfig || llmConfig.params?.model) return;
-
-    const llmModels =
-      componentModels[
-        `${selectedServiceId}:${COMPONENT_TYPES.LLM}:${runtime}`
-      ] ?? [];
-    const matchingModel = llmModels.find(
-      (m) => m.providerId === llmConfig.providerId,
-    );
-    if (!matchingModel) return;
-
-    onChange({
-      services: {
-        ...formData.services,
-        [selectedServiceId]: {
-          ...serviceConfig,
-          components: {
-            ...serviceConfig.components,
-            [COMPONENT_TYPES.LLM]: {
-              ...llmConfig,
-              params: { ...llmConfig.params, model: matchingModel.id },
-            },
-          },
-        },
-      },
-    });
-  }, [
-    selectedServiceId,
-    formData.services,
-    componentModels,
-    onChange,
-    runtime,
-  ]);
-
-  // Seed default model for all non-LLM component types (embedding, vector store,
+  // Seed default model for every component type (LLM, embedding, vector store,
   // reranker, custom) when their models arrive from the store. Mirrors DA pattern:
   // prefer the default provider's first model, fall back to first overall.
   // Idempotent — skips when model is already set. Sets both providerId and params.model.
@@ -197,30 +167,36 @@ export const ServicesStepTwo: React.FC<StepProps> = ({
     const serviceConfig = formData.services[selectedServiceId];
     if (!serviceConfig) return;
 
-    const nonLlmComponents = deployOptions.components.filter(
-      (c) => c.type !== COMPONENT_TYPES.LLM,
-    );
-    if (nonLlmComponents.length === 0) return;
+    if (deployOptions.components.length === 0) return;
 
     let hasUpdates = false;
     const updatedComponents = { ...serviceConfig.components };
 
-    nonLlmComponents.forEach((component) => {
+    deployOptions.components.forEach((component) => {
       const componentConfig = serviceConfig.components[component.type];
-      if (!componentConfig || componentConfig.params?.model) return;
+      if (
+        !componentConfig ||
+        componentConfig.params?.model ||
+        usesExistingInstance(componentConfig)
+      )
+        return;
 
       const models =
         componentModels[`${selectedServiceId}:${component.type}:${runtime}`] ??
         [];
       if (models.length === 0) return;
 
-      // Prefer the default provider's first model, fall back to first overall.
+      // Prefer the default provider's default model, fall back to first overall.
       const defaultProviderId =
         componentConfig.providerId ||
         component.providers.find((p) => p.default)?.id ||
         component.providers[0]?.id;
-      const matchingModel =
-        models.find((m) => m.providerId === defaultProviderId) ?? models[0];
+      const providerModels = models.filter(
+        (m) => m.providerId === defaultProviderId,
+      );
+      const candidates = providerModels.length > 0 ? providerModels : models;
+      const defaultModelId = getDefaultModelId(candidates);
+      const matchingModel = candidates.find((m) => m.id === defaultModelId);
       if (!matchingModel) return;
 
       updatedComponents[component.type] = {
@@ -255,9 +231,23 @@ export const ServicesStepTwo: React.FC<StepProps> = ({
     ? formData.services[selectedServiceId]
     : null;
 
-  const calculatedResources = useMemo(
-    () => calculateRequiredResources(formData, deployOptions),
+  const resourceEntries = useMemo(
+    () => collectResourceEntries(formData, deployOptions),
     [formData, deployOptions],
+  );
+  const { getProfiles, profilesLoading } = useModelProfiles(
+    getModelProfileRequests(resourceEntries),
+    runtime,
+  );
+  const calculatedResources = useMemo(
+    () =>
+      calculateRequiredResources(
+        formData,
+        deployOptions,
+        resourceEntries,
+        getProfiles,
+      ),
+    [formData, deployOptions, resourceEntries, getProfiles],
   );
 
   const serviceVersionOptions = useMemo(
@@ -266,17 +256,6 @@ export const ServicesStepTwo: React.FC<StepProps> = ({
     ],
     [deployOptions.version],
   );
-
-  // Deduplicated LLM model options for display
-  const llmOptions = useMemo(() => {
-    if (llmModelsWithProviders.length === 0) return [];
-    const seen = new Set<string>();
-    return llmModelsWithProviders.filter((opt) => {
-      if (seen.has(opt.id)) return false;
-      seen.add(opt.id);
-      return true;
-    });
-  }, [llmModelsWithProviders]);
 
   // Build fields list for the single service card
   const serviceFields = useMemo((): ServiceConfigField[] => {
@@ -292,35 +271,32 @@ export const ServicesStepTwo: React.FC<StepProps> = ({
 
     deployOptions.components.forEach((component) => {
       const componentKey = `${selectedServiceId}:${component.type}:${runtime}`;
-      const modelOptions = componentModels[componentKey] || [];
+      // The store keeps one entry per provider that offers a model. The dropdown
+      // lists each model once; the full list tells which backends offer it.
+      const allModelOptions = componentModels[componentKey] || [];
+      const seenModelIds = new Set<string>();
+      const modelOptions = allModelOptions.filter((option) => {
+        if (seenModelIds.has(option.id)) return false;
+        seenModelIds.add(option.id);
+        return true;
+      });
 
-      if (component.type === COMPONENT_TYPES.LLM) {
-        // LLM gets the dedicated inference-backend path (model dropdown + separate
-        // backend dropdown rendered by ServiceConfigCard's inferenceBackendField).
-        if (llmOptions.length > 0) {
-          fields.push({
-            key: component.type as keyof ServiceConfig,
-            label: component.name || "Large language model (LLM)",
-            options: llmOptions,
-            isModelFirst: true,
-          });
-        }
-      } else {
-        // All other components — embedding, vector store, reranker, custom —
-        // use the isCustomComponent path: model dropdown + backend dropdown,
-        // with credential fields when the provider schema defines them.
-        fields.push({
-          key: component.type as keyof ServiceConfig,
-          label: component.name || component.type,
-          options: modelOptions,
-          isModelFirst: modelOptions.length > 0,
-          isCustomComponent: true,
-          providerOptions: component.providers.map((p) => ({
-            id: p.id,
-            text: p.name,
-          })),
-        });
-      }
+      // Every component — LLM, embedding, vector store, reranker, custom — uses the
+      // isCustomComponent path: model dropdown + backend dropdown, with credential
+      // fields when the provider schema defines them.
+      fields.push({
+        key: component.type as keyof ServiceConfig,
+        label: component.name || component.type,
+        options: modelOptions,
+        isModelFirst: modelOptions.length > 0,
+        isCustomComponent: true,
+        providerOptions: component.providers.map((p) => ({
+          id: p.id,
+          text: p.name,
+        })),
+        modelsWithProviders: allModelOptions,
+        deployComponent: component,
+      });
     });
 
     return fields;
@@ -328,32 +304,20 @@ export const ServicesStepTwo: React.FC<StepProps> = ({
     selectedServiceConfig,
     deployOptions.components,
     serviceVersionOptions,
-    llmOptions,
     componentModels,
     selectedServiceId,
     runtime,
   ]);
 
-  const inferenceComponent = useMemo((): DeployOptionsComponent | null => {
-    // Only LLM uses the dedicated inference-backend flow in ServiceConfigCard.
-    // Reranker and all other types now go through the isCustomComponent path.
-    return (deployOptions.components.find(
-      (c) => c.type === COMPONENT_TYPES.LLM,
-    ) ?? null) as DeployOptionsComponent | null;
-  }, [deployOptions.components]);
+  // isLoadingOptions is the flow's deploy-options/schema loading flag.
+  const showOptionsLoading =
+    hasComponents && !hasComponentModelsError && isLoadingOptions;
 
-  // isLoadingLlmModels covers LLM model fetching (and deploy-options/schema loading).
-  const isLoadingLlmOptions =
-    hasComponents && !hasComponentModelsError && isLoadingLlmModels;
-
-  // Every non-LLM component (embedding, vector store, reranker, custom) has its own
-  // loading flag. Never use an empty model list as a proxy for "still loading" — a
-  // schema that has no model property legitimately returns zero model options.
+  // Every component has its own loading flag. Never use an empty model list as a
+  // proxy for "still loading" — a schema that has no model property legitimately
+  // returns zero model options.
   const dynamicComponents = useMemo(
-    () =>
-      deployOptions.components.filter(
-        (c) => c.type !== COMPONENT_TYPES.LLM && c.providers.length > 0,
-      ),
+    () => deployOptions.components.filter((c) => c.providers.length > 0),
     [deployOptions.components],
   );
   const isLoadingDynamicOptions =
@@ -390,17 +354,6 @@ export const ServicesStepTwo: React.FC<StepProps> = ({
     onChange({ services: { ...formData.services, [serviceId]: updated } });
   };
 
-  // Models for the inference component (LLM or reranker) used by handleLlmModelChange
-  // to auto-resolve a compatible backend provider when the user picks a model.
-  const inferenceModels = useMemo(() => {
-    if (!selectedServiceId || !inferenceComponent) return [];
-    return (
-      componentModels[
-        `${selectedServiceId}:${inferenceComponent.type}:${runtime}`
-      ] ?? []
-    );
-  }, [selectedServiceId, inferenceComponent, componentModels, runtime]);
-
   // Build the single-item services array for SharedStepTwo
   const serviceItems = useMemo((): SharedStepTwoServiceItem[] => {
     if (!selectedServiceId || !selectedServiceConfig) return [];
@@ -411,9 +364,10 @@ export const ServicesStepTwo: React.FC<StepProps> = ({
         config: selectedServiceConfig,
         description: serviceDescription ?? "",
         fields: serviceFields,
-        inferenceComponent: inferenceComponent ?? null,
+        // No dedicated inference-backend flow: every component is a custom component.
+        inferenceComponent: null,
         serviceSchema: serviceSchema ?? null,
-        llmModelsWithProviders: inferenceModels,
+        llmModelsWithProviders: [],
       },
     ];
   }, [
@@ -422,8 +376,6 @@ export const ServicesStepTwo: React.FC<StepProps> = ({
     deployOptions.name,
     serviceDescription,
     serviceFields,
-    inferenceComponent,
-    inferenceModels,
     serviceSchema,
   ]);
 
@@ -436,7 +388,7 @@ export const ServicesStepTwo: React.FC<StepProps> = ({
       <ResourceRequirementsPanel
         calculatedResources={calculatedResources}
         resourceData={resources}
-        resourcesLoading={resourcesLoading}
+        resourcesLoading={resourcesLoading || profilesLoading}
         resourcesError={resourcesError}
         onResourceStatusChange={onResourceStatusChange}
       />
@@ -451,7 +403,7 @@ export const ServicesStepTwo: React.FC<StepProps> = ({
         />
       )}
 
-      {isLoadingLlmOptions || isLoadingDynamicOptions ? (
+      {showOptionsLoading || isLoadingDynamicOptions ? (
         <div className={styles.skeletonContent}>
           <SkeletonText width="50%" className={styles.skeletonHeading} />
           <SkeletonText lineCount={3} />
