@@ -4,10 +4,13 @@ Unit tests of one training run (orchestrator/run.py).
 The subprocesses are replaced by a script of outcomes (their own tests are in test_process.py and
 test_data_loader_main.py), the database by a recording fake, and Triton by a stand-in. The
 publish to the repository volume and the scratch directories are real, on a temporary directory.
+Neither subprocess has database access: what the loader needs reaches it in load.json, and the
+failure of either one comes back in failure.json.
 """
 import asyncio
 import inspect
 import json
+import stat
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
@@ -22,7 +25,7 @@ from forecast.orchestrator.process import ProcessResult
 from forecast.settings import settings
 from forecast.triton_client.triton import TritonLoadError
 from forecast.utils import job_files
-from forecast.utils.job_files import TrainingJob
+from forecast.utils.job_files import LoadJob, TrainingJob
 
 pytestmark = pytest.mark.unit
 
@@ -45,6 +48,12 @@ TRAINING_JOB = TrainingJob(
     target_column="LATE",
     input_names=["REGION", "QUANTITY"],
 )
+LOAD_JOB = LoadJob(
+    connector_id=UUID(CONNECTOR_ID),
+    source_table="SALES.ORDERS",
+    columns=["REGION", "QUANTITY", "LATE"],
+    connection_details={"host": "h", "password": "encrypted"},
+)
 
 
 class FakeRuns:
@@ -58,6 +67,8 @@ class FakeRuns:
         self.attempt_starts = 0
         self.job = TRAINING_JOB
         self.job_error = None
+        self.load = LOAD_JOB
+        self.load_error = None
         self.completed = None
         self.failed = None
         self.start_error = None
@@ -75,13 +86,15 @@ class FakeRuns:
         self.message = None
         self.result = None
 
+    def read_load_job(self, job_id):
+        if self.load_error:
+            raise self.load_error
+        return self.load
+
     def read_training_job(self, job_id):
         if self.job_error:
             raise self.job_error
         return self.job
-
-    def read_message(self, job_id):
-        return self.message
 
     def set_result(self, job_id, result):
         self.result = result
@@ -104,9 +117,9 @@ class Processes:
     """Stands in for run_process. ``loader`` and ``worker`` are the outcomes of the successive attempts.
 
     An outcome is a ProcessResult, or ``(ProcessResult, message)`` when the process reported a failure
-    before it ended: the loader in jobs.message, the worker in failure.json. A process that ends well
-    leaves its output where the real one would. Every worker, whatever its outcome, writes ``result``
-    to result.json (nothing when it is None), and then calls ``on_worker(scratch_directory)``.
+    before it ended, in failure.json. A process that ends well leaves its output where the real one
+    would. Every worker, whatever its outcome, writes ``result`` to result.json (nothing when it is
+    None), and then calls ``on_worker(scratch_directory)``.
     """
 
     def __init__(self, fake_runs, loader=(OK,), worker=(OK,)):
@@ -122,6 +135,7 @@ class Processes:
         data_file = Path(args[-2]) if worker else Path(args[-1])
         scratch = data_file.parent
         job_file = Path(args[-3]) if worker else None
+        load_file = None if worker else Path(args[-2])
         self.calls.append(
             SimpleNamespace(
                 name=name,
@@ -132,14 +146,14 @@ class Processes:
                 scratch=sorted(p.name for p in scratch.iterdir()),  # What the attempt starts with.
                 message=self.runs.message,
                 job=json.loads(job_file.read_text()) if worker else None,
+                load=json.loads(load_file.read_text()) if load_file else None,
+                load_mode=stat.S_IMODE(load_file.stat().st_mode) if load_file else None,
             )
         )
         outcome = self.script[name].pop(0)
         result, message = outcome if isinstance(outcome, tuple) else (outcome, None)
-        if message and worker:
+        if message:
             job_files.write_failure(scratch, message)
-        elif message:
-            self.runs.message = message
         if worker:
             if self.result is not None:
                 job_files.write_result(scratch, self.result)
@@ -236,7 +250,7 @@ def test_the_fake_database_has_the_signatures_of_the_real_module():
     for name in fakes:
         real = getattr(real_runs, name)  # AttributeError: the fake has a function that the module lacks.
         assert list(inspect.signature(real).parameters) == list(inspect.signature(getattr(FakeRuns, name)).parameters)[1:], name
-    used = {"start_job", "start_attempt", "read_training_job", "read_message", "set_result", "set_message", "mark_completed", "mark_failed"}
+    used = {"start_job", "start_attempt", "read_load_job", "read_training_job", "set_result", "set_message", "mark_completed", "mark_failed"}
     assert used <= set(fakes)
 
 
@@ -262,7 +276,12 @@ def test_the_loader_runs_before_the_worker_on_the_same_data_file(env):
 
     loader, worker = env.processes.calls
     assert (loader.name, worker.name) == ("data loader", "training worker")
-    assert loader.args[1:] == ["-m", "forecast.data_loader", str(JOB_ID), str(env.scratch / "data.parquet")]
+    assert loader.args[1:] == [
+        "-m",
+        "forecast.data_loader",
+        str(env.scratch / "load.json"),
+        str(env.scratch / "data.parquet"),
+    ]
     assert worker.args[1:] == [
         "-m",
         "forecast.training",
@@ -284,17 +303,48 @@ def test_the_worker_has_a_memory_limit_and_a_time_limit_and_the_loader_a_time_li
     assert worker.memory_limit_mb == 2048
 
 
-def test_the_worker_gets_no_database_settings_and_no_encryption_key(env, monkeypatch):
-    for name, value in {
-        "POSTGRES_USER": "api", "POSTGRES_PASSWORD": "api-secret", "POSTGRES_HOST": "db", "POSTGRES_PORT": "5432",
-        "POSTGRES_DB": "forecast_metadata", "DB_ENCRYPTION_KEY": "key", "SCRATCH_DIR": "/var/cache/forecast/scratch",
-    }.items():
+def test_the_loader_gets_the_load_file_and_the_job_file_the_worker(env):
+    run_training()
+
+    loader, worker = env.processes.calls
+    assert loader.load == {
+        "connector_id": CONNECTOR_ID,
+        "source_table": "SALES.ORDERS",
+        "columns": ["REGION", "QUANTITY", "LATE"],  # The input columns, then the target.
+        "connection_details": {"host": "h", "password": "encrypted"},  # Still encrypted.
+    }
+    assert loader.load_mode == 0o600
+    assert worker.job["source_table"] == "SALES.ORDERS"
+    assert "connection_details" not in worker.job  # The worker never sees the connector.
+
+
+_DATABASE_ENV = {
+    "POSTGRES_USER": "api", "POSTGRES_PASSWORD": "api-secret", "POSTGRES_HOST": "db", "POSTGRES_PORT": "5432",
+    "POSTGRES_DB": "forecast_metadata", "DB_POOL_SIZE": "5", "DB_ENCRYPTION_KEY": "key",
+    "SCRATCH_DIR": "/var/cache/forecast/scratch",
+}
+
+
+def test_the_loader_gets_no_database_settings_but_keeps_the_encryption_key(env, monkeypatch):
+    for name, value in _DATABASE_ENV.items():
         monkeypatch.setenv(name, value)
 
     run_training()
 
-    loader, worker = env.processes.calls
-    assert loader.env is None  # The loader reads the connector, so it inherits everything.
+    loader, _ = env.processes.calls
+    assert not [name for name in loader.env if name.startswith(("POSTGRES_", "DB_")) and name != "DB_ENCRYPTION_KEY"]
+    assert loader.env["DB_ENCRYPTION_KEY"] == "key"  # It decrypts the connector's secrets.
+    assert loader.env["SCRATCH_DIR"] == "/var/cache/forecast/scratch"
+    assert "PATH" in loader.env
+
+
+def test_the_worker_gets_no_database_settings_and_no_encryption_key(env, monkeypatch):
+    for name, value in _DATABASE_ENV.items():
+        monkeypatch.setenv(name, value)
+
+    run_training()
+
+    _, worker = env.processes.calls
     assert not [name for name in worker.env if name.startswith(("POSTGRES_", "DB_"))]
     assert worker.env["SCRATCH_DIR"] == "/var/cache/forecast/scratch"
     assert "PATH" in worker.env
@@ -495,8 +545,20 @@ def test_a_failure_file_of_an_earlier_attempt_does_not_outlive_it(env):
     run_training()
 
     first, second = env.processes.of("training worker")
-    assert second.scratch == ["data.parquet", "job.json"]  # No failure.json, no model of the first attempt.
+    assert second.scratch == ["data.parquet", "job.json", "load.json"]  # No failure.json, no model of the first attempt.
     assert env.runs.failed == (JOB_ID, "The training worker exited with code 1.", 2)
+
+
+def test_a_job_or_connector_that_is_gone_before_the_loader_fails_the_job_without_running_either_process(env):
+    env.runs.load_error = PermanentFailure("The connector of job 7 does not exist")
+
+    run_training()
+
+    assert env.runs.failed == (JOB_ID, "The connector of job 7 does not exist", 1)
+    assert env.processes.calls == []
+    assert env.sleeps == []
+    assert env.runs.message == "The connector of job 7 does not exist"
+    assert not env.scratch.exists()
 
 
 def test_a_job_or_connector_that_is_gone_fails_the_job_without_running_the_worker(env):
@@ -617,7 +679,7 @@ def test_a_retry_starts_from_an_empty_scratch_directory_and_without_the_last_mes
     run_training()
 
     second_loader = env.processes.of("data loader")[1]
-    assert second_loader.scratch == []  # The data file of the first attempt is gone.
+    assert second_loader.scratch == ["load.json"]  # The data file of the first attempt is gone.
     assert second_loader.message is None
 
 

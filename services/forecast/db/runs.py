@@ -1,10 +1,11 @@
 """
 The API's database access for a training run, with the API's role.
 
-The training worker has no database access at all. Everything about a run belongs to the API: the
-status of the job and of the connector, the timestamps, ``jobs.result`` and ``jobs.message`` (which
-the API copies from the files that the worker wrote, see forecast.utils.job_files), the number of
-attempts and the ``forecasters`` row.
+Neither the data loader nor the training worker has database access. Everything about a run belongs to
+the API: the status of the job and of the connector, the timestamps, what the loader reads (the API puts
+it in a file) and ``jobs.result`` and ``jobs.message`` (which the API copies from the files that the
+loader and the worker wrote, see forecast.utils.job_files), the number of attempts and the
+``forecasters`` row.
 
 Every function is blocking and runs in one transaction of its own: it opens a session, commits when
 it returns and rolls back when it raises. The orchestrator calls them directly: the database is
@@ -20,7 +21,7 @@ from sqlalchemy.orm import Session
 from forecast.db.connection import get_db_session
 from forecast.db.models import Connector, ConnectorStatus, Forecaster, Job, JobStatus, TrainingConfig
 from forecast.errors import PermanentFailure
-from forecast.utils.job_files import TrainingJob
+from forecast.utils.job_files import LoadJob, TrainingJob
 
 
 def _now() -> datetime:
@@ -45,6 +46,37 @@ def start_job(connector_id: UUID | str) -> int:
             update(Connector).where(Connector.id == connector_id).values(status=ConnectorStatus.TRAINING, message=None)
         )
         return job_id
+
+
+def read_load_job(job_id: int) -> LoadJob:
+    """Read what the loader needs to read the source: the table, the columns and the connector's details.
+
+    The secret fields of the connection details are still encrypted: only the loader holds the key.
+
+    Raises:
+        PermanentFailure: the job, its connector or its training configuration does not exist.
+    """
+    with get_db_session() as session:
+        row = session.execute(
+            select(Job.connector_id, TrainingConfig, Connector)
+            .select_from(Job)
+            .outerjoin(TrainingConfig, TrainingConfig.connector_id == Job.connector_id)
+            .outerjoin(Connector, Connector.id == Job.connector_id)
+            .where(Job.seq == job_id)
+        ).first()
+        if row is None:
+            raise PermanentFailure(f"Job {job_id} does not exist")
+        connector_id, config, connector = row
+        if connector_id is None or connector is None:  # The connector was deleted after the job started.
+            raise PermanentFailure(f"The connector of job {job_id} does not exist")
+        if config is None:
+            raise PermanentFailure(f"Connector {connector_id} has no training configuration")
+        return LoadJob(
+            connector_id=connector_id,
+            source_table=config.source_table,
+            columns=[*config.input_columns, config.target_column],
+            connection_details=dict(connector.connection_details),
+        )
 
 
 def read_training_job(job_id: int) -> TrainingJob:
@@ -72,7 +104,7 @@ def read_training_job(job_id: int) -> TrainingJob:
             connector_id=connector_id,
             source_table=config.source_table,
             target_column=config.target_column,
-            input_names=[column["name"] for column in config.input_columns],
+            input_names=list(config.input_columns),
         )
 
 
@@ -86,12 +118,6 @@ def set_result(job_id: int, result: dict) -> None:
     """Replace jobs.result with what the worker reported. ``attempts`` is added when the job ends."""
     with get_db_session() as session:
         session.execute(update(Job).where(Job.seq == job_id).values(result=result))
-
-
-def read_message(job_id: int) -> Optional[str]:
-    """Return jobs.message, which the loader or the worker wrote when an attempt failed."""
-    with get_db_session() as session:
-        return session.scalar(select(Job.message).where(Job.seq == job_id))
 
 
 def set_message(job_id: int, message: Optional[str]) -> None:

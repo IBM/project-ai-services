@@ -16,12 +16,13 @@ retried on its own, with the same number of tries and the same wait as the attem
 load must not train the model again. The job ends COMPLETED or FAILED, and an unexpected error ends it
 FAILED too, so a RUNNING row never blocks later trainings.
 
-The data loader writes its own failure message to jobs.message. The training worker has no database
-access: the API tells it what to train in ``job.json`` and, after it ends, copies what it reported in
-``result.json`` and ``failure.json`` to jobs.result and jobs.message (forecast.utils.job_files). A
-process that was killed, or that died before it could report, leaves no message, so the API writes
-one. The loader inherits the API's environment. The worker inherits it without the database settings
-and the encryption key.
+Neither the data loader nor the training worker has database access. The API tells the loader what to
+read in ``load.json`` and the worker what to train in ``job.json`` and, after each ends, copies what
+it reported in ``failure.json`` (and the worker's ``result.json``) to jobs.message and jobs.result
+(forecast.utils.job_files). A process that was killed, or that died before it could report, leaves no
+message, so the API writes one. Both inherit the API's environment without the database settings. The
+loader keeps the encryption key, which it needs to decrypt the connector's secrets, and the worker does
+not get it.
 """
 import asyncio
 import os
@@ -52,9 +53,11 @@ LOADER_GRACE_S = 60
 # come on top of it.
 WORKER_GRACE_S = 300
 
-# The worker has no use for the database and must not hold what the loader needs: the settings of the API's
-# database (POSTGRES_*, DB_*) and the encryption key (DB_ENCRYPTION_KEY).
-_NOT_FOR_THE_WORKER = ("POSTGRES_", "DB_")
+# Neither process has any use for the database: the settings of the API's database (POSTGRES_*, DB_*) are
+# not passed on. The loader keeps the encryption key (DB_ENCRYPTION_KEY) to decrypt the connector's secrets;
+# the worker, which never sees them, does not get it.
+_DATABASE_SETTINGS = ("POSTGRES_", "DB_")
+_ENCRYPTION_KEY = "DB_ENCRYPTION_KEY"
 
 _MAX_MESSAGE_CHARS = job_files.MAX_MESSAGE_CHARS
 _UNEXPECTED_FAILURE = "The training run failed with an unexpected {name}. The details are in the log."
@@ -78,8 +81,16 @@ class AttemptFailure:
     permanent: bool
 
 
+def _loader_env() -> dict[str, str]:
+    return {
+        key: value
+        for key, value in os.environ.items()
+        if key == _ENCRYPTION_KEY or not key.startswith(_DATABASE_SETTINGS)
+    }
+
+
 def _worker_env() -> dict[str, str]:
-    return {key: value for key, value in os.environ.items() if not key.startswith(_NOT_FOR_THE_WORKER)}
+    return {key: value for key, value in os.environ.items() if not key.startswith(_DATABASE_SETTINGS)}
 
 
 def _scratch(job_id: int) -> Path:
@@ -107,9 +118,8 @@ def _failed(
 ) -> AttemptFailure:
     """Turn the end of a failed process into an AttemptFailure, and store its message in jobs.message.
 
-    ``reported`` returns the message that the process left, or None: the loader leaves it in jobs.message,
-    the worker in failure.json. A process that was stopped could not have left one that is trustworthy,
-    and one that left none gets a message from the API.
+    ``reported`` returns the message that the process left in failure.json, or None. A process that was
+    stopped could not have left one that is trustworthy, and one that left none gets a message from the API.
     """
     stopped = _describe(who, result, limit_s, memory_limit_mb)
     permanent = result.exit_code == EXIT_PERMANENT and stopped is None
@@ -128,15 +138,23 @@ async def _attempt(job_id: int) -> Optional[AttemptFailure]:
     # The message and the result of the attempt before must not outlive it.
     runs.start_attempt(job_id)
 
+    try:
+        load = runs.read_load_job(job_id)
+    except PermanentFailure as exc:
+        runs.set_message(job_id, str(exc))
+        return AttemptFailure(str(exc), permanent=True)
+    load_file = await asyncio.to_thread(job_files.write_load, scratch, load)
+
     data, model = scratch / "data.parquet", scratch / "model"
     loader_limit = config.connector_connect_timeout_s + config.connector_query_timeout_s + LOADER_GRACE_S
     loader = await run_process(
-        [sys.executable, "-m", "forecast.data_loader", str(job_id), str(data)],
+        [sys.executable, "-m", "forecast.data_loader", str(load_file), str(data)],
         name="data loader",
         timeout_s=loader_limit,
+        env=_loader_env(),
     )
     if not loader.ok:
-        return _failed(job_id, "data loader", loader, loader_limit, lambda: runs.read_message(job_id))
+        return _failed(job_id, "data loader", loader, loader_limit, lambda: job_files.read_failure(scratch))
 
     try:
         # The job or its connector may be gone by now.

@@ -20,7 +20,7 @@ SERVICE_UNAVAILABLE = "SERVICE_UNAVAILABLE"
 
 
 # Exit codes of the training worker (``python -m forecast.training <job_id> <data_path> <output_dir>``),
-# which the loader subprocess (``python -m forecast.data_loader <job_id> <output_path>``) follows too.
+# which the loader subprocess (``python -m forecast.data_loader <load_file> <output_path>``) follows too.
 # The API retries the attempt after EXIT_FAILURE, a kill or a timeout, and does not retry
 # EXIT_PERMANENT. 2 is left out because argparse uses it for a bad command line.
 EXIT_OK = 0

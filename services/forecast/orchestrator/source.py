@@ -7,7 +7,8 @@ credentials, in batches, and writes them to a Parquet file. The loader subproces
 starts the worker, and the worker reads the file. This module maps the loader's errors to the
 two kinds of failure, so nothing else depends on the loader.
 
-It runs with the API's database role. The worker has no database access, so it cannot read ``connectors``.
+The loader has no database access either: it gets the connector's details, with the secret fields still
+encrypted, from the load file that the API wrote, and decrypts them here with ``DB_ENCRYPTION_KEY``.
 """
 from pathlib import Path
 from typing import TYPE_CHECKING, Sequence

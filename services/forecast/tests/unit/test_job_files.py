@@ -1,5 +1,5 @@
 """
-Unit tests of the files that the API and the training worker exchange (utils/job_files.py).
+Unit tests of the files that the API, the data loader and the training worker exchange (utils/job_files.py).
 
 The worker is the less trusted side, so most tests are about what the API does with a file that is
 missing, corrupt, oversized, of the wrong type or not a regular file.
@@ -12,9 +12,16 @@ import pytest
 
 from forecast.errors import PermanentFailure
 from forecast.utils import job_files
-from forecast.utils.job_files import TrainingJob
+from forecast.utils.job_files import LoadJob, TrainingJob
 
 pytestmark = pytest.mark.unit
+
+LOAD = LoadJob(
+    connector_id=UUID("c9e66790-7425-40de-944b-e07fc1f90ae7"),
+    source_table="SALES.ORDERS",
+    columns=["REGION", "QUANTITY", "LATE"],
+    connection_details={"host": "h", "port": 8076, "password": "encrypted", "certificate": None},
+)
 
 JOB = TrainingJob(
     job_id=7,
@@ -32,6 +39,63 @@ FULL_RESULT = {
     "test_score": 0.88,
     "training_seconds": 12.5,
 }
+
+
+# ---------------------------------------------------------------------------
+# load.json
+# ---------------------------------------------------------------------------
+
+
+def test_a_load_survives_the_trip_through_its_file(tmp_path):
+    path = job_files.write_load(tmp_path, LOAD)
+
+    assert path == tmp_path / "load.json"
+    assert job_files.read_load(path) == LOAD
+
+
+def test_the_load_file_is_readable_by_its_owner_only(tmp_path):
+    """It holds the connector's secrets, encrypted. The key is not in the file, but nobody else needs it."""
+    path = job_files.write_load(tmp_path, LOAD)
+
+    assert path.stat().st_mode & 0o077 == 0
+
+
+def test_the_load_file_holds_no_decrypted_secret(tmp_path):
+    path = job_files.write_load(tmp_path, LOAD)
+
+    assert json.loads(path.read_text())["connection_details"]["password"] == "encrypted"
+
+
+_LOAD_FIELDS = {
+    "connector_id": "c9e66790-7425-40de-944b-e07fc1f90ae7",
+    "source_table": "T",
+    "columns": ["A", "B"],
+    "connection_details": {"host": "h"},
+}
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        None,  # No file.
+        "not json",
+        "[]",
+        "{}",
+        json.dumps({**_LOAD_FIELDS, "connector_id": "not-a-uuid"}),
+        json.dumps({**_LOAD_FIELDS, "source_table": 5}),
+        json.dumps({**_LOAD_FIELDS, "columns": "A"}),
+        json.dumps({**_LOAD_FIELDS, "columns": [1]}),
+        json.dumps({**_LOAD_FIELDS, "connection_details": "h"}),
+        json.dumps({k: v for k, v in _LOAD_FIELDS.items() if k != "connection_details"}),
+    ],
+)
+def test_a_missing_or_invalid_load_file_is_a_permanent_failure(tmp_path, content):
+    path = tmp_path / "load.json"
+    if content is not None:
+        path.write_text(content)
+
+    with pytest.raises(PermanentFailure, match="load file of the data loader is missing or invalid"):
+        job_files.read_load(path)
 
 
 # ---------------------------------------------------------------------------
