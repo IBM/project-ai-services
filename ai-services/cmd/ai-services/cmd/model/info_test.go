@@ -42,18 +42,19 @@ func TestRenderModelInfo_Local(t *testing.T) {
 	assert.NotContains(t, out, "Parameters:")
 }
 
-func TestRenderModelInfo_RemoteNoWorkerNoApps(t *testing.T) {
+func TestRenderModelInfo_RemoteNoApps(t *testing.T) {
 	d := &models.ModelDetail{
 		ModelBase: models.ModelBase{
 			Name:           "prod-watsonx",
 			DeploymentType: "remote",
+			Worker:         &types.ApplicationWorker{Name: "lpar-1", RuntimeType: "podman"},
 			Params:         map[string]any{"project_id": "p1", "api_base": "https://x"},
 		},
 	}
 
 	out := renderModelInfo(d)
 
-	assert.Contains(t, out, "Worker:             -")
+	assert.Contains(t, out, "Worker:             lpar-1 (podman)")
 	assert.Contains(t, out, "Parameters:\n  api_base: https://x\n  project_id: p1")
 	assert.NotContains(t, out, "Endpoints:")
 	assert.NotContains(t, out, "Applications:")

@@ -55,6 +55,11 @@ func runInfo(ctx context.Context, name string) error {
 		return fmt.Errorf("failed to get model: %w", err)
 	}
 
+	// Every model is always deployed through a worker.
+	if detail.Worker == nil || detail.Worker.RuntimeType == "" {
+		return fmt.Errorf("model %q has no worker runtime type", name)
+	}
+
 	logger.Infoln(renderModelInfo(detail))
 
 	return nil
@@ -74,7 +79,7 @@ func renderModelInfo(d *models.ModelDetail) string {
 	field("Deployment Type", string(d.DeploymentType))
 	field("Provider", d.Provider.Name)
 	field("Model", d.Model)
-	field("Worker", workerString(d))
+	field("Worker", fmt.Sprintf("%s (%s)", d.Worker.Name, d.Worker.RuntimeType))
 	field("Status", d.Status)
 	field("Message", d.Message)
 	field("Connected Services", fmt.Sprintf("%d", d.ConnectedServices))
@@ -104,12 +109,4 @@ func renderModelInfo(d *models.ModelDetail) string {
 	}
 
 	return strings.TrimRight(b.String(), "\n")
-}
-
-func workerString(d *models.ModelDetail) string {
-	if d.Worker == nil {
-		return ""
-	}
-
-	return fmt.Sprintf("%s (%s)", d.Worker.Name, d.Worker.RuntimeType)
 }
