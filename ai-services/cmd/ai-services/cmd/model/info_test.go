@@ -20,6 +20,7 @@ func TestRenderModelInfo_Local(t *testing.T) {
 			ComponentType:     types.ComponentType{ID: "llm", Name: "Large Language Model (LLM)"},
 			Provider:          types.ProviderInfo{ID: "vllm-spyre", Name: "vLLM (Spyre)"},
 			Worker:            &types.ApplicationWorker{Name: "lpar-1", RuntimeType: "podman"},
+			Profile:           &models.ModelProfile{ID: "spyre-4", Name: "Spyre 4 cards", Description: "4 Spyre cards per instance"},
 			Model:             "ibm-granite/granite-3.3-8b-instruct",
 			Status:            "Running",
 			ConnectedServices: 1,
@@ -33,6 +34,7 @@ func TestRenderModelInfo_Local(t *testing.T) {
 
 	assert.Contains(t, out, "Name:               granite-llm")
 	assert.Contains(t, out, "Worker:             lpar-1 (podman)")
+	assert.Contains(t, out, "Resource profile:   Spyre 4 cards (4 Spyre cards per instance)")
 	assert.Contains(t, out, "Created At:         2026-07-01T10:00:00Z")
 	assert.Contains(t, out, "Updated At:         -")
 	assert.Contains(t, out, "Message:            -")
@@ -55,6 +57,7 @@ func TestRenderModelInfo_RemoteNoApps(t *testing.T) {
 	out := renderModelInfo(d)
 
 	assert.Contains(t, out, "Worker:             lpar-1 (podman)")
+	assert.Contains(t, out, "Resource profile:   -")
 	assert.Contains(t, out, "Parameters:\n  api_base: https://x\n  project_id: p1")
 	assert.NotContains(t, out, "Endpoints:")
 	assert.NotContains(t, out, "Applications:")

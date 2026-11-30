@@ -80,6 +80,7 @@ func renderModelInfo(d *models.ModelDetail) string {
 	field("Provider", d.Provider.Name)
 	field("Model", d.Model)
 	field("Worker", fmt.Sprintf("%s (%s)", d.Worker.Name, d.Worker.RuntimeType))
+	field("Resource profile", profileString(d.Profile))
 	field("Status", d.Status)
 	field("Message", d.Message)
 	field("Connected Services", fmt.Sprintf("%d", d.ConnectedServices))
@@ -109,4 +110,19 @@ func renderModelInfo(d *models.ModelDetail) string {
 	}
 
 	return strings.TrimRight(b.String(), "\n")
+}
+
+// profileString returns the profile as "name (description)", falling back to the id when the
+// catalog no longer lists the profile and omitting the description when it is empty.
+func profileString(p *models.ModelProfile) string {
+	if p == nil {
+		return ""
+	}
+
+	name := cmp.Or(p.Name, p.ID)
+	if p.Description == "" {
+		return name
+	}
+
+	return fmt.Sprintf("%s (%s)", name, p.Description)
 }
