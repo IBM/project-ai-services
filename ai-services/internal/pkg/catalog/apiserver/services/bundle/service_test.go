@@ -1376,11 +1376,14 @@ func TestDeleteBundle_NoRunningInstances_Proceeds(t *testing.T) {
 
 // mockCatalogProvider is a test double for CatalogProvider.
 type mockCatalogProvider struct {
-	reload          func(ctx context.Context) error
-	serviceExists   func(id string) bool
-	componentExists func(componentType, id string) bool
-	listServices    func() ([]catalogtypes.Service, error)
-	listComponents  func() ([]catalogtypes.Component, error)
+	reload               func(ctx context.Context) error
+	serviceExists        func(id string) bool
+	componentExists      func(componentType, id string) bool
+	isModelComponentType func(componentType string) bool
+	findModel            func(componentType, providerID, modelID string) (*catalogtypes.Model, error)
+	resolveModelProfile  func(componentType, providerID, model, requested string) (string, error)
+	listServices         func() ([]catalogtypes.Service, error)
+	listComponents       func() ([]catalogtypes.Component, error)
 }
 
 func (m *mockCatalogProvider) Reload(ctx context.Context) error {
@@ -1399,6 +1402,27 @@ func (m *mockCatalogProvider) ComponentExists(componentType, id string) bool {
 		return m.componentExists(componentType, id)
 	}
 	return false
+}
+
+func (m *mockCatalogProvider) IsModelComponentType(componentType string) bool {
+	if m.isModelComponentType != nil {
+		return m.isModelComponentType(componentType)
+	}
+	return false
+}
+
+func (m *mockCatalogProvider) FindModel(componentType, providerID, modelID string) (*catalogtypes.Model, error) {
+	if m.findModel != nil {
+		return m.findModel(componentType, providerID, modelID)
+	}
+	return nil, nil
+}
+
+func (m *mockCatalogProvider) ResolveModelProfile(componentType, providerID, model, requested string) (string, error) {
+	if m.resolveModelProfile != nil {
+		return m.resolveModelProfile(componentType, providerID, model, requested)
+	}
+	return "", nil
 }
 
 func (m *mockCatalogProvider) ListServices() ([]catalogtypes.Service, error) {
@@ -1708,6 +1732,146 @@ func TestReloadAfterProcess_FailureMarksRowFailed(t *testing.T) {
 	assert.Equal(t, models.BundleStatusFailed, *capturedFailUpdate.Status)
 	require.NotNil(t, capturedFailUpdate.Error)
 	assert.Contains(t, *capturedFailUpdate.Error, "reload boom")
+}
+
+func TestValidateServiceModelRecommendations(t *testing.T) {
+	mockCat := &mockCatalogProvider{
+		isModelComponentType: func(ct string) bool {
+			return ct == "llm" || ct == "embedding"
+		},
+		componentExists: func(ct, id string) bool {
+			return ct == "llm" && id == "vllm-spyre"
+		},
+		findModel: func(ct, prov, modelID string) (*catalogtypes.Model, error) {
+			if ct == "llm" && prov == "vllm-spyre" && modelID == "ibm-granite/granite-4.1-8b-fp8" {
+				return &catalogtypes.Model{ID: modelID, Profiles: []string{"compact-4k"}}, nil
+			}
+			return nil, nil
+		},
+		resolveModelProfile: func(ct, prov, model, requested string) (string, error) {
+			if ct == "llm" && prov == "vllm-spyre" && model == "ibm-granite/granite-4.1-8b-fp8" && requested == "compact-4k" {
+				return "compact-4k", nil
+			}
+			return "", fmt.Errorf("profile not supported")
+		},
+	}
+
+	t.Run("componentType not in dependencies returns 422", func(t *testing.T) {
+		meta := &bundlemetadata.ServiceMetadataYAML{
+			Dependencies: []bundlemetadata.MetadataDep{{ID: "database"}},
+			Models: []catalogtypes.ServiceModelContract{
+				{
+					ComponentType: "llm",
+					Providers: []catalogtypes.ServiceProviderContract{
+						{ProviderID: "vllm-spyre"},
+					},
+				},
+			},
+		}
+		err := validateServiceModelRecommendations(mockCat, meta)
+		assertValidationError(t, err, http.StatusUnprocessableEntity, "not declared in service dependencies")
+	})
+
+	t.Run("componentType is not a model component returns 422", func(t *testing.T) {
+		meta := &bundlemetadata.ServiceMetadataYAML{
+			Dependencies: []bundlemetadata.MetadataDep{{ID: "database"}},
+			Models: []catalogtypes.ServiceModelContract{
+				{
+					ComponentType: "database",
+					Providers: []catalogtypes.ServiceProviderContract{
+						{ProviderID: "postgres"},
+					},
+				},
+			},
+		}
+		err := validateServiceModelRecommendations(mockCat, meta)
+		assertValidationError(t, err, http.StatusUnprocessableEntity, "not a model component type")
+	})
+
+	t.Run("provider does not exist returns 422", func(t *testing.T) {
+		meta := &bundlemetadata.ServiceMetadataYAML{
+			Dependencies: []bundlemetadata.MetadataDep{{ID: "llm"}},
+			Models: []catalogtypes.ServiceModelContract{
+				{
+					ComponentType: "llm",
+					Providers: []catalogtypes.ServiceProviderContract{
+						{ProviderID: "unknown-provider"},
+					},
+				},
+			},
+		}
+		err := validateServiceModelRecommendations(mockCat, meta)
+		assertValidationError(t, err, http.StatusUnprocessableEntity, "provider \"unknown-provider\" does not exist")
+	})
+
+	t.Run("model not supported returns 422", func(t *testing.T) {
+		meta := &bundlemetadata.ServiceMetadataYAML{
+			Dependencies: []bundlemetadata.MetadataDep{{ID: "llm"}},
+			Models: []catalogtypes.ServiceModelContract{
+				{
+					ComponentType: "llm",
+					Providers: []catalogtypes.ServiceProviderContract{
+						{
+							ProviderID: "vllm-spyre",
+							Recommendations: []catalogtypes.ModelRecommendation{
+								{Model: "non-existent-model"},
+							},
+						},
+					},
+				},
+			},
+		}
+		err := validateServiceModelRecommendations(mockCat, meta)
+		assertValidationError(t, err, http.StatusUnprocessableEntity, "model \"non-existent-model\" is not supported")
+	})
+
+	t.Run("invalid profile returns 422", func(t *testing.T) {
+		meta := &bundlemetadata.ServiceMetadataYAML{
+			Dependencies: []bundlemetadata.MetadataDep{{ID: "llm"}},
+			Models: []catalogtypes.ServiceModelContract{
+				{
+					ComponentType: "llm",
+					Providers: []catalogtypes.ServiceProviderContract{
+						{
+							ProviderID: "vllm-spyre",
+							Recommendations: []catalogtypes.ModelRecommendation{
+								{
+									Model:   "ibm-granite/granite-4.1-8b-fp8",
+									Profile: "invalid-profile",
+								},
+							},
+						},
+					},
+				},
+			},
+		}
+		err := validateServiceModelRecommendations(mockCat, meta)
+		assertValidationError(t, err, http.StatusUnprocessableEntity, "profile \"invalid-profile\" is not valid")
+	})
+
+	t.Run("valid recommendations pass", func(t *testing.T) {
+		meta := &bundlemetadata.ServiceMetadataYAML{
+			Dependencies: []bundlemetadata.MetadataDep{{ID: "llm"}},
+			Models: []catalogtypes.ServiceModelContract{
+				{
+					ComponentType: "llm",
+					Providers: []catalogtypes.ServiceProviderContract{
+						{
+							ProviderID: "vllm-spyre",
+							Recommendations: []catalogtypes.ModelRecommendation{
+								{
+									Model:   "ibm-granite/granite-4.1-8b-fp8",
+									Profile: "compact-4k",
+								},
+							},
+						},
+					},
+				},
+			},
+		}
+		err := validateServiceModelRecommendations(mockCat, meta)
+		require.NoError(t, err)
+	})
 }
 
 // TestReloadAfterReplace_CalledOnSuccess verifies that Reload is invoked after

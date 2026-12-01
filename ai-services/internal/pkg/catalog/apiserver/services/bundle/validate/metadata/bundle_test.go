@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	bundlemetadata "github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/bundle/validate/metadata"
+	"github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/validators"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -48,7 +49,7 @@ func validComponent() *bundlemetadata.ComponentMetadataYAML {
 		Name:          "My Provider",
 		Description:   "A component",
 		Version:       "2.0.0",
-		ComponentType: "llm",
+		ComponentType: types.ComponentType{ID: "llm"},
 	}
 }
 
@@ -73,7 +74,7 @@ func serviceYAML(m *bundlemetadata.ServiceMetadataYAML) []byte {
 func componentYAML(m *bundlemetadata.ComponentMetadataYAML) []byte {
 	return []byte("id: " + m.ID + "\ntype: " + m.Type + "\nname: " + m.Name +
 		"\ndescription: " + m.Description + "\nversion: " + m.Version +
-		"\ncomponent_type: " + m.ComponentType + "\n")
+		"\ncomponent_type: " + m.ComponentType.ID + "\n")
 }
 
 // -----------------------------------------------------------------------
@@ -92,6 +93,69 @@ func TestParseRootMetadata_ComponentValid(t *testing.T) {
 	require.NoError(t, err)
 	_, ok := result.(*bundlemetadata.ComponentMetadataYAML)
 	assert.True(t, ok, "expected *ComponentMetadataYAML")
+}
+
+func TestParseRootMetadata_ServiceWithModels(t *testing.T) {
+	yamlData := []byte(`
+id: my-service
+type: service
+name: My Service
+description: Description
+version: 1.0.0
+standalone: true
+dependencies:
+  - id: llm
+models:
+  - componentType: llm
+    providers:
+      - id: vllm-spyre
+        recommendations:
+          - model: ibm-granite/granite-4.1-8b-fp8
+            profile: compact-4k
+about:
+  - section
+`)
+	result, err := bundlemetadata.ParseRootMetadata(yamlData)
+	require.NoError(t, err)
+	sm, ok := result.(*bundlemetadata.ServiceMetadataYAML)
+	require.True(t, ok)
+	assert.Len(t, sm.Models, 1)
+	assert.Equal(t, "llm", sm.Models[0].ComponentType)
+	assert.Equal(t, "vllm-spyre", sm.Models[0].Providers[0].ProviderID)
+	assert.Equal(t, "ibm-granite/granite-4.1-8b-fp8", sm.Models[0].Providers[0].Recommendations[0].Model)
+	assert.Equal(t, "compact-4k", sm.Models[0].Providers[0].Recommendations[0].Profile)
+}
+
+func TestParseRootMetadata_ComponentWithCategoryAndLiteLLM(t *testing.T) {
+	yamlData := []byte(`
+id: vllm-custom
+type: component
+version: "1.0.0"
+name: "Custom vLLM"
+description: "Custom vLLM Provider"
+component_type:
+  id: llm
+  name: "Large language model (LLM)"
+  short_name: "LLM"
+category: models
+litellm:
+  provider: hosted_vllm
+  model_mode: chat
+  api_base_path: "/v1"
+default: true
+`)
+	result, err := bundlemetadata.ParseRootMetadata(yamlData)
+	require.NoError(t, err)
+	cm, ok := result.(*bundlemetadata.ComponentMetadataYAML)
+	require.True(t, ok)
+	assert.Equal(t, "llm", cm.ComponentType.ID)
+	assert.Equal(t, "Large language model (LLM)", cm.ComponentType.Name)
+	assert.Equal(t, "models", cm.Category)
+	require.NotNil(t, cm.LiteLLM)
+	assert.Equal(t, "hosted_vllm", cm.LiteLLM.Provider)
+	assert.Equal(t, "chat", cm.LiteLLM.ModelMode)
+	assert.Equal(t, "/v1", cm.LiteLLM.APIBasePath)
+	assert.True(t, cm.Default)
 }
 
 func TestParseRootMetadata_ServiceStandaloneFalse(t *testing.T) {
@@ -174,7 +238,7 @@ func TestParseRootMetadata_ServiceEmptyAbout(t *testing.T) {
 
 func TestParseRootMetadata_ComponentMissingComponentType(t *testing.T) {
 	m := validComponent()
-	m.ComponentType = ""
+	m.ComponentType = types.ComponentType{}
 	_, err := bundlemetadata.ParseRootMetadata(componentYAML(m))
 	assertValidationError(t, err, http.StatusUnprocessableEntity, "'component_type' is required for type=component")
 }

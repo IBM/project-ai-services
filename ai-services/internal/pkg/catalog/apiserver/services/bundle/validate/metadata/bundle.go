@@ -11,6 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/validators"
 	"go.yaml.in/yaml/v3"
 	"golang.org/x/text/unicode/norm"
@@ -28,27 +29,31 @@ const (
 // ServiceMetadataYAML is the decode target for a service bundle's root metadata.yaml.
 // It only exposes fields that are valid for type=service.
 type ServiceMetadataYAML struct {
-	ID           string        `yaml:"id"`
-	Type         string        `yaml:"type"`
-	Name         string        `yaml:"name"`
-	Description  string        `yaml:"description"`
-	Version      string        `yaml:"version"`
-	CertifiedBy  string        `yaml:"certified_by"`
-	Standalone   *bool         `yaml:"standalone"` // pointer — distinguishes absent from false
-	Dependencies []MetadataDep `yaml:"dependencies"`
-	About        []any         `yaml:"about"`
+	ID           string                       `yaml:"id"`
+	Type         string                       `yaml:"type"`
+	Name         string                       `yaml:"name"`
+	Description  string                       `yaml:"description"`
+	Version      string                       `yaml:"version"`
+	CertifiedBy  string                       `yaml:"certified_by"`
+	Standalone   *bool                        `yaml:"standalone"` // pointer — distinguishes absent from false
+	Dependencies []MetadataDep                `yaml:"dependencies"`
+	Models       []types.ServiceModelContract `yaml:"models,omitempty"`
+	About        []any                        `yaml:"about"`
 }
 
 // ComponentMetadataYAML is the decode target for a component bundle's root metadata.yaml.
 // It only exposes fields that are valid for type=component.
 type ComponentMetadataYAML struct {
-	ID            string `yaml:"id"`
-	Type          string `yaml:"type"`
-	Name          string `yaml:"name"`
-	Description   string `yaml:"description"`
-	Version       string `yaml:"version"`
-	CertifiedBy   string `yaml:"certified_by"`
-	ComponentType string `yaml:"component_type"`
+	ID            string               `yaml:"id"`
+	Type          string               `yaml:"type"`
+	Name          string               `yaml:"name"`
+	Description   string               `yaml:"description"`
+	Version       string               `yaml:"version"`
+	CertifiedBy   string               `yaml:"certified_by"`
+	ComponentType types.ComponentType  `yaml:"component_type"`
+	Category      string               `yaml:"category,omitempty"`
+	LiteLLM       *types.LiteLLMConfig `yaml:"litellm,omitempty"`
+	Default       bool                 `yaml:"default,omitempty"`
 }
 
 // MetadataDep is a single entry in the dependencies list.
@@ -134,7 +139,7 @@ func parseComponentMetadataYAML(data []byte) (*ComponentMetadataYAML, error) {
 	if err := validateCertifiedBy(m.CertifiedBy); err != nil {
 		return nil, err
 	}
-	if m.ComponentType == "" {
+	if m.ComponentType.ID == "" {
 		return nil, &validators.ValidationError{Code: http.StatusUnprocessableEntity, Message: "metadata.yaml: 'component_type' is required for type=component"}
 	}
 

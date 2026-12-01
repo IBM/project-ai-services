@@ -26,6 +26,9 @@ type CatalogProvider interface {
 	Reload(ctx context.Context) error
 	ServiceExists(id string) bool
 	ComponentExists(componentType, id string) bool
+	IsModelComponentType(componentType string) bool
+	FindModel(componentType, providerID, modelID string) (*catalogtypes.Model, error)
+	ResolveModelProfile(componentType, providerID, model, requested string) (string, error)
 	ListServices() ([]catalogtypes.Service, error)
 	ListComponents() ([]catalogtypes.Component, error)
 }
@@ -57,7 +60,7 @@ func metaFields(meta any) (catalogType, catalogID, version, name string) {
 	case *bundlemetadata.ServiceMetadataYAML:
 		return m.Type, m.ID, m.Version, m.Name
 	case *bundlemetadata.ComponentMetadataYAML:
-		return m.Type, m.ComponentType + "--" + m.ID, m.Version, m.Name
+		return m.Type, m.ComponentType.ID + "--" + m.ID, m.Version, m.Name
 	}
 	panic("metaFields: unexpected metadata type") // unreachable — parseMetadataYAML rejects all other types
 }
@@ -79,6 +82,18 @@ func (s *bundleService) ValidateBundle(_ context.Context, file io.Reader) (any, 
 	archiveBytes, meta, topDir, err := peekMetadata(file)
 	if err != nil {
 		return nil, err
+	}
+
+	if sm, ok := meta.(*bundlemetadata.ServiceMetadataYAML); ok {
+		if err := validateServiceModelRecommendations(s.catalog, sm); err != nil {
+			return nil, err
+		}
+	}
+
+	if cm, ok := meta.(*bundlemetadata.ComponentMetadataYAML); ok {
+		if err := validate.ValidateModelComponent(archiveBytes, topDir, cm); err != nil {
+			return nil, err
+		}
 	}
 
 	// Podman and OpenShift validations are independent — run them concurrently.
@@ -130,14 +145,17 @@ func (s *bundleService) checkCatalogCollision(meta any) error {
 		if err := checkNameCollisionServices(s.catalog, m.Name); err != nil {
 			return err
 		}
+		if err := validateServiceModelRecommendations(s.catalog, m); err != nil {
+			return err
+		}
 	case *bundlemetadata.ComponentMetadataYAML:
-		if s.catalog.ComponentExists(m.ComponentType, m.ID) {
+		if s.catalog.ComponentExists(m.ComponentType.ID, m.ID) {
 			return &validators.ValidationError{
 				Code:    http.StatusUnprocessableEntity,
-				Message: fmt.Sprintf("metadata.yaml: component %q (type: %s) conflicts with an existing catalog component; choose a unique id", m.ID, m.ComponentType),
+				Message: fmt.Sprintf("metadata.yaml: component %q (type: %s) conflicts with an existing catalog component; choose a unique id", m.ID, m.ComponentType.ID),
 			}
 		}
-		if err := checkNameCollisionComponents(s.catalog, m.ComponentType, m.Name); err != nil {
+		if err := checkNameCollisionComponents(s.catalog, m.ComponentType.ID, m.Name); err != nil {
 			return err
 		}
 	}
@@ -180,6 +198,109 @@ func checkNameCollisionComponents(catalog CatalogProvider, componentType, name s
 			return &validators.ValidationError{
 				Code:    http.StatusUnprocessableEntity,
 				Message: fmt.Sprintf("metadata.yaml: component name %q conflicts with an existing %s component name; choose a unique name", name, componentType),
+			}
+		}
+	}
+
+	return nil
+}
+
+// validateServiceModelRecommendations validates that any model recommendations declared in
+// a service metadata.yaml match declared dependencies and valid catalog providers, models, and profiles.
+func validateServiceModelRecommendations(catalog CatalogProvider, meta *bundlemetadata.ServiceMetadataYAML) error {
+	if len(meta.Models) == 0 {
+		return nil
+	}
+
+	depSet := make(map[string]bool, len(meta.Dependencies))
+	for _, dep := range meta.Dependencies {
+		depSet[dep.ID] = true
+	}
+
+	for _, contract := range meta.Models {
+		if strings.TrimSpace(contract.ComponentType) == "" {
+			return &validators.ValidationError{
+				Code:    http.StatusUnprocessableEntity,
+				Message: "metadata.yaml: models: 'componentType' is required",
+			}
+		}
+
+		if !depSet[contract.ComponentType] {
+			return &validators.ValidationError{
+				Code: http.StatusUnprocessableEntity,
+				Message: fmt.Sprintf(
+					"metadata.yaml: models: componentType %q is not declared in service dependencies",
+					contract.ComponentType,
+				),
+			}
+		}
+
+		if catalog != nil {
+			if !catalog.IsModelComponentType(contract.ComponentType) {
+				return &validators.ValidationError{
+					Code: http.StatusUnprocessableEntity,
+					Message: fmt.Sprintf(
+						"metadata.yaml: models: componentType %q is not a model component type",
+						contract.ComponentType,
+					),
+				}
+			}
+		}
+
+		for _, p := range contract.Providers {
+			if strings.TrimSpace(p.ProviderID) == "" {
+				return &validators.ValidationError{
+					Code:    http.StatusUnprocessableEntity,
+					Message: fmt.Sprintf("metadata.yaml: models: provider 'id' is required for componentType %q", contract.ComponentType),
+				}
+			}
+
+			if catalog != nil {
+				if !catalog.ComponentExists(contract.ComponentType, p.ProviderID) {
+					return &validators.ValidationError{
+						Code: http.StatusUnprocessableEntity,
+						Message: fmt.Sprintf(
+							"metadata.yaml: models: provider %q does not exist for component type %q",
+							p.ProviderID, contract.ComponentType,
+						),
+					}
+				}
+
+				for _, rec := range p.Recommendations {
+					if strings.TrimSpace(rec.Model) == "" {
+						return &validators.ValidationError{
+							Code:    http.StatusUnprocessableEntity,
+							Message: fmt.Sprintf("metadata.yaml: models: recommendation 'model' is required for provider %q", p.ProviderID),
+						}
+					}
+
+					m, err := catalog.FindModel(contract.ComponentType, p.ProviderID, rec.Model)
+					if err != nil {
+						return fmt.Errorf("failed to check model %q for provider %q: %w", rec.Model, p.ProviderID, err)
+					}
+					if m == nil {
+						return &validators.ValidationError{
+							Code: http.StatusUnprocessableEntity,
+							Message: fmt.Sprintf(
+								"metadata.yaml: models: model %q is not supported by provider %q",
+								rec.Model, p.ProviderID,
+							),
+						}
+					}
+
+					if rec.Profile != "" {
+						_, err := catalog.ResolveModelProfile(contract.ComponentType, p.ProviderID, rec.Model, rec.Profile)
+						if err != nil {
+							return &validators.ValidationError{
+								Code: http.StatusUnprocessableEntity,
+								Message: fmt.Sprintf(
+									"metadata.yaml: models: profile %q is not valid for model %q under provider %q: %s",
+									rec.Profile, rec.Model, p.ProviderID, err,
+								),
+							}
+						}
+					}
+				}
 			}
 		}
 	}
@@ -333,7 +454,7 @@ func (s *bundleService) checkReplaceIdentity(meta any, existing *BundleResponse,
 	case *bundlemetadata.ServiceMetadataYAML:
 		return checkNameCollisionServices(s.catalog, name)
 	case *bundlemetadata.ComponentMetadataYAML:
-		return checkNameCollisionComponents(s.catalog, m.ComponentType, name)
+		return checkNameCollisionComponents(s.catalog, m.ComponentType.ID, name)
 	}
 
 	return nil

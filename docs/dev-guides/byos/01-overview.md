@@ -15,16 +15,20 @@ A **service** is a deployable AI workload — the top-level thing a user launche
 
 ## What is a Component?
 
-A **component** is a reusable infrastructure provider that a service depends on. Components are not deployed standalone — they are always launched as part of a service deployment. There are four component types:
+A **component** is a reusable infrastructure provider that services depend on (e.g., an LLM inference engine, embedding model, vector database).
 
-| Type | Role |
-|---|---|
-| `llm` | Large language model inference endpoint (e.g. vLLM on CPU, vLLM on Spyre, watsonx.ai) |
-| `embedding` | Text embedding model endpoint used for vector indexing and retrieval |
-| `reranker` | Reranking model endpoint used to re-score retrieved passages |
-| `vector_db` | Vector database for storing and searching embeddings (e.g. OpenSearch) |
+Components fall into two categories:
+- **Model Components (`category: models`)**: Inference backends for `llm`, `embedding`, `reranker`, etc. These can be deployed **standalone** (via Model Management `ai-services model deploy`) or launched **dynamically as part of a service deployment**. Model components declare their supported models in `models.yaml`, hardware sizing in `profiles.yaml`, and route requests securely through the LiteLLM gateway.
+- **Infrastructure Components**: Infrastructure dependencies like `vector_store` (e.g. OpenSearch), databases, or object storage.
 
-When a service declares `dependencies: [{id: llm}]`, the platform asks the user to choose an LLM component provider at deploy time and injects its connection details into the service's template automatically.
+| Type | Category | Role |
+|---|---|---|
+| `llm` | `models` | Large language model inference endpoint (e.g. vLLM on CPU, vLLM on Spyre, watsonx.ai) |
+| `embedding` | `models` | Text embedding model endpoint used for vector indexing and retrieval |
+| `reranker` | `models` | Reranking model endpoint used to re-score retrieved passages |
+| `vector_store` | infrastructure | Vector database for storing and searching embeddings (e.g. OpenSearch) |
+
+When a service declares `dependencies: [{id: llm}]`, the platform allows the user to choose a model provider, model, and hardware profile at deploy time (guided by optional service recommendations), and automatically injects connection details and profile parameters into the service templates.
 
 ## How BYOS fits in
 

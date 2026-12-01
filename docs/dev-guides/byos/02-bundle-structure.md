@@ -57,6 +57,15 @@ certified_by: "ISV"
 dependencies:
   - id: llm                      # component types this service requires
 standalone: true
+
+# Optional: recommended model & hardware profile pre-selection
+models:
+  - componentType: llm
+    providers:
+      - id: vllm-spyre
+        recommendations:
+          - model: ibm-granite/granite-4.1-8b-fp8
+            profile: compact-4k
 ```
 
 > **Note:** Custom services cannot be attached to the built-in Digital Assistant (`rag`) architecture. The `architectures` field is omitted intentionally — only platform-built services are wired into named architectures.
@@ -69,8 +78,16 @@ standalone: true
 id: my-provider
 name: "My Custom LLM Provider"
 type: component
-component_type: llm               # required: llm | embedding | reranker | vector_db
+component_type: llm               # required: component type (llm | embedding | reranker | vector_db | ...)
 version: "1.0.0"
+
+# Required for model inference providers (category: models):
+category: models
+litellm:
+  provider: hosted_vllm
+  model_mode: chat
+  api_base_path: "/v1"
+default: false
 ```
 
 > The `component_type` field is required for components. Missing or unrecognised values are rejected with `422`.
@@ -115,7 +132,9 @@ my-service/
 
 ```
 my-provider/
-├── metadata.yaml                    ← shared top-level with component_type (see §1.1)
+├── metadata.yaml                    ← shared top-level with component_type and optional category (see §1.1)
+├── models.yaml                      ← required for category: models (model registry)
+├── profiles.yaml                    ← required for category: models (hardware profiles)
 └── podman/
     ├── metadata.yaml                ← required
     ├── values.yaml                  ← required
@@ -336,7 +355,7 @@ pods:
     alias: MY_SERVICE_PORT                   # becomes {{ .MY_SERVICE_PORT }} in templates
 ```
 
-> See [`assets/applications/rag/podman/steps/vars_file.yaml`](assets/applications/rag/podman/steps/vars_file.yaml) for a real multi-service example.
+> See [`ai-services/assets/services/translate/podman/steps/vars_file.yaml`](ai-services/assets/services/translate/podman/steps/vars_file.yaml) for a real service example.
 
 **`containers` — expose container status:**
 
@@ -417,9 +436,8 @@ hosts:
 ```
 
 > **Reference — full steps trees:**
-> Podman: [`assets/services/chat/podman/steps/`](assets/services/chat/podman/steps/) · [`assets/services/summarize/podman/steps/`](assets/services/summarize/podman/steps/)
-> OpenShift: [`assets/services/chat/openshift/steps/`](assets/services/chat/openshift/steps/) · [`assets/services/summarize/openshift/steps/`](assets/services/summarize/openshift/steps/)
-> Application (multi-service): [`assets/applications/rag/podman/steps/`](assets/applications/rag/podman/steps/) · [`assets/applications/rag/openshift/steps/`](assets/applications/rag/openshift/steps/)
+> Podman: [`ai-services/assets/services/translate/podman/steps/`](ai-services/assets/services/translate/podman/steps/) · [`ai-services/assets/services/similarity/podman/steps/`](ai-services/assets/services/similarity/podman/steps/)
+> OpenShift: [`ai-services/assets/services/translate/openshift/steps/`](ai-services/assets/services/translate/openshift/steps/) · [`ai-services/assets/services/summarize/openshift/steps/`](ai-services/assets/services/summarize/openshift/steps/)
 
 ---
 
@@ -520,48 +538,87 @@ annotations:
 
 > The `summarize` service is API-only and routes port `6000` to the `summarize-api` upstream. See the `annotations` block in [`assets/services/summarize/podman/templates/summarize-api.yaml.tmpl`](assets/services/summarize/podman/templates/summarize-api.yaml.tmpl).
 
-### 2.4 Injected Dependency Values (Services)
+### 2.4 Injected Dependency Values & Hardware Profile Mapping (Services)
 
-When a service declares dependencies in its top-level `metadata.yaml`, the engine injects connection details for each resolved component under well-known keys inside `.Values`. These keys are **read-only** — do not define them in `values.yaml`.
+When a service declares dependencies in its top-level `metadata.yaml`, the platform resolves the requested component provider, model, and hardware profile, then automatically injects connection details and hardware parameters under well-known keys inside `.Values.<component_type>`. These keys are **read-only** — do not define them in your service's `values.yaml`.
 
-This mechanism works identically whether the resolved component is a **built-in provider** (e.g. `vllm-cpu`) or a **custom bundle component** (e.g. your own `llm--my-provider`). The injection key is always the **component type**, not the specific provider ID.
+This mechanism works dynamically across all component types (`llm`, `embedding`, `reranker`, `vector_store`, etc.) whether using **built-in providers** (e.g. `vllm-spyre`, `vllm-cpu`) or **custom bundle components** (e.g. your own `llm--my-provider`). The injection key is always the **component type**, never the specific provider ID.
 
-**LLM** (`dependencies: [{id: llm}]`)
+#### 2.4.1 Hardware Profile Resolution & Mapping
 
-| Value path | Type | Description |
-|---|---|---|
-| `.Values.llm.host` | string | Hostname of the running LLM pod. |
-| `.Values.llm.port` | string | Container port (default `8000`). |
-| `.Values.llm.model` | string | Served model name. |
-| `.Values.llm.maxModelLen` | int | Maximum token context length. |
-| `.Values.llm.maxBatchSize` | int | Maximum concurrent batch size. |
-| `.Values.llm.apiKey` | string | Optional API key (empty string when not set). |
-| `.Values.llm.instanceSlug` | string | Instance slug of the resolved LLM component. |
+For model components (`category: models`), the model server parameters and hardware sizing are governed by hardware profiles defined in the provider's `profiles.yaml`.
 
-**Embedding** (`dependencies: [{id: embedding}]`)
+**Resolution Order:**
+At deploy time, the active hardware profile is resolved in the following priority order:
+1. **User Selection / Override**: Profile explicitly chosen by the user at deployment time.
+2. **Service Recommendation**: Profile recommended for that model in the service's `metadata.yaml` `models:` contract.
+3. **Model Default**: The model's `default_profile` declared in `models.yaml`.
+4. **Provider Default**: The provider's default profile marked `default: true` in `profiles.yaml`.
 
-| Value path | Type | Description |
-|---|---|---|
-| `.Values.embedding.host` | string | Hostname of the embedding pod. |
-| `.Values.embedding.port` | string | Container port (default `8001`). |
-| `.Values.embedding.model` | string | Served embedding model name. |
-| `.Values.embedding.maxModelLen` | int | Maximum sequence length. |
+**Automatic Value Flattening & Injection:**
+All parameters defined in the chosen profile's `params` map in `profiles.yaml` are flattened and merged directly into `.Values.<component_type>.*`. This includes context sizes, batch limits, memory allocations, and accelerator configurations.
 
-**Reranker** (`dependencies: [{id: reranker}]`)
+#### 2.4.2 Injected Values Reference
+
+**Model Components (`llm`, `embedding`, `reranker`, etc.)**
 
 | Value path | Type | Description |
 |---|---|---|
-| `.Values.reranker.host` | string | Hostname of the reranker pod. |
-| `.Values.reranker.port` | string | Container port (default `8002`). |
-| `.Values.reranker.model` | string | Served reranker model name. |
+| `.Values.<type>.host` | string | Hostname/DNS of the running model server or LiteLLM gateway proxy. |
+| `.Values.<type>.port` | string / int | Service/container port (e.g. `8000` for LLM, `8001` for embedding, `8002` for reranker). |
+| `.Values.<type>.model` | string | Full served model identifier (e.g. `ibm-granite/granite-4.1-8b-fp8`). |
+| `.Values.<type>.profile` | string | ID of the resolved hardware profile (e.g. `compact-4k`, `standard`, `balanced`). |
+| `.Values.<type>.maxModelLen` | int | Maximum token context window size from profile `params.maxModelLen`. |
+| `.Values.<type>.maxBatchSize` | int | Maximum concurrent batch size from profile `params.maxBatchSize`. |
+| `.Values.<type>.maxNumBatchedTokens` | int | Maximum batched tokens from profile `params.maxNumBatchedTokens`. |
+| `.Values.<type>.shmSize` | string | Shared memory size allocated to inference container (e.g. `"2Gi"`). |
+| `.Values.<type>.resources.memory` | int | RAM in bytes allocated to the model server from profile resources. |
+| `.Values.<type>.resources.accelerators` | map[string]int | Accelerator card allocations (e.g. `ibm.com/spyre_pf: 2`). |
+| `.Values.<type>.apiKey` | string | Per-application virtual API key generated for secure gateway access (empty if unauthenticated). |
+| `.Values.<type>.instanceSlug` | string | Unique instance slug of the resolved component. |
 
-**Vector store** (`dependencies: [{id: vector_store}]`)
+**Infrastructure Components (`vector_store`, etc.)**
 
 | Value path | Type | Description |
 |---|---|---|
-| `.Values.vector_store.host` | string | Hostname of the vector-store pod. |
-| `.Values.vector_store.port` | string | Container port (default `9200` for OpenSearch). |
+| `.Values.vector_store.host` | string | Hostname of the vector-store pod (e.g. `opensearch`). |
+| `.Values.vector_store.port` | string / int | Container port (e.g. `9200` for OpenSearch). |
 | `.Values.vector_store.instanceSlug` | string | Instance slug of the resolved vector-store component. |
+| `.Values.vector_store.auth.username` | string | Injected database username (if authentication enabled). |
+| `.Values.vector_store.auth.password` | string | Injected database password (if authentication enabled). |
+
+#### 2.4.3 Example: Consuming Injected Model Values in Service Templates
+
+Below is an example of a service pod template (`my-service.yaml.tmpl`) dynamically consuming injected model and profile values:
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: my-service-{{ .InstanceSlug }}
+  labels:
+    ai-services.io/template: "{{ .TemplateID }}"
+    ai-services.io/instance: "{{ .InstanceSlug }}"
+spec:
+  containers:
+    - name: api
+      image: "quay.io/my-org/my-ai-service:latest"
+      env:
+        # LiteLLM Proxy or Model Inference endpoint
+        - name: MODEL_ENDPOINT
+          value: "http://{{ .Values.llm.host }}:{{ .Values.llm.port }}/v1"
+        - name: MODEL_NAME
+          value: "{{ .Values.llm.model }}"
+        - name: MODEL_PROFILE
+          value: "{{ .Values.llm.profile }}"
+        # Pass context length dynamically from resolved hardware profile
+        - name: MAX_CONTEXT_TOKENS
+          value: "{{ .Values.llm.maxModelLen }}"
+        {{- if .Values.llm.apiKey }}
+        - name: API_KEY
+          value: "{{ .Values.llm.apiKey }}"
+        {{- end }}
+```
 
 > **Custom components work the same way.** The injection key is always the component **type** (`llm`, `embedding`, `reranker`, `vector_store`), never the provider ID. Your service template needs no changes to work with built-in or custom components interchangeably.
 

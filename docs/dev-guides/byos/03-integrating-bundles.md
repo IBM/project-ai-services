@@ -266,6 +266,14 @@ curl -s https://<catalog-backend-endpoint>/api/v1/services \
 # "similarity"
 # "summarize"
 # "my-service"   ← your custom service
+
+# Inspect deploy options and model recommendations for your custom service:
+curl -s https://<catalog-backend-endpoint>/api/v1/services/my-service/deploy-options \
+  -H "Authorization: Bearer $(cat token.txt)" | jq '.components[].providers[].recommendations'
+
+# If you uploaded a custom model component provider:
+curl -s https://<catalog-backend-endpoint>/api/v1/catalog/models?component_type=llm \
+  -H "Authorization: Bearer $(cat token.txt)" | jq '.[].id'
 ```
 
 ---
@@ -287,6 +295,16 @@ Common causes:
 - `metadata.yaml` is missing from the archive root.
 - A required field (`id`, `type`, `version`, or `component_type` for components) is missing.
 - The `catalog_id` matches a reserved built-in ID (see [Reserved IDs](01-overview.md#reserved-ids)).
+- **Service model recommendations error**:
+  - `componentType` is not declared in service `dependencies`.
+  - Declared `provider` does not exist for that component type.
+  - Recommended `model` is not found in the provider's `models.yaml`.
+  - Recommended `profile` is not valid for that model or provider.
+- **Model component bundle error (`category: models`)**:
+  - `litellm` section is missing or has invalid `api_base_path` (must start with `/`).
+  - `models.yaml` is missing from the archive root or is empty.
+  - `profiles.yaml` is missing from the archive root or is empty.
+  - A model in `models.yaml` references a profile not defined in `profiles.yaml`.
 - The `podman/metadata.yaml` or `values.yaml` is missing.
 - A template file has a syntax error.
 
@@ -298,12 +316,18 @@ Run `bundle validate` first to catch errors before uploading:
 
 **Bundle rejected with `409 Conflict` on `bundle update` or `bundle delete`**
 
-A running service or component is using this bundle's `catalog_id`. Stop or delete the running application first:
+A running service, application component, or standalone model instance is currently using this bundle's `catalog_id`. Stop or delete all active workloads first:
 
 ```bash
+# Check running applications:
 ./bin/ai-services application ps
 ./bin/ai-services application delete <app-name>
-# Then retry the update or delete
+
+# If it is a model component bundle, check running standalone model instances:
+./bin/ai-services model ps
+./bin/ai-services model delete <model-name>
+
+# Then retry the bundle update or delete
 ```
 
 **Custom service does not appear in the UI after upload**
