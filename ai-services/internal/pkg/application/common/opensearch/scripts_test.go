@@ -56,6 +56,7 @@ func TestCreateIndexScriptUpgradesLegacyMapping(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Output: [2,false,true,768]
 	out := runScriptFragment(t, mappingFragment(t, dir)+`echo "$MAPPING" | jq -c '[._meta.schema_version, (.properties | has("metadata")), (.properties | has("doc_id")), .properties.embedding.dimension]'`)
 	if out != "[2,false,true,768]" {
 		t.Fatalf("unexpected upgraded mapping summary: %s", out)
