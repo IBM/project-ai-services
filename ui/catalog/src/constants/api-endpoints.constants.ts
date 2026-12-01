@@ -68,5 +68,6 @@ export const MODEL_MANAGEMENT_ENDPOINTS = {
   LIST_MODELS: "/models",
   CREATE_MODEL: "/models",
   GET_MODEL: (id: string) => `/models/${id}`,
+  DELETE_MODEL: (id: string) => `/models/${id}`,
   GENERATE_MODEL_KEY: (id: string) => `/models/${id}/keys`,
 };
