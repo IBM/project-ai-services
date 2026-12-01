@@ -12,6 +12,7 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/runtime/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/utils"
 	workerconstants "github.com/project-ai-services/ai-services/internal/pkg/worker/constants"
+	"github.com/project-ai-services/ai-services/internal/pkg/worker/registry"
 	workerroutes "github.com/project-ai-services/ai-services/internal/pkg/worker/routes"
 	"github.com/project-ai-services/ai-services/internal/pkg/worker/stream"
 )
@@ -50,29 +51,17 @@ var liteLLMIngressAddr = func(ctx context.Context, runtimeType types.RuntimeType
 }
 
 // liteLLMEgressEnabled reports whether a worker needs the LiteLLM egress route: every remote worker
-// that runs a Caddy, whatever the runtime of the worker or of the control plane. The co-located
-// local worker shares the control plane's network, and an OpenShift worker without a Caddy Route
-// has nowhere to register it.
+// that runs a Caddy, whatever the runtime of the worker or of the control plane. Such a worker
+// holds a private ingress host (see registry.IngressHost). The co-located local worker shares the
+// control plane's network and holds none.
 func (g *Gateway) liteLLMEgressEnabled(workerName string) bool {
 	if strings.EqualFold(workerName, workerconstants.LocalWorkerName) {
 		return false
 	}
 
-	rt, ok := g.registry.WorkerRuntimeType(workerName)
-	if !ok {
-		return false
-	}
+	meta, ok := g.registry.WorkerMetadata(workerName)
 
-	switch rt {
-	case types.RuntimeTypePodman.String():
-		return true
-	case types.RuntimeTypeOpenShift.String():
-		meta, _ := g.registry.WorkerMetadata(workerName)
-
-		return meta[workerconstants.MetaKeyPrivateIngressHost] != ""
-	default:
-		return false
-	}
+	return ok && registry.IngressHost(workerName, meta) != ""
 }
 
 // registerLiteLLMEgress registers the LiteLLM egress route on the worker's Caddy so services on

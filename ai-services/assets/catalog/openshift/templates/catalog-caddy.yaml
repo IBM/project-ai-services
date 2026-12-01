@@ -1,12 +1,12 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ .Values.appName }}--caddy
+  name: caddy
   labels:
     ai-services.io/application: {{ .Release.Name }}
     ai-services.io/template: {{ .Chart.Name }}
     ai-services.io/version: {{ default .Chart.AppVersion | quote }}
-    ai-services.io/component: {{ .Values.appName }}--caddy
+    ai-services.io/component: caddy
 spec:
   replicas: 1
   # gateway-pki and caddy-catalog are ReadWriteOnce, so the old pod must release them first.
@@ -15,14 +15,14 @@ spec:
   selector:
     matchLabels:
       ai-services.io/application: {{ .Release.Name }}
-      ai-services.io/component: {{ .Values.appName }}--caddy
+      ai-services.io/component: caddy
   template:
     metadata:
       labels:
         ai-services.io/application: {{ .Release.Name }}
         ai-services.io/template: {{ .Chart.Name }}
         ai-services.io/version: {{ default .Chart.AppVersion | quote }}
-        ai-services.io/component: {{ .Values.appName }}--caddy
+        ai-services.io/component: caddy
     spec:
       automountServiceAccountToken: false
       # The control-plane Caddy dials each worker's Route host to reach its models. Where the
@@ -48,17 +48,13 @@ spec:
                 matchLabels:
                   ai-services.io/application: {{ .Release.Name }}
                   ai-services.io/component: catalog-backend
-      containers:
-        - name: caddy
+      initContainers:
+        # Caddy reads ca.crt of the :9443 ingress when it loads its config, so it cannot start
+        # before the catalog backend has generated the gateway PKI. Block here instead of
+        # crash-looping the Caddy container.
+        - name: wait-for-gateway-pki
           image: "{{ .Values.caddy.image }}"
           imagePullPolicy: IfNotPresent
-          # Caddy reads ca.crt of the :9443 ingress when it loads its config, so it cannot start
-          # before the catalog backend has generated the gateway PKI. Wait for it instead of
-          # crash-looping.
-          #
-          # /usr/bin/caddy carries a file capability (cap_net_bind_service) that the restricted SCC
-          # refuses to exec (the capability is not in the bounding set). Every port used here is
-          # above 1024, so a copy without the capability is run instead.
           command: ["/bin/sh", "-c"]
           args:
             - |
@@ -66,20 +62,29 @@ spec:
                 echo "waiting for /data/gateway-pki/ca.crt: the catalog backend has not generated the PKI yet"
                 sleep 2
               done
-              # --- reset stale autosave
-              # --resume makes Caddy load /config/caddy/autosave.json instead of the Caddyfile once
-              # that file exists, so a changed Caddyfile (an upgrade) would never take effect. When
-              # the Caddyfile differs from the one applied on the last start, drop the autosave so
-              # the new one loads. Routes registered at runtime are lost with it.
-              mkdir -p /config/caddy
-              if [ -f /config/caddy/autosave.json ] && [ "$(cat /config/caddy/Caddyfile.applied 2>/dev/null)" != "$(cat /etc/caddy/Caddyfile)" ]; then
-                echo "the Caddyfile changed since the last start: discarding the saved config"
-                rm -f /config/caddy/autosave.json
-              fi
-              cp /etc/caddy/Caddyfile /config/caddy/Caddyfile.applied
-              # --- end reset stale autosave
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: gateway-pki
+              mountPath: /data/gateway-pki
+              subPath: public
+              readOnly: true
+      containers:
+        - name: caddy
+          image: "{{ .Values.caddy.image }}"
+          imagePullPolicy: IfNotPresent
+          # /usr/bin/caddy carries a file capability (cap_net_bind_service) that the restricted SCC
+          # refuses to exec (the capability is not in the bounding set). Every port used here is
+          # above 1024, so a copy without the capability is run instead.
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
               cp /usr/bin/caddy /tmp/caddy
               exec /tmp/caddy run --config /etc/caddy/Caddyfile --adapter caddyfile --resume
+          # The arbitrary UID the restricted SCC assigns has no writable $HOME, so point Caddy's
+          # config and data directories at the mounted volumes.
           env:
             - name: XDG_CONFIG_HOME
               value: /config
@@ -106,16 +111,6 @@ spec:
             limits:
               memory: "{{ .Values.caddy.resources.limits.memory }}"
               cpu: "{{ .Values.caddy.resources.limits.cpu }}"
-          # Caddy only listens once the gateway PKI exists, which can take a while after a fresh
-          # install. The startup probe allows up to 10 minutes and holds liveness off until then.
-          startupProbe:
-            httpGet:
-              path: /health
-              port: 8080
-              scheme: HTTP
-            periodSeconds: 5
-            timeoutSeconds: 3
-            failureThreshold: 120
           livenessProbe:
             httpGet:
               path: /health
@@ -141,8 +136,6 @@ spec:
               mountPath: /config
             - name: caddy-data
               mountPath: /data
-            - name: caddy-tmp
-              mountPath: /tmp
             # Mount only the public/ subdirectory to keep the root CA private key (ca.key) out of
             # the Caddy container. Holds ca.crt, server.crt and the encrypted server.key.
             - name: gateway-pki
@@ -156,13 +149,11 @@ spec:
       volumes:
         - name: caddyfile
           configMap:
-            name: {{ .Values.appName }}--caddy
+            name: caddy
         - name: caddy-config
           persistentVolumeClaim:
             claimName: caddy-catalog
         - name: caddy-data
-          emptyDir: {}
-        - name: caddy-tmp
           emptyDir: {}
         - name: gateway-pki
           persistentVolumeClaim:

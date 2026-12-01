@@ -1,6 +1,6 @@
 {{- if .Values.caddy.enabled }}
 # Who may reach the worker's Caddy pod. The worker pod's own traffic is not affected: this selects
-# only the ai-services--caddy pod and limits ingress.
+# only the caddy pod and limits ingress.
 #
 #   :9443  the private mTLS ingress, reached through the passthrough Route: the OpenShift router
 #          only. Caddy still requires and verifies the control plane's client certificate.
@@ -12,7 +12,7 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: {{ .Values.appName }}--caddy
+  name: caddy
   labels:
     ai-services.io/application: {{ .Release.Name }}
     ai-services.io/template: {{ .Chart.Name }}
@@ -21,7 +21,7 @@ spec:
   podSelector:
     matchLabels:
       ai-services.io/application: {{ .Release.Name }}
-      ai-services.io/component: {{ .Values.appName }}--caddy
+      ai-services.io/component: caddy
   policyTypes:
     - Ingress
   ingress:

@@ -2,12 +2,12 @@
 #
 # NetworkPolicies are additive: a pod is reachable if ANY policy selecting it allows the traffic.
 # The control-plane Caddy Admin API (:2019) is unauthenticated, so the "same namespace" allow rule
-# below must not select the ai-services--caddy pod, or it would reopen :2019 to every pod here. The
-# ai-services--caddy pod is governed only by the ai-services--caddy-admin policy.
+# below must not select the caddy pod, or it would reopen :2019 to every pod here. The
+# caddy pod is governed only by the caddy-admin policy.
 #
 # Verify after install (an unrelated pod must time out, catalog-backend must succeed):
 #   oc run np-test -n <ns> --rm -it --restart=Never --image=<any image with curl> -- \
-#     curl -m 5 -s -o /dev/null -w '%{http_code}\n' http://ai-services--caddy:2019/config/
+#     curl -m 5 -s -o /dev/null -w '%{http_code}\n' http://caddy:2019/config/
 #
 # A NetworkPolicy cannot tell a pod from the catalog backend from any other pod that carries its
 # labels, so anyone who may create pods in this namespace can reach :2019 by copying them. Do not
@@ -42,7 +42,7 @@ spec:
       - key: ai-services.io/component
         operator: NotIn
         values:
-          - {{ .Values.appName }}--caddy
+          - caddy
   policyTypes:
     - Ingress
   ingress:

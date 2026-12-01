@@ -41,7 +41,7 @@ func TestLiteLLMEgressEnabled(t *testing.T) {
 	}
 
 	register("pw", "podman", map[string]string{workerconstants.MetaKeyDomainSuffix: "10.0.0.5.nip.io"})
-	register("ow", "openshift", map[string]string{workerconstants.MetaKeyPrivateIngressHost: "caddy-ns.apps.example.com"})
+	register("ow", "openshift", map[string]string{workerconstants.MetaKeyClusterHost: "caddy-ns.apps.example.com"})
 	register("ow-nocaddy", "openshift", map[string]string{})
 
 	for _, cpRuntime := range []types.RuntimeType{types.RuntimeTypePodman, types.RuntimeTypeOpenShift} {
@@ -99,7 +99,7 @@ func TestRegisterLiteLLMEgress_UsesControlPlaneAddress(t *testing.T) {
 	origProxy, origAddr := proxyFor, liteLLMIngressAddr
 	proxyFor = func(*Gateway, string) proxy.ProxyManager { return rp }
 	liteLLMIngressAddr = func(context.Context, types.RuntimeType) (string, string, error) {
-		return "ai-services--caddy-ns.apps.example.com", "443", nil
+		return "caddy-ns.apps.example.com", "443", nil
 	}
 	t.Cleanup(func() { proxyFor, liteLLMIngressAddr = origProxy, origAddr })
 
@@ -113,8 +113,8 @@ func TestRegisterLiteLLMEgress_UsesControlPlaneAddress(t *testing.T) {
 
 	assert.Empty(t, errCh)
 	if assert.Len(t, rp.egress, 1) {
-		assert.Equal(t, "ai-services--caddy-ns.apps.example.com:443", rp.egress[0].DialUpstream)
-		assert.Equal(t, "ai-services--caddy-ns.apps.example.com", rp.egress[0].ServerName)
+		assert.Equal(t, "caddy-ns.apps.example.com:443", rp.egress[0].DialUpstream)
+		assert.Equal(t, "caddy-ns.apps.example.com", rp.egress[0].ServerName)
 	}
 }
 

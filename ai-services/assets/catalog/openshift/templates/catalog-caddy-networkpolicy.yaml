@@ -4,7 +4,7 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: {{ .Values.appName }}--caddy-admin
+  name: caddy-admin
   labels:
     ai-services.io/application: {{ .Release.Name }}
     ai-services.io/template: {{ .Chart.Name }}
@@ -13,7 +13,7 @@ spec:
   podSelector:
     matchLabels:
       ai-services.io/application: {{ .Release.Name }}
-      ai-services.io/component: {{ .Values.appName }}--caddy
+      ai-services.io/component: caddy
   policyTypes:
     - Ingress
   ingress:

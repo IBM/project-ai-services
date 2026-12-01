@@ -92,7 +92,7 @@ func TestCatalogChartCaddyfile(t *testing.T) {
 	cm, ok := find(out, "catalog-caddy-configmap.yaml")
 	require.True(t, ok)
 	assert.Contains(t, cm, "admin 0.0.0.0:2019")
-	assert.Contains(t, cm, "reverse_proxy litellm:")
+	assert.NotContains(t, cm, "litellm", "LiteLLM is registered at runtime, as on Podman")
 	assert.NotContains(t, cm, "{{")
 }
 
@@ -164,7 +164,7 @@ func TestWorkerChartNetworkPolicy(t *testing.T) {
 	require.Len(t, nps, 1)
 	np := nps[0]
 
-	assert.Equal(t, "ai-services--caddy", np.Spec.PodSelector.MatchLabels["ai-services.io/component"])
+	assert.Equal(t, "caddy", np.Spec.PodSelector.MatchLabels["ai-services.io/component"])
 	assert.Equal(t, []string{"Ingress"}, np.Spec.PolicyTypes, "an Ingress policy that selects the pod denies all other ingress")
 
 	byPort := map[int][]string{}
@@ -214,14 +214,11 @@ func TestWorkerChartDeployment(t *testing.T) {
 	// Caddy runs in its own pod, so the worker pod has no Caddy container.
 	assert.NotContains(t, w, "- name: caddy\n")
 
-	// The token is mounted for the worker container only, never for the Caddy pod.
-	assert.Contains(t, w, "automountServiceAccountToken: false")
-	assert.Equal(t, 1, strings.Count(w, "name: sa-token\n              mountPath"), "exactly one container mounts the token")
-
 	c, ok := find(out, "worker-caddy-deployment.yaml")
 	require.True(t, ok)
 	assert.Regexp(t, `(?m)^  strategy:\n    type: Recreate`, c)
-	assert.NotContains(t, c, "sa-token", "the Caddy pod has no service account token")
+	assert.Contains(t, c, "automountServiceAccountToken: false", "the Caddy pod has no service account token")
+	assert.Contains(t, c, "initContainers:", "the Caddy pod waits for the worker TLS files in an init container")
 
 	// worker-tls is ReadWriteOnce: the Caddy pod must be scheduled on the worker's node.
 	assert.Contains(t, c, "requiredDuringSchedulingIgnoredDuringExecution")
@@ -255,8 +252,8 @@ func TestCatalogChartNetworkPolicies(t *testing.T) {
 		e := allow.Spec.PodSelector.MatchExpressions[0]
 		assert.Equal(t, "ai-services.io/component", e.Key)
 		assert.Equal(t, "NotIn", e.Operator)
-		assert.Equal(t, []string{"ai-services--caddy"}, e.Values,
-			"policies are additive: selecting ai-services--caddy here would reopen :2019 to every pod")
+		assert.Equal(t, []string{"caddy"}, e.Values,
+			"policies are additive: selecting caddy here would reopen :2019 to every pod")
 	})
 
 	t.Run("the Caddy policy gives :2019 to the backend alone and :9443 to the router", func(t *testing.T) {
@@ -265,32 +262,6 @@ func TestCatalogChartNetworkPolicies(t *testing.T) {
 		assert.Contains(t, cb, "ai-services.io/component: catalog-backend")
 		assert.Contains(t, cb, "policy-group.network.openshift.io/host-network")
 	})
-}
-
-// TestCaddyResetsStaleAutosave guards the --resume upgrade path. With --resume Caddy loads its
-// autosave instead of the Caddyfile once the autosave exists, so without this step a changed
-// Caddyfile (a security fix, say) would never apply to an installed Caddy.
-func TestCaddyResetsStaleAutosave(t *testing.T) {
-	workerOut := render(t, true, "worker/openshift", map[string]any{"caddy": map[string]any{"enabled": true}})
-	catalogOut := render(t, false, "catalog/openshift", nil)
-
-	workerYAML, _ := find(workerOut, "worker-caddy-deployment.yaml")
-	catalogYAML, _ := find(catalogOut, "catalog-caddy.yaml")
-	cases := map[string]string{"worker": workerYAML, "catalog": catalogYAML}
-
-	for name, manifest := range cases {
-		t.Run(name, func(t *testing.T) {
-			require.NotEmpty(t, manifest)
-
-			reset := strings.Index(manifest, "rm -f /config/caddy/autosave.json")
-			start := strings.Index(manifest, "exec /tmp/caddy run")
-			require.NotEqual(t, -1, reset, "no autosave reset")
-			require.NotEqual(t, -1, start)
-			assert.Less(t, reset, start, "the autosave must be dropped before Caddy starts")
-			assert.Contains(t, manifest, "/config/caddy/Caddyfile.applied")
-			assert.Contains(t, manifest, "--resume", "runtime-registered routes still survive a restart that changes nothing")
-		})
-	}
 }
 
 func TestCatalogChartCaddyHostAliases(t *testing.T) {

@@ -1,7 +1,3 @@
-# appName prefixes the Caddy resource names (<appName>--caddy), as on Podman. The CLI sets it from
-# the app-name constants.
-appName: ai-services
-
 worker:
   image: icr.io/ai-services-cicd/ai-services:v0.0.537
   runtime: "openshift"
@@ -23,7 +19,7 @@ worker:
 # worker and the control plane:
 #   - ingress :9443 (mTLS)  control plane -> passthrough Route -> Caddy -> model predictor
 #   - egress  :8080 (http)  service on this cluster -> Caddy -> mTLS -> control plane (LiteLLM)
-#   - admin   :2019         worker -> Caddy Admin API (route registration), through the ai-services--caddy Service
+#   - admin   :2019         worker -> Caddy Admin API (route registration), through the caddy Service
 caddy:
   image: icr.io/ai-services-cicd/caddy:v2.11.8-2
   # enabled deploys the Caddy pod, Service, Route, PVC and ConfigMap. `worker join` sets it. The

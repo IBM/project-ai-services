@@ -82,7 +82,6 @@ func prepareValues(tp templates.Template, opts workertypes.OpenshiftWorkerOption
 	argParams := map[string]string{
 		workerconstants.ArgParamWorkerToken:       opts.Token,
 		workerconstants.ArgParamWorkerGatewayAddr: opts.GatewayAddr,
-		workerconstants.ArgParamAppName:           workerconstants.WorkerAppName,
 	}
 
 	if opts.CaddyEnabled {

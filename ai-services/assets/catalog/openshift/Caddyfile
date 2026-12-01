@@ -1,7 +1,7 @@
 {
     # The Admin API is unauthenticated and, on a wildcard address, Caddy does not check the
     # Host header, so the only thing limiting who can use it is the NetworkPolicy
-    # (ai-services--caddy-admin): the catalog backend is the sole allowed client.
+    # (caddy-admin): the catalog backend is the sole allowed client.
     admin 0.0.0.0:2019
 
     # Caddy otherwise opens :80 to redirect HTTP to HTTPS for the :9443 TLS server. The
@@ -25,12 +25,6 @@
 :9443 {
     handle /internal/health {
         respond "OK" 200
-    }
-
-    # LiteLLM for services on remote workers. The worker's egress route keeps the prefix, this
-    # strips it. It is static because LiteLLM is a fixed Service of this release.
-    handle_path /litellm/* {
-        reverse_proxy litellm:{{ .Values.litellm.port }}
     }
 
     tls {

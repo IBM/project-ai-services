@@ -41,6 +41,7 @@ import (
 	bundlesvc "github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/bundle"
 	dbrepo "github.com/project-ai-services/ai-services/internal/pkg/catalog/db/repository"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
+	"github.com/project-ai-services/ai-services/internal/pkg/runtime/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/vars"
 	workerConstants "github.com/project-ai-services/ai-services/internal/pkg/worker/constants"
 	"github.com/project-ai-services/ai-services/internal/pkg/worker/gateway"
@@ -136,6 +137,16 @@ func (a *APIserver) Start(ctx context.Context) error {
 		return fmt.Errorf("failed to start worker gateway: %w", err)
 	}
 	logger.InfofCtx(ctx, "Worker gateway started on %s", gatewayAddr)
+
+	// On OpenShift the Caddy Admin API is reachable from this pod only, so the LiteLLM ingress
+	// route is registered here rather than by the CLI (as it is on Podman).
+	if vars.RuntimeFactory.GetRuntimeType() == types.RuntimeTypeOpenShift {
+		go func() {
+			if err := registerLiteLLMIngress(ctx); err != nil && ctx.Err() == nil {
+				logger.ErrorfCtx(ctx, "failed to register the LiteLLM ingress route: %v", err)
+			}
+		}()
+	}
 
 	r := CreateRouter(a.authService, a.tokenManager, a.blacklist, a.applicationService, a.workerRegistry, a.workerRepository, a.workerGatewayPort, a.datasourceService, a.bundleService, a.catalogProvider, a.modelService)
 

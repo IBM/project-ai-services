@@ -37,7 +37,7 @@ func TestPrepareValues(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "true", tp.overrides[workerconstants.ArgParamCaddyEnabled])
 		assert.Equal(t, "tok", tp.overrides[workerconstants.ArgParamWorkerToken])
-		assert.Len(t, tp.overrides, 4, "only the token, gateway address, app name and caddy.enabled are passed: no worker name, no domain")
+		assert.Len(t, tp.overrides, 3, "only the token, gateway address and caddy.enabled are passed: no worker name, no domain")
 	})
 
 	t.Run("the local worker has no Caddy", func(t *testing.T) {

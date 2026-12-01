@@ -117,7 +117,7 @@ func runRegistrationLoop(ctx context.Context, rt runtime.Runtime, pr *workercadd
 	var ingressHost string
 
 	if rt.Type() == types.RuntimeTypeOpenShift && pr != nil {
-		host, err := waitForRouteHost(ctx, rt, workerconstants.WorkerCaddyRouteName)
+		host, err := waitForRouteHost(ctx, rt, workerconstants.OpenShiftCaddyName)
 		if err != nil {
 			return fmt.Errorf("worker join: %w", err)
 		}
@@ -228,7 +228,7 @@ func registerMetadata(ctx context.Context, rt types.RuntimeType, ingressHost str
 	if rt == types.RuntimeTypeOpenShift {
 		meta := map[string]string{}
 		if ingressHost != "" {
-			meta[workerconstants.MetaKeyPrivateIngressHost] = ingressHost
+			meta[workerconstants.MetaKeyClusterHost] = ingressHost
 			meta[workerconstants.MetaKeyPrivateIngressPort] = strconv.Itoa(workerconstants.OpenShiftRoutePort)
 		}
 

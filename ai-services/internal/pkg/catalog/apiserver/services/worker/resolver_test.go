@@ -32,7 +32,7 @@ func TestPrivateIngressHost(t *testing.T) {
 	reg := metaRegistry{
 		meta: map[string]map[string]string{
 			"pw": {workerconstants.MetaKeyDomainSuffix: "example.com"},
-			"ow": {workerconstants.MetaKeyPrivateIngressHost: "worker-caddy-ns.apps.example.com"},
+			"ow": {workerconstants.MetaKeyClusterHost: "worker-caddy-ns.apps.example.com"},
 			"nr": {},
 		},
 		runtimes: map[string]string{"pw": "podman", "ow": "openshift", "nr": "openshift"},

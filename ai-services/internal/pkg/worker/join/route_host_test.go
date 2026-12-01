@@ -47,7 +47,7 @@ func fastPoll(t *testing.T, timeout time.Duration) {
 }
 
 func TestWaitForRouteHost(t *testing.T) {
-	name := workerconstants.WorkerCaddyRouteName
+	name := workerconstants.OpenShiftCaddyName
 
 	t.Run("returns the host the cluster assigned", func(t *testing.T) {
 		fastPoll(t, time.Second)
@@ -132,7 +132,7 @@ func TestRegisterMetadata(t *testing.T) {
 		meta := registerMetadata(context.Background(), types.RuntimeTypeOpenShift, "worker-caddy-ns.apps.example.com")
 
 		assert.Equal(t, map[string]string{
-			workerconstants.MetaKeyPrivateIngressHost: "worker-caddy-ns.apps.example.com",
+			workerconstants.MetaKeyClusterHost:        "worker-caddy-ns.apps.example.com",
 			workerconstants.MetaKeyPrivateIngressPort: "443",
 		}, meta)
 	})

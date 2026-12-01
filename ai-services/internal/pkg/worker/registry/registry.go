@@ -195,7 +195,7 @@ func (r *Registry) Register(ctx context.Context, workerName, runtimeType string,
 // (an OpenShift worker reads it from its Route), or <name>.<domain suffix> for a Podman worker.
 // It returns "" for a worker that has none, such as the co-located local worker.
 func IngressHost(workerName string, metadata map[string]string) string {
-	if host := metadata[workerconstants.MetaKeyPrivateIngressHost]; host != "" {
+	if host := metadata[workerconstants.MetaKeyClusterHost]; host != "" {
 		return strings.ToLower(host)
 	}
 

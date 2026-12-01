@@ -3,16 +3,16 @@ kind: Service
 metadata:
   # The Service name is the host LiteLLM uses to reach the private egress, and the host of
   # CADDY_ADMIN_URL on catalog-backend.
-  name: {{ .Values.appName }}--caddy
+  name: caddy
   labels:
     ai-services.io/application: {{ .Release.Name }}
     ai-services.io/template: {{ .Chart.Name }}
     ai-services.io/version: {{ default .Chart.AppVersion | quote }}
-    ai-services.io/component: {{ .Values.appName }}--caddy
+    ai-services.io/component: caddy
 spec:
   selector:
     ai-services.io/application: {{ .Release.Name }}
-    ai-services.io/component: {{ .Values.appName }}--caddy
+    ai-services.io/component: caddy
   ports:
     # ingress: mTLS from remote workers, reached through the passthrough Route.
     - name: ingress

@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"crypto/tls"
 	"github.com/google/uuid"
 	"github.com/project-ai-services/ai-services/assets"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/db/models"
@@ -26,7 +27,6 @@ import (
 	workerconstants "github.com/project-ai-services/ai-services/internal/pkg/worker/constants"
 	workerpb "github.com/project-ai-services/ai-services/internal/pkg/worker/proto"
 	"github.com/project-ai-services/ai-services/internal/pkg/worker/registry"
-	"crypto/tls"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -783,7 +783,7 @@ func TestSignWorkerCSR_IgnoresCSRSANs(t *testing.T) {
 
 func TestWorkerCertDNSNames(t *testing.T) {
 	meta := map[string]string{workerconstants.MetaKeyDomainSuffix: "10.0.0.5.nip.io"}
-	routeMeta := map[string]string{workerconstants.MetaKeyPrivateIngressHost: "ai-services--caddy-ns.apps.example.com"}
+	routeMeta := map[string]string{workerconstants.MetaKeyClusterHost: "caddy-ns.apps.example.com"}
 
 	tests := []struct {
 		name    string
@@ -794,10 +794,10 @@ func TestWorkerCertDNSNames(t *testing.T) {
 		{"podman with domain suffix", types.RuntimeTypePodman, meta, []string{"w1.10.0.0.5.nip.io"}},
 		{"podman without domain suffix", types.RuntimeTypePodman, map[string]string{}, nil},
 		{"podman nil metadata", types.RuntimeTypePodman, nil, nil},
-		{"openshift with its Route host", types.RuntimeTypeOpenShift, routeMeta, []string{"ai-services--caddy-ns.apps.example.com"}},
+		{"openshift with its Route host", types.RuntimeTypeOpenShift, routeMeta, []string{"caddy-ns.apps.example.com"}},
 		{"openshift without a Caddy Route", types.RuntimeTypeOpenShift, map[string]string{}, nil},
 		{"openshift ignores the podman domain suffix", types.RuntimeTypeOpenShift, meta, nil},
-		{"openshift with a wildcard host", types.RuntimeTypeOpenShift, map[string]string{workerconstants.MetaKeyPrivateIngressHost: "*.example.com"}, nil},
+		{"openshift with a wildcard host", types.RuntimeTypeOpenShift, map[string]string{workerconstants.MetaKeyClusterHost: "*.example.com"}, nil},
 		{"podman with wildcard domain suffix", types.RuntimeTypePodman, map[string]string{workerconstants.MetaKeyDomainSuffix: "*.example.com"}, nil},
 		{"podman with leading dot domain suffix", types.RuntimeTypePodman, map[string]string{workerconstants.MetaKeyDomainSuffix: ".example.com"}, nil},
 	}

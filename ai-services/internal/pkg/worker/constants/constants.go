@@ -46,6 +46,10 @@ const (
 	// WorkerCaddyPodName is the name of the Caddy reverse-proxy pod.
 	WorkerCaddyPodName = WorkerAppName + "--caddy"
 
+	// OpenShiftCaddyName is the name of the Caddy Deployment, Service and Route on OpenShift, in
+	// both the catalog and the worker release. The namespace already scopes it to the app.
+	OpenShiftCaddyName = "caddy"
+
 	// WorkerPodName is the name of the Pod running the worker gRPC stream service.
 	WorkerPodName = "ai-services--worker"
 
@@ -76,18 +80,14 @@ const (
 	// (<workerName>.<domainSuffix>) as a SAN in the worker's certificate. Podman workers only.
 	MetaKeyDomainSuffix = "domainSuffix"
 
-	// MetaKeyPrivateIngressHost is the worker metadata key for the host of the worker's own Caddy
+	// MetaKeyClusterHost is the worker metadata key for the host of the worker's own Caddy
 	// Route, as assigned by the cluster. An OpenShift worker reads it from its Route and reports it
 	// at Register time; the gateway embeds it as the SAN of the worker's certificate and the control
 	// plane dials it, using it as the SNI. Empty for a worker without Caddy.
-	MetaKeyPrivateIngressHost = "privateIngressHost"
+	MetaKeyClusterHost = "clusterHost"
 
 	// MetaKeyPrivateIngressPort is the worker metadata key for the worker's private ingress port.
 	MetaKeyPrivateIngressPort = "privateIngressPort"
-
-	// WorkerCaddyRouteName is the name of the OpenShift Route of a worker's Caddy private ingress.
-	// The Route has no spec.host, so the cluster assigns it and the worker reads it back.
-	WorkerCaddyRouteName = WorkerCaddyPodName
 
 	// WorkerGatewayPort is the default port used by the catalog gRPC worker gateway.
 	WorkerGatewayPort = 9191
@@ -103,7 +103,6 @@ const (
 	ArgParamWorkerToken       = "worker.token"
 	ArgParamWorkerGatewayAddr = "worker.gatewayAddr"
 	ArgParamCaddyEnabled      = "caddy.enabled"
-	ArgParamAppName           = "appName"
 	ArgParamWorkerPodmanURI   = "worker.podman.uri"
 	ArgParamWorkerAuthFile    = "worker.podman.authFileContent"
 

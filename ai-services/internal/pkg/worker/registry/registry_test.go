@@ -329,7 +329,7 @@ func TestRegistry_Preregister_ReservedName(t *testing.T) {
 }
 
 func hostMeta(host string) map[string]string {
-	return map[string]string{workerconstants.MetaKeyPrivateIngressHost: host}
+	return map[string]string{workerconstants.MetaKeyClusterHost: host}
 }
 
 func TestRegistry_Register_IngressHostInUseByConnectedWorker(t *testing.T) {

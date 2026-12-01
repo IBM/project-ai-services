@@ -1,7 +1,3 @@
-# appName prefixes the Caddy resource names (<appName>--caddy), as on Podman. The CLI sets it from
-# the app-name constants.
-appName: ai-services
-
 ui:
   image: icr.io/ai-services-cicd/catalog-ui:v0.0.135
   resources:

@@ -144,7 +144,7 @@ func (r *registryResolver) PrivateIngressHost(name string) (string, error) {
 	}
 
 	if meta, connected := r.registry.WorkerMetadata(name); connected {
-		if host := meta[workerconstants.MetaKeyPrivateIngressHost]; host != "" {
+		if host := meta[workerconstants.MetaKeyClusterHost]; host != "" {
 			return host, nil
 		}
 	}

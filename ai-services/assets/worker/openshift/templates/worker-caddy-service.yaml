@@ -2,16 +2,16 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ .Values.appName }}--caddy
+  name: caddy
   labels:
     ai-services.io/application: {{ .Release.Name }}
     ai-services.io/template: {{ .Chart.Name }}
     ai-services.io/version: {{ default .Chart.AppVersion | quote }}
-    ai-services.io/component: {{ .Values.appName }}--caddy
+    ai-services.io/component: caddy
 spec:
   selector:
     ai-services.io/application: {{ .Release.Name }}
-    ai-services.io/component: {{ .Values.appName }}--caddy
+    ai-services.io/component: caddy
   ports:
     # ingress: mTLS from the control plane, reached through the passthrough Route.
     - name: ingress
