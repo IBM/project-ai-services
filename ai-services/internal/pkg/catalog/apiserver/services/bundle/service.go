@@ -218,89 +218,112 @@ func validateServiceModelRecommendations(catalog CatalogProvider, meta *bundleme
 	}
 
 	for _, contract := range meta.Models {
-		if strings.TrimSpace(contract.ComponentType) == "" {
-			return &validators.ValidationError{
-				Code:    http.StatusUnprocessableEntity,
-				Message: "metadata.yaml: models: 'componentType' is required",
-			}
+		if err := validateServiceModelContract(catalog, contract, depSet); err != nil {
+			return err
 		}
+	}
 
-		if !depSet[contract.ComponentType] {
+	return nil
+}
+
+func validateServiceModelContract(catalog CatalogProvider, contract catalogtypes.ServiceModelContract, depSet map[string]bool) error {
+	if strings.TrimSpace(contract.ComponentType) == "" {
+		return &validators.ValidationError{
+			Code:    http.StatusUnprocessableEntity,
+			Message: "metadata.yaml: models: 'componentType' is required",
+		}
+	}
+
+	if !depSet[contract.ComponentType] {
+		return &validators.ValidationError{
+			Code: http.StatusUnprocessableEntity,
+			Message: fmt.Sprintf(
+				"metadata.yaml: models: componentType %q is not declared in service dependencies",
+				contract.ComponentType,
+			),
+		}
+	}
+
+	if catalog != nil && !catalog.IsModelComponentType(contract.ComponentType) {
+		return &validators.ValidationError{
+			Code: http.StatusUnprocessableEntity,
+			Message: fmt.Sprintf(
+				"metadata.yaml: models: componentType %q is not a model component type",
+				contract.ComponentType,
+			),
+		}
+	}
+
+	for _, p := range contract.Providers {
+		if err := validateContractProvider(catalog, contract.ComponentType, p); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func validateContractProvider(catalog CatalogProvider, compType string, p catalogtypes.ServiceProviderContract) error {
+	if strings.TrimSpace(p.ProviderID) == "" {
+		return &validators.ValidationError{
+			Code:    http.StatusUnprocessableEntity,
+			Message: fmt.Sprintf("metadata.yaml: models: provider 'id' is required for componentType %q", compType),
+		}
+	}
+
+	if catalog == nil {
+		return nil
+	}
+
+	if !catalog.ComponentExists(compType, p.ProviderID) {
+		return &validators.ValidationError{
+			Code: http.StatusUnprocessableEntity,
+			Message: fmt.Sprintf(
+				"metadata.yaml: models: provider %q does not exist for component type %q",
+				p.ProviderID, compType,
+			),
+		}
+	}
+
+	for _, rec := range p.Recommendations {
+		if err := validateProviderRecommendation(catalog, compType, p.ProviderID, rec); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func validateProviderRecommendation(catalog CatalogProvider, compType, providerID string, rec catalogtypes.ModelRecommendation) error {
+	if strings.TrimSpace(rec.Model) == "" {
+		return &validators.ValidationError{
+			Code:    http.StatusUnprocessableEntity,
+			Message: fmt.Sprintf("metadata.yaml: models: recommendation 'model' is required for provider %q", providerID),
+		}
+	}
+
+	m, err := catalog.FindModel(compType, providerID, rec.Model)
+	if err != nil {
+		return fmt.Errorf("failed to check model %q for provider %q: %w", rec.Model, providerID, err)
+	}
+	if m == nil {
+		return &validators.ValidationError{
+			Code: http.StatusUnprocessableEntity,
+			Message: fmt.Sprintf(
+				"metadata.yaml: models: model %q is not supported by provider %q",
+				rec.Model, providerID,
+			),
+		}
+	}
+
+	if rec.Profile != "" {
+		if _, err := catalog.ResolveModelProfile(compType, providerID, rec.Model, rec.Profile); err != nil {
 			return &validators.ValidationError{
 				Code: http.StatusUnprocessableEntity,
 				Message: fmt.Sprintf(
-					"metadata.yaml: models: componentType %q is not declared in service dependencies",
-					contract.ComponentType,
+					"metadata.yaml: models: profile %q is not valid for model %q under provider %q: %s",
+					rec.Profile, rec.Model, providerID, err,
 				),
-			}
-		}
-
-		if catalog != nil {
-			if !catalog.IsModelComponentType(contract.ComponentType) {
-				return &validators.ValidationError{
-					Code: http.StatusUnprocessableEntity,
-					Message: fmt.Sprintf(
-						"metadata.yaml: models: componentType %q is not a model component type",
-						contract.ComponentType,
-					),
-				}
-			}
-		}
-
-		for _, p := range contract.Providers {
-			if strings.TrimSpace(p.ProviderID) == "" {
-				return &validators.ValidationError{
-					Code:    http.StatusUnprocessableEntity,
-					Message: fmt.Sprintf("metadata.yaml: models: provider 'id' is required for componentType %q", contract.ComponentType),
-				}
-			}
-
-			if catalog != nil {
-				if !catalog.ComponentExists(contract.ComponentType, p.ProviderID) {
-					return &validators.ValidationError{
-						Code: http.StatusUnprocessableEntity,
-						Message: fmt.Sprintf(
-							"metadata.yaml: models: provider %q does not exist for component type %q",
-							p.ProviderID, contract.ComponentType,
-						),
-					}
-				}
-
-				for _, rec := range p.Recommendations {
-					if strings.TrimSpace(rec.Model) == "" {
-						return &validators.ValidationError{
-							Code:    http.StatusUnprocessableEntity,
-							Message: fmt.Sprintf("metadata.yaml: models: recommendation 'model' is required for provider %q", p.ProviderID),
-						}
-					}
-
-					m, err := catalog.FindModel(contract.ComponentType, p.ProviderID, rec.Model)
-					if err != nil {
-						return fmt.Errorf("failed to check model %q for provider %q: %w", rec.Model, p.ProviderID, err)
-					}
-					if m == nil {
-						return &validators.ValidationError{
-							Code: http.StatusUnprocessableEntity,
-							Message: fmt.Sprintf(
-								"metadata.yaml: models: model %q is not supported by provider %q",
-								rec.Model, p.ProviderID,
-							),
-						}
-					}
-
-					if rec.Profile != "" {
-						_, err := catalog.ResolveModelProfile(contract.ComponentType, p.ProviderID, rec.Model, rec.Profile)
-						if err != nil {
-							return &validators.ValidationError{
-								Code: http.StatusUnprocessableEntity,
-								Message: fmt.Sprintf(
-									"metadata.yaml: models: profile %q is not valid for model %q under provider %q: %s",
-									rec.Profile, rec.Model, p.ProviderID, err,
-								),
-							}
-						}
-					}
-				}
 			}
 		}
 	}
