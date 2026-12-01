@@ -37,6 +37,7 @@ import TableEmptyStates from "@/components/Table/components/TableEmptyStates";
 import { useAutoRefresh } from "@/components/Table/hooks/useAutoRefresh";
 import { useCSVExport } from "@/components/Table/hooks/useCSVExport";
 import { useExportToastAutoDismiss } from "@/components/Table/hooks/useExportToastAutoDismiss";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { getVisibleHeaders } from "@/components/Table/utils/tableUtils";
 import DeleteConfirmNameModal from "@/components/DeleteConfirmNameModal";
 import CannotDeleteModelModal from "./CannotDeleteModelModal";
@@ -153,6 +154,10 @@ const ModelsTable = ({
   selectedProvidersRef.current = state.selectedProviders;
   selectedModelsRef.current = state.selectedModels;
 
+  const debouncedSearch = useDebouncedValue(state.search.trim(), 400);
+  const debouncedSearchRef = useRef(debouncedSearch);
+  debouncedSearchRef.current = debouncedSearch;
+
   // Filter panel — distinct backends and models derived from all models
   const [backendOptions, setBackendOptions] = useState<FilterOption[]>([]);
   const [modelOptions, setModelOptions] = useState<FilterOption[]>([]);
@@ -188,6 +193,7 @@ const ModelsTable = ({
       pageSize = pageSizeRef.current,
       providerIds = selectedProvidersRef.current,
       models = selectedModelsRef.current,
+      search = debouncedSearchRef.current,
       options?: { silent?: boolean },
     ) => {
       const silent = options?.silent ?? false;
@@ -208,6 +214,7 @@ const ModelsTable = ({
             pageSize,
             providerIds,
             models,
+            search,
           },
           { signal: controller.signal },
         );
@@ -219,7 +226,7 @@ const ModelsTable = ({
         if (page > totalPages && totalPages >= 1) {
           pageRef.current = totalPages;
           dispatch({ type: "SHARED_SET_PAGE", payload: totalPages });
-          void fetchModels(totalPages, pageSize, providerIds, models, {
+          void fetchModels(totalPages, pageSize, providerIds, models, search, {
             silent,
           });
           return;
@@ -355,7 +362,7 @@ const ModelsTable = ({
     filterOptionsAbortRef.current = controller;
 
     try {
-      const allModels = await fetchAllModels(undefined, undefined, {
+      const allModels = await fetchAllModels(undefined, undefined, undefined, {
         signal: controller.signal,
       });
       if (controller.signal.aborted) return;
@@ -401,12 +408,41 @@ const ModelsTable = ({
         pageSizeRef.current,
         selectedProvidersRef.current,
         selectedModelsRef.current,
+        debouncedSearchRef.current,
         { silent },
       ),
     ];
     if (!silent) tasks.push(loadFilterOptions());
     await Promise.all(tasks);
   }, [fetchModels, loadFilterOptions]);
+
+  // Re-fetch from page 1 whenever the debounced search term changes
+  const isFirstMount = useRef(true);
+  useEffect(() => {
+    if (isFirstMount.current) {
+      isFirstMount.current = false;
+      return;
+    }
+    pageRef.current = 1;
+    dispatch({ type: "SHARED_SET_PAGE", payload: 1 });
+    void fetchModels(
+      1,
+      pageSizeRef.current,
+      selectedProvidersRef.current,
+      selectedModelsRef.current,
+      debouncedSearch,
+    );
+  }, [debouncedSearch, fetchModels]);
+
+  // Abort any in-flight requests on unmount
+  useEffect(() => {
+    const abortController = abortControllerRef;
+    const filterAbortController = filterOptionsAbortRef;
+    return () => {
+      abortController.current?.abort();
+      filterAbortController.current?.abort();
+    };
+  }, []);
 
   // Once transitional rows settle (e.g. a deploy finished), pick up any new
   // models/backends, since the poll skipped the options reload.
@@ -442,14 +478,17 @@ const ModelsTable = ({
   const { downloadCSV } = useCSVExport<Record<string, unknown>>({
     csvFileName: state.csvFileName,
     totalItems: state.totalItems,
-    search: "",
-    searchFields: [],
+    search: state.search,
     visibleColumns: state.visibleColumns,
     headers: HEADERS,
+    serverSideSearch: true,
     fetchAllRows: async () => {
+      // Use state.search.trim() (the immediate input value) so the export
+      // always reflects what the user sees in the search box
       const allData = await fetchAllModels(
         state.selectedProviders,
         state.selectedModels,
+        state.search.trim(),
       );
       return allData.map(transformModelDeploymentToRow) as unknown as Record<
         string,
@@ -466,8 +505,8 @@ const ModelsTable = ({
 
   const noRows =
     !state.isLoading && state.rowsData.length === 0 && !state.fetchError;
-  const noModels = noRows && !hasActiveFilters;
-  const noFilterResults = noRows && hasActiveFilters;
+  const noModels = noRows && !hasActiveFilters && !debouncedSearch;
+  const noFilterResults = noRows && (hasActiveFilters || !!debouncedSearch);
 
   const visibleHeaders = getVisibleHeaders(HEADERS, state.visibleColumns);
 
@@ -568,9 +607,12 @@ const ModelsTable = ({
                         search={state.search}
                         headers={HEADERS}
                         visibleColumns={state.visibleColumns}
-                        onSearchChange={() => {
-                          // TODO: Wire server-side search
-                        }}
+                        onSearchChange={(value) =>
+                          dispatch({
+                            type: "SHARED_SET_SEARCH",
+                            payload: value,
+                          })
+                        }
                         onRefresh={() => {
                           void fetchModels();
                           void loadFilterOptions();
