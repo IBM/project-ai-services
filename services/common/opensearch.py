@@ -56,7 +56,6 @@ class OpensearchVectorStore(VectorStore):
                 settings.vector_store.opensearch_password.get_secret_value(),
             ),
             verify_certs=False,
-            ssl_assert_hostname=False,
             ssl_show_warn=False
         )
 
