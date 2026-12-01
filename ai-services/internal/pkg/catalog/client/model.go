@@ -17,6 +17,7 @@ import (
 const (
 	modelsRoute        = "/api/v1/models"
 	getModelRoute      = "/api/v1/models/%s"
+	getModelPSRoute    = "/api/v1/models/%s/ps"
 	catalogModelsRoute = "/api/v1/catalog/models"
 
 	// maxModelsPageSize is the largest page the models API serves.
@@ -125,6 +126,25 @@ func (c *ModelClient) DeleteModel(ctx context.Context, id string) (*models.Delet
 	var result models.DeleteModelResponse
 	if err := json.Unmarshal(resp.Body(), &result); err != nil {
 		return nil, fmt.Errorf("decode delete model response: %w", err)
+	}
+
+	return &result, nil
+}
+
+// GetModelPS retrieves the process and pod status of a model, local or remote, by ID.
+func (c *ModelClient) GetModelPS(ctx context.Context, id string) (*models.ModelPSResponse, error) {
+	var result models.ModelPSResponse
+
+	resp, err := c.client.HTTPClient().R().
+		SetContext(ctx).
+		SetResult(&result).
+		Get(fmt.Sprintf(getModelPSRoute, url.PathEscape(id)))
+	if err != nil {
+		return nil, fmt.Errorf("get model ps: %w", err)
+	}
+
+	if resp.IsError() {
+		return nil, &HTTPError{StatusCode: resp.StatusCode(), Message: utils.ParseErrorResponse(resp)}
 	}
 
 	return &result, nil

@@ -109,3 +109,22 @@ func TestGetModelByName(t *testing.T) {
 		})
 	}
 }
+
+func TestFetchModels(t *testing.T) {
+	pages := [][]catalogClient.Model{{item("1", "granite-llm"), item("2", "granite-embed")}}
+
+	t.Run("with name", func(t *testing.T) {
+		mc := newModelClientFor(t, pages)
+		items, err := FetchModels(context.Background(), mc, "granite-llm", catalogClient.ListModelsParams{})
+		require.NoError(t, err)
+		require.Len(t, items, 1)
+		assert.Equal(t, "1", items[0].ID)
+	})
+
+	t.Run("with empty name fetches all", func(t *testing.T) {
+		mc := newModelClientFor(t, pages)
+		items, err := FetchModels(context.Background(), mc, "", catalogClient.ListModelsParams{})
+		require.NoError(t, err)
+		require.Len(t, items, 2)
+	})
+}
