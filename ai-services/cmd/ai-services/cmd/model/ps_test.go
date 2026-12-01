@@ -24,8 +24,8 @@ func TestBuildModelPSRows_LocalWithPods(t *testing.T) {
 	rows := buildModelPSRows(ps, false)
 
 	assert.Equal(t, [][]string{
-		{"granite-llm", "lpar-1", "podman", "", "vllm-pod", "running (healthy)"},
-		{"granite-llm", "lpar-1", "podman", "", "vllm-pod-2", "exited"},
+		{"granite-llm", "lpar-1", "podman", "-", "vllm-pod", "running (healthy)"},
+		{"granite-llm", "lpar-1", "podman", "-", "vllm-pod-2", "exited"},
 	}, rows)
 }
 

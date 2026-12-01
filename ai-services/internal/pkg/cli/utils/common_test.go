@@ -127,4 +127,12 @@ func TestBuildPSRows(t *testing.T) {
 		rows := BuildPSRows("my-app", "lpar-1", "default", "podman", "", pods, false)
 		assert.Equal(t, [][]string{{"my-app", "lpar-1", "podman", "default", "my-pod", "running (healthy)"}}, rows)
 	})
+
+	t.Run("pod with empty namespace and podman runtime uses dash", func(t *testing.T) {
+		pods := []catalogTypes.Pod{
+			{PodID: "ab19e25abb123456", PodName: "llm-ab19e25abb", Status: catalogTypes.Running, Healthy: false},
+		}
+		rows := BuildPSRows("test-cpu", "Local", "", "podman", "", pods, false)
+		assert.Equal(t, [][]string{{"test-cpu", "Local", "podman", "-", "llm-ab19e25abb", "running (unhealthy)"}}, rows)
+	})
 }

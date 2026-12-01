@@ -64,7 +64,10 @@ func SetPSTableHeaders(printer *utils.Printer, resourceHeader string, outputWide
 	printer.SetCollapseIndices(PSColResourceName, PSColWorker, PSColRuntime)
 }
 
-const emptyValue = "-"
+const (
+	emptyValue          = "-"
+	maxPodIDDisplayLen  = 12
+)
 
 // BuildEmptyPSRow builds a single placeholder row with '-' for a resource that has no pods.
 func BuildEmptyPSRow(resourceName, workerName, namespace, runtimeType, status string, wideOutput bool) []string {
@@ -96,17 +99,31 @@ func BuildPSRows(resourceName, workerName, namespace, runtimeType, fallbackStatu
 
 // BuildPodRowFromAPI builds a table row from API response data.
 func BuildPodRowFromAPI(appName, workerName, namespace, runtimeType string, pod catalogTypes.Pod, wideOutput bool) []string {
-	status := getPodStatusFromAPI(pod)
+	status := cmp.Or(getPodStatusFromAPI(pod), emptyValue)
+	worker := cmp.Or(workerName, emptyValue)
+	runtime := cmp.Or(runtimeType, emptyValue)
+	ns := cmp.Or(namespace, emptyValue)
+	podName := cmp.Or(pod.PodName, emptyValue)
 
 	// If wide option flag is not set, return normal columns only
 	if !wideOutput {
-		return []string{appName, workerName, runtimeType, namespace, pod.PodName, status}
+		return []string{appName, worker, runtime, ns, podName, status}
 	}
 
 	containerNames := getContainerNamesFromAPI(pod)
+	containers := emptyValue
+	if len(containerNames) > 0 {
+		containers = strings.Join(containerNames, ", ")
+	}
+
+	podID := pod.PodID
+	if len(podID) > maxPodIDDisplayLen {
+		podID = podID[:maxPodIDDisplayLen]
+	}
+	podID = cmp.Or(podID, emptyValue)
 
 	// Parse the Created string and convert to TimeAgo format
-	created := "N/A"
+	created := emptyValue
 	if pod.Created != "" {
 		parsedTime, err := time.Parse(catalogConstants.RFC3339WithTimezone, pod.Created)
 		if err == nil {
@@ -118,14 +135,14 @@ func BuildPodRowFromAPI(appName, workerName, namespace, runtimeType string, pod 
 
 	return []string{
 		appName,
-		workerName,
-		runtimeType,
-		namespace,
-		pod.PodID[:12],
-		pod.PodName,
+		worker,
+		runtime,
+		ns,
+		podID,
+		podName,
 		status,
 		created,
-		strings.Join(containerNames, ", "),
+		containers,
 	}
 }
 
