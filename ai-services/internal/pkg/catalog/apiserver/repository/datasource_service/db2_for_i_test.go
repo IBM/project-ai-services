@@ -2,6 +2,7 @@ package datasourceservice
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/http/httptest"
@@ -9,6 +10,10 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	mapepire "github.com/Mapepire-IBMi/mapepire-go"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // closedPort returns a loopback port with nothing listening on it.
@@ -274,4 +279,27 @@ func assertEventually(t *testing.T, cond func() bool, msg string) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	t.Fatal(msg)
+}
+
+func TestConvertMapepireRows(t *testing.T) {
+	rawJSON := `[
+		{"TABLE_NAME": "ORDERS", "ORDINAL_POSITION": 1},
+		{"TABLE_NAME": "CUSTOMERS", "ORDINAL_POSITION": 2}
+	]`
+
+	var rawRows []map[string]mapepire.ColumnData
+	err := json.Unmarshal([]byte(rawJSON), &rawRows)
+	require.NoError(t, err)
+	require.Len(t, rawRows, 2)
+
+	rows := convertMapepireRows(rawRows)
+	require.Len(t, rows, 2)
+
+	assert.Equal(t, "ORDERS", rows[0]["TABLE_NAME"])
+	assert.Equal(t, float64(1), rows[0]["ORDINAL_POSITION"])
+	assert.Equal(t, "CUSTOMERS", rows[1]["TABLE_NAME"])
+	assert.Equal(t, float64(2), rows[1]["ORDINAL_POSITION"])
+
+	assert.Equal(t, "ORDERS", extractString(rows[0], "TABLE_NAME"))
+	assert.Equal(t, "CUSTOMERS", extractString(rows[1], "TABLE_NAME"))
 }

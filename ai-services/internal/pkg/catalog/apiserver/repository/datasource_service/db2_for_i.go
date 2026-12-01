@@ -4,13 +4,13 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"strings"
 	"sync"
+	"unsafe"
 
 	mapepire "github.com/Mapepire-IBMi/mapepire-go"
 	"github.com/gorilla/websocket"
@@ -62,6 +62,19 @@ func NewDb2ForITester() ConnectionTester {
 //
 // Certificate verification is performed unless allow_insecure_connection is enabled.
 func (t *db2ForITester) TestConnection(ctx context.Context, params map[string]any) error {
+	job, database, err := openDb2ForIConnection(ctx, params)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = job.Close() }()
+
+	return checkDb2ForIAccess(ctx, job, database)
+}
+
+// openDb2ForIConnection sets up TLS, verifies network reachability, and establishes
+// an authenticated SQL job with the Mapepire daemon using connection parameters.
+// Returns the connected *mapepire.SQLJob, the configured database (schema) name, or an error.
+func openDb2ForIConnection(ctx context.Context, params map[string]any) (*mapepire.SQLJob, string, error) {
 	host, _ := params["host"].(string)
 	database, _ := params["database"].(string)
 	username, _ := params["username"].(string)
@@ -72,11 +85,11 @@ func (t *db2ForITester) TestConnection(ctx context.Context, params map[string]an
 
 	tlsCfg, err := db2ForITLSConfig(host, certificate, allowInsecure)
 	if err != nil {
-		return err
+		return nil, "", err
 	}
 
 	if err := checkDb2ForINetwork(ctx, host, port, tlsCfg); err != nil {
-		return err
+		return nil, "", err
 	}
 
 	job, err := connectDb2ForIJob(ctx, mapepire.DaemonServer{
@@ -88,11 +101,10 @@ func (t *db2ForITester) TestConnection(ctx context.Context, params map[string]an
 		Properties:         db2ForIProperties,
 	}, username, tlsCfg)
 	if err != nil {
-		return err
+		return nil, "", err
 	}
-	defer func() { _ = job.Close() }()
 
-	return checkDb2ForIAccess(ctx, job, database)
+	return job, database, nil
 }
 
 // db2ForITLSConfig creates a *tls.Config with the given host, optional PEM certificate, and insecure setting.
@@ -274,37 +286,7 @@ func (p *db2ForIDataProvider) FetchData(ctx context.Context, params map[string]a
 		}
 	}
 
-	host, _ := params["host"].(string)
-	database, _ := params["database"].(string)
-	username, _ := params["username"].(string)
-	password, _ := params["password"].(string)
-	port := portFromParam(params["port"], db2ForIDefaultPort)
-	certificate, _ := params["certificate"].(string)
-	allowInsecure, _ := params["allow_insecure_connection"].(bool)
-
-	tlsCfg, err := db2ForITLSConfig(host, certificate, allowInsecure)
-	if err != nil {
-		return nil, &ValidationError{
-			Code:    http.StatusUnprocessableEntity,
-			Message: fmt.Sprintf("Failed to connect to IBM Db2 for i: %v", err),
-		}
-	}
-
-	if err := checkDb2ForINetwork(ctx, host, port, tlsCfg); err != nil {
-		return nil, &ValidationError{
-			Code:    http.StatusUnprocessableEntity,
-			Message: fmt.Sprintf("Failed to connect to IBM Db2 for i: %v", err),
-		}
-	}
-
-	job, err := connectDb2ForIJob(ctx, mapepire.DaemonServer{
-		Host:               host,
-		User:               username,
-		Password:           password,
-		Port:               port,
-		IgnoreUnauthorized: allowInsecure,
-		Properties:         db2ForIProperties,
-	}, username, tlsCfg)
+	job, database, err := openDb2ForIConnection(ctx, params)
 	if err != nil {
 		return nil, &ValidationError{
 			Code:    http.StatusUnprocessableEntity,
@@ -329,8 +311,29 @@ func (p *db2ForIDataProvider) FetchData(ctx context.Context, params map[string]a
 	}
 }
 
+// getColumnDataValue extracts the underlying decoded value from mapepire.ColumnData.
+// ColumnData embeds `any` as an unexported field; accessing it via unsafe.Pointer
+// retrieves the decoded JSON value directly without a wasteful and broken json roundtrip.
+func getColumnDataValue(col mapepire.ColumnData) any {
+	return *(*any)(unsafe.Pointer(&col))
+}
+
+// convertMapepireRows converts mapepire.ColumnData row maps into standard map[string]any rows.
+func convertMapepireRows(rawRows []map[string]mapepire.ColumnData) []map[string]any {
+	rows := make([]map[string]any, 0, len(rawRows))
+	for _, row := range rawRows {
+		converted := make(map[string]any, len(row))
+		for k, v := range row {
+			converted[k] = getColumnDataValue(v)
+		}
+		rows = append(rows, converted)
+	}
+
+	return rows
+}
+
 // executeDb2ForIQuery runs a query on the Mapepire SQL job and returns row maps or a ValidationError.
-func executeDb2ForIQuery(ctx context.Context, job *mapepire.SQLJob, query string, params [][]any) ([]map[string]interface{}, error) {
+func executeDb2ForIQuery(ctx context.Context, job *mapepire.SQLJob, query string, params [][]any) ([]map[string]any, error) {
 	res, err := runWithTimeout(ctx, connectionTestTimeout, func() (*mapepire.ServerResponse, error) {
 		q, err := job.QueryWithOptions(query, mapepire.QueryOptions{
 			Rows:       maxQueryRowsLimit,
@@ -343,7 +346,7 @@ func executeDb2ForIQuery(ctx context.Context, job *mapepire.SQLJob, query string
 		return q.Execute()
 	}, nil)
 	if err != nil {
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) || strings.Contains(err.Error(), "timed out") {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "timed out") {
 			return nil, &ValidationError{
 				Code:    http.StatusGatewayTimeout,
 				Message: "Datasource query timed out after 10s",
@@ -362,30 +365,7 @@ func executeDb2ForIQuery(ctx context.Context, job *mapepire.SQLJob, query string
 		}
 	}
 
-	rows := make([]map[string]interface{}, 0, len(res.Data))
-	for _, row := range res.Data {
-		converted := make(map[string]interface{}, len(row))
-		for k, v := range row {
-			raw, err := json.Marshal(v)
-			if err != nil {
-				return nil, &ValidationError{
-					Code:    http.StatusUnprocessableEntity,
-					Message: fmt.Sprintf("Database query returned an unreadable value for column %q: %v", k, err),
-				}
-			}
-			var val any
-			if err := json.Unmarshal(raw, &val); err != nil {
-				return nil, &ValidationError{
-					Code:    http.StatusUnprocessableEntity,
-					Message: fmt.Sprintf("Database query returned an unreadable value for column %q: %v", k, err),
-				}
-			}
-			converted[k] = val
-		}
-		rows = append(rows, converted)
-	}
-
-	return rows, nil
+	return convertMapepireRows(res.Data), nil
 }
 
 // fetchDb2ForITables executes table listing query on IBM i Db2.

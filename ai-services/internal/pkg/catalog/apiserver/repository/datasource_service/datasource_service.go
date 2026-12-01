@@ -68,6 +68,14 @@ func DefaultTesters() map[string]ConnectionTester {
 	}
 }
 
+// DefaultDataProviders returns the DatasourceDataProvider for every known datasource provider
+// supporting data queries, keyed by provider ID.
+func DefaultDataProviders() map[string]DatasourceDataProvider {
+	return map[string]DatasourceDataProvider{
+		catalogconstants.DatasourceProviderDb2ForI: NewDb2ForIDataProvider(),
+	}
+}
+
 // NewDatasourceService creates a DatasourceService wired with all known provider testers.
 // encryptionKey is the AES-256 key used to encrypt sensitive credential fields; it is
 // injected by the caller (read from DB_ENCRYPTION_KEY at startup) rather than fetched
@@ -90,9 +98,7 @@ func NewDatasourceService(
 		workerRegistry:  workerRegistry,
 		encryptionKey:   encryptionKey,
 		testers:         DefaultTesters(),
-		dataProviders: map[string]DatasourceDataProvider{
-			catalogconstants.DatasourceProviderDb2ForI: NewDb2ForIDataProvider(),
-		},
+		dataProviders:   DefaultDataProviders(),
 	}
 }
 

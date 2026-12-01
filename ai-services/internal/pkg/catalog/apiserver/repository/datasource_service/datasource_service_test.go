@@ -498,3 +498,10 @@ func TestExtractString(t *testing.T) {
 	assert.Equal(t, "123", extractString(row, "num_val"))
 	assert.Equal(t, "", extractString(row, "NON_EXISTENT"))
 }
+
+func TestDefaultDataProviders(t *testing.T) {
+	providers := DefaultDataProviders()
+	require.NotNil(t, providers)
+	assert.Contains(t, providers, catalogconstants.DatasourceProviderDb2ForI)
+	assert.NotNil(t, providers[catalogconstants.DatasourceProviderDb2ForI])
+}
