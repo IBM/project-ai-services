@@ -12,12 +12,9 @@
   margin-block-end: $spacing-04;
 }
 
-.loadingWrapper {
-  margin-block: $spacing-04;
-}
-
 .errorNotification {
   margin-block: $spacing-03;
+  max-inline-size: 100%;
 }
 
 .servicesList {

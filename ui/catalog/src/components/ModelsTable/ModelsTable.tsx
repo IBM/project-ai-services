@@ -27,6 +27,7 @@ import {
 } from "./types";
 import type { AppAction } from "./types";
 import type { SharedTableAction } from "@/components/Table/types";
+import type { ModelApplication } from "@/types/api.types";
 import { DEPLOYMENT_STATUS } from "@/constants";
 import { CELL_RENDERERS } from "./CellRenderers";
 import TableToolbarActions from "@/components/Table/components/TableToolbarActions";
@@ -44,8 +45,10 @@ import type { FilterOption } from "@/components/FilterPanel";
 import {
   fetchModelsPage,
   fetchAllModels,
+  fetchModelDeployment,
   transformModelDeploymentToRow,
   deleteModel,
+  isModelInUseError,
 } from "@/api/models.api";
 import styles from "./ModelsTable.module.scss";
 
@@ -70,6 +73,7 @@ interface RenderCellProps {
   cellProps: Record<string, unknown>;
   rowData: ModelDeploymentRow;
   onRowClick?: (row: ModelDeploymentRow) => void;
+  onDeleteClick?: (id: string) => void;
 }
 
 const renderCell = ({
@@ -81,6 +85,7 @@ const renderCell = ({
   cellProps,
   rowData,
   onRowClick,
+  onDeleteClick,
 }: RenderCellProps) => {
   const CellRenderer = CELL_RENDERERS[header];
 
@@ -97,6 +102,7 @@ const renderCell = ({
           dispatch={dispatch}
           rowData={rowData}
           onRowClick={header === "name" ? onRowClick : undefined}
+          onDeleteClick={header === "actions" ? onDeleteClick : undefined}
         />
       ) : (
         String(value ?? "")
@@ -121,6 +127,22 @@ const ModelsTable = ({
   onRowClick,
 }: ModelsTableProps) => {
   const [state, dispatch] = useReducer(appReducer, INITIAL_STATE);
+
+  // Services using the model being deleted, resolved from a fresh detail fetch when
+  // delete is requested. Deliberately not cleared on close so the "Cannot delete"
+  // modal can finish its close animation.
+  const [blockedByApplications, setBlockedByApplications] = useState<
+    ModelApplication[]
+  >([]);
+  // Why that fetch failed, shown in the "Cannot delete" modal; null when it worked
+  const [deleteCheckError, setDeleteCheckError] = useState<string | null>(null);
+  // Selects the "Cannot delete" modal over the confirm modal. Predicted from the row's
+  // servicesCount on click (so the right skeleton shows) and corrected by the fetch.
+  const [isBlocked, setIsBlocked] = useState(false);
+  // True while that fetch is in flight; the selected modal shows a skeleton meanwhile
+  const [isCheckingDelete, setIsCheckingDelete] = useState(false);
+  // Identifies the latest delete click so a slow, older response can't overwrite it
+  const deleteCheckIdRef = useRef(0);
 
   const pageRef = useRef(INITIAL_STATE.page);
   const pageSizeRef = useRef(INITIAL_STATE.pageSize);
@@ -231,7 +253,42 @@ const ModelsTable = ({
     [],
   );
 
-  // ─── Delete handler ─────────────────────────────────────────────────────────
+  // ─── Delete handlers ────────────────────────────────────────────────────────
+
+  // Row count can be stale, so open the dialog right away with the skeleton matching
+  // the row's count, then fetch the live list of connected services to confirm it.
+  // The modal only swaps when the count was stale. If the fetch fails, the modal chosen
+  // from the row's count stays; the "Cannot delete" modal then shows the error, and
+  // the confirm dialog relies on the backend rejecting in-use deletes with 409.
+  const handleDeleteClick = async (id: string) => {
+    const checkId = ++deleteCheckIdRef.current;
+    const predictedBlocked =
+      (state.rowsData.find((r) => r.id === id)?.servicesCount ?? 0) > 0;
+    setBlockedByApplications([]);
+    setDeleteCheckError(null);
+    setIsBlocked(predictedBlocked);
+    setIsCheckingDelete(true);
+    dispatch({ type: "SHARED_OPEN_DELETE_DIALOG", payload: id });
+
+    let applications: ModelApplication[] | null = null;
+    let checkError: string | null = null;
+    try {
+      const detail = await fetchModelDeployment(id);
+      applications = detail.applications ?? [];
+    } catch (err) {
+      checkError =
+        err instanceof Error ? err.message : "Failed to load the services";
+    }
+
+    if (checkId !== deleteCheckIdRef.current) return;
+    if (applications) {
+      setBlockedByApplications(applications);
+      setIsBlocked(applications.length > 0);
+    } else {
+      setDeleteCheckError(checkError);
+    }
+    setIsCheckingDelete(false);
+  };
 
   const handleDelete = async () => {
     if (!state.selectedRowId) {
@@ -249,6 +306,20 @@ const ModelsTable = ({
       dispatch({ type: "SHARED_CLOSE_DELETE_DIALOG" });
       await fetchModels();
     } catch (err) {
+      // A service was attached after the dialog opened; show it instead of a retryable error
+      if (isModelInUseError(err)) {
+        try {
+          const detail = await fetchModelDeployment(state.selectedRowId);
+          if (detail.applications && detail.applications.length > 0) {
+            setBlockedByApplications(detail.applications);
+            setDeleteCheckError(null);
+            setIsBlocked(true);
+            return;
+          }
+        } catch {
+          // Fall through to the generic error toast
+        }
+      }
       const msg =
         err instanceof Error ? err.message : "Failed deleting model deployment";
       const name =
@@ -405,8 +476,10 @@ const ModelsTable = ({
 
   const selectedRow = state.rowsData.find((r) => r.id === state.selectedRowId);
   const selectedItemName = selectedRow?.name ?? "";
-  const servicesCount = selectedRow?.servicesCount ?? 0;
-  const isConnectedToServices = servicesCount > 0;
+  const deleteWarningText =
+    selectedRow?.deploymentType === "remote"
+      ? "Deleting this model deployment removes its registration from the catalog and cannot be undone. The remote model itself is not affected."
+      : "Deleting a model deployment permanently removes all associated components, including runtime metadata and configurations, and cannot be undone.";
 
   // ─── Render ─────────────────────────────────────────────────────────────────
 
@@ -585,6 +658,7 @@ const ModelsTable = ({
                                       cellProps,
                                       rowData,
                                       onRowClick,
+                                      onDeleteClick: handleDeleteClick,
                                     });
                                   })}
                                 </TableRow>
@@ -634,34 +708,34 @@ const ModelsTable = ({
               </DataTable>
             )}
 
-            {isConnectedToServices ? (
-              <CannotDeleteModelModal
-                isOpen={state.isDeleteDialogOpen}
-                modelId={state.selectedRowId}
-                servicesCount={servicesCount}
-                onClose={() => dispatch({ type: "SHARED_CLOSE_DELETE_DIALOG" })}
-              />
-            ) : (
-              <DeleteConfirmNameModal
-                isOpen={state.isDeleteDialogOpen}
-                isDeleting={state.isDeleting}
-                itemName={selectedItemName}
-                confirmValue={state.confirmValue}
-                modalLabel="Delete model instance"
-                modalHeading="Delete model"
-                primaryButtonLabel="Delete"
-                primaryButtonLoadingLabel="Deleting..."
-                warningText="Deleting a model instance deletes all associated components including runtime metadata and configurations, and it cannot be undone."
-                onConfirmValueChange={(value) =>
-                  dispatch({
-                    type: "SHARED_SET_CONFIRM_VALUE",
-                    payload: value,
-                  })
-                }
-                onConfirm={handleDelete}
-                onClose={() => dispatch({ type: "SHARED_CLOSE_DELETE_DIALOG" })}
-              />
-            )}
+            {/* Both stay mounted so each can play its close animation */}
+            <CannotDeleteModelModal
+              isOpen={state.isDeleteDialogOpen && isBlocked}
+              isLoading={isCheckingDelete}
+              applications={blockedByApplications}
+              loadError={deleteCheckError}
+              onClose={() => dispatch({ type: "SHARED_CLOSE_DELETE_DIALOG" })}
+            />
+            <DeleteConfirmNameModal
+              isOpen={state.isDeleteDialogOpen && !isBlocked}
+              isLoading={isCheckingDelete}
+              isDeleting={state.isDeleting}
+              itemName={selectedItemName}
+              confirmValue={state.confirmValue}
+              modalLabel="Delete model instance"
+              modalHeading="Delete model"
+              primaryButtonLabel="Delete"
+              primaryButtonLoadingLabel="Deleting..."
+              warningText={deleteWarningText}
+              onConfirmValueChange={(value) =>
+                dispatch({
+                  type: "SHARED_SET_CONFIRM_VALUE",
+                  payload: value,
+                })
+              }
+              onConfirm={handleDelete}
+              onClose={() => dispatch({ type: "SHARED_CLOSE_DELETE_DIALOG" })}
+            />
 
             <ExportModal
               isOpen={state.isExportDialogOpen}

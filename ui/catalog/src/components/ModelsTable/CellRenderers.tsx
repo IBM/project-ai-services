@@ -20,6 +20,7 @@ interface CellRendererProps {
   dispatch: Dispatch<AppAction | SharedTableAction>;
   rowData?: Partial<ModelDeploymentRow>;
   onRowClick?: (row: ModelDeploymentRow) => void;
+  onDeleteClick?: (id: string) => void;
 }
 
 type CellRendererComponent = (
@@ -55,13 +56,15 @@ export const NameCell = ({
   />
 );
 
-export const ActionCell = ({ rowId, rowData, dispatch }: CellRendererProps) => (
+export const ActionCell = ({
+  rowId,
+  rowData,
+  onDeleteClick,
+}: CellRendererProps) => (
   <SharedActionCell
     rowId={rowId}
     rowData={rowData}
-    onDelete={(id) => {
-      dispatch({ type: "SHARED_OPEN_DELETE_DIALOG", payload: id });
-    }}
+    onDelete={(id) => onDeleteClick?.(id)}
     isDeleteEnabled={(status) =>
       status === DEPLOYMENT_STATUS.RUNNING ||
       status === DEPLOYMENT_STATUS.CONNECTED ||
