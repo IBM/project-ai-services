@@ -83,13 +83,6 @@ spec:
             - |
               cp /usr/bin/caddy /tmp/caddy
               exec /tmp/caddy run --config /etc/caddy/Caddyfile --adapter caddyfile --resume
-          # The arbitrary UID the restricted SCC assigns has no writable $HOME, so point Caddy's
-          # config and data directories at the mounted volumes.
-          env:
-            - name: XDG_CONFIG_HOME
-              value: /config
-            - name: XDG_DATA_HOME
-              value: /data
           ports:
             - name: ingress
               containerPort: 9443
