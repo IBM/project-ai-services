@@ -1,3 +1,4 @@
+import axios from "axios";
 import { api } from "@/api/axios";
 import { MODEL_MANAGEMENT_ENDPOINTS } from "@/constants/api-endpoints.constants";
 import { normalizeApiPath } from "@/utils/apiPath";
@@ -111,6 +112,7 @@ export function transformModelDeploymentToRow(
     id: model.id,
     name: model.name,
     status: model.status,
+    deploymentType: model.deployment_type,
     createdAt: formatDateTime(model.created_at),
     model: model.model,
     componentType: model.component_type.short_name || model.component_type.id,
@@ -175,6 +177,11 @@ export async function fetchAllModels(
   return allData;
 }
 
+// Deletes a model deployment by ID
+export async function deleteModel(id: string): Promise<void> {
+  await api.delete(MODEL_MANAGEMENT_ENDPOINTS.DELETE_MODEL(id));
+}
+
 // Registers a new model deployment
 export async function createModel(
   payload: CreateModelRequest,
@@ -184,6 +191,13 @@ export async function createModel(
     payload,
   );
   return response.data;
+}
+
+// True when the backend rejected the delete with 409 because services still use the model.
+// The axios interceptor wraps errors, so the original AxiosError is on `cause`.
+export function isModelInUseError(error: unknown): boolean {
+  const cause = (error as { cause?: unknown } | null)?.cause;
+  return axios.isAxiosError(cause) && cause.response?.status === 409;
 }
 
 // Fetches the detail of a single model deployment by ID
