@@ -24,12 +24,6 @@ const (
 	// db2ForIAccessQuery is a read-only probe that returns the configured database (schema/library)
 	// when it exists and the authenticated user is authorized to see it.
 	db2ForIAccessQuery = "SELECT SCHEMA_NAME FROM QSYS2.SYSSCHEMAS WHERE SCHEMA_NAME = ?"
-	// db2ForIProperties works around a misspelled JSON key in the mapepire-go SDK connect payload: the value injects
-	// "technique":"TCP" into the connect payload, forcing the TCP Db2 driver and avoiding the
-	// CCSID 65535 exception. It must be set verbatim.
-	// TODO: remove this workaround once the mapepire-go SDK fixes the misspelled technique key in its
-	// connect payload; then set Technique: "TCP" on mapepire.DaemonServer and pass plain Properties instead.
-	db2ForIProperties = "translate binary=true;ccsid=37\",\"technique\":\"TCP"
 	// db2ForITablesQuery lists table names in a specified schema on IBM i.
 	db2ForITablesQuery = `SELECT TABLE_NAME FROM QSYS2.SYSTABLES WHERE TABLE_SCHEMA = ? ORDER BY TABLE_NAME ASC`
 	// db2ForIColumnsQuery lists column names for a specific table in a schema on IBM i.
@@ -98,7 +92,6 @@ func openDb2ForIConnection(ctx context.Context, params map[string]any) (*mapepir
 		Password:           password,
 		Port:               port,
 		IgnoreUnauthorized: allowInsecure,
-		Properties:         db2ForIProperties,
 	}, username, tlsCfg)
 	if err != nil {
 		return nil, "", err
