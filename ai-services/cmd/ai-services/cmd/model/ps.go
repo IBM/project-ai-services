@@ -1,7 +1,6 @@
 package model
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -125,23 +124,5 @@ func runPs(ctx context.Context, opts psOptions) error {
 // (remote, or a local model that is not deployed yet) gets a single row with '-' placeholders
 // and the model's own status.
 func buildModelPSRows(ps *models.ModelPSResponse, outputWide bool) [][]string {
-	if len(ps.Pods) == 0 {
-		status := cmp.Or(ps.Status, emptyValue)
-		worker := cmp.Or(ps.WorkerName, emptyValue)
-		runtime := cmp.Or(ps.RuntimeType, emptyValue)
-		namespace := cmp.Or(ps.Namespace, emptyValue)
-
-		if outputWide {
-			return [][]string{{ps.Name, worker, runtime, namespace, emptyValue, emptyValue, status, emptyValue, emptyValue}}
-		}
-
-		return [][]string{{ps.Name, worker, runtime, namespace, emptyValue, status}}
-	}
-
-	rows := make([][]string, 0, len(ps.Pods))
-	for _, pod := range ps.Pods {
-		rows = append(rows, cliUtils.BuildPodRowFromAPI(ps.Name, ps.WorkerName, ps.Namespace, ps.RuntimeType, pod, outputWide))
-	}
-
-	return rows
+	return cliUtils.BuildPSRows(ps.Name, ps.WorkerName, ps.Namespace, ps.RuntimeType, ps.Status, ps.Pods, outputWide)
 }

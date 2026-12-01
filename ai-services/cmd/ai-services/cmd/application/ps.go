@@ -107,16 +107,9 @@ func renderApplicationPS(ctx context.Context, opts appTypes.ListOptions) error {
 			return fmt.Errorf("failed to fetch application: %w", err)
 		}
 
-		// Process services pods
-		for _, pod := range psResp.Services {
-			rows := cliUtils.BuildPodRowFromAPI(psResp.Name, psResp.WorkerName, psResp.Namespace, psResp.RuntimeType, pod, opts.OutputWide)
-			printer.AppendRow(rows...)
-		}
-
-		// Process components pods
-		for _, pod := range psResp.Components {
-			rows := cliUtils.BuildPodRowFromAPI(psResp.Name, psResp.WorkerName, psResp.Namespace, psResp.RuntimeType, pod, opts.OutputWide)
-			printer.AppendRow(rows...)
+		pods := append(psResp.Services, psResp.Components...)
+		for _, row := range cliUtils.BuildPSRows(psResp.Name, psResp.WorkerName, psResp.Namespace, psResp.RuntimeType, "", pods, opts.OutputWide) {
+			printer.AppendRow(row...)
 		}
 	}
 

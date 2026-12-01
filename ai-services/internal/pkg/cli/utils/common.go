@@ -1,6 +1,7 @@
 package utils
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -61,6 +62,36 @@ func SetPSTableHeaders(printer *utils.Printer, resourceHeader string, outputWide
 	}
 
 	printer.SetCollapseIndices(PSColResourceName, PSColWorker, PSColRuntime)
+}
+
+const emptyValue = "-"
+
+// BuildEmptyPSRow builds a single placeholder row with '-' for a resource that has no pods.
+func BuildEmptyPSRow(resourceName, workerName, namespace, runtimeType, status string, wideOutput bool) []string {
+	st := cmp.Or(status, emptyValue)
+	worker := cmp.Or(workerName, emptyValue)
+	runtime := cmp.Or(runtimeType, emptyValue)
+	ns := cmp.Or(namespace, emptyValue)
+
+	if wideOutput {
+		return []string{resourceName, worker, runtime, ns, emptyValue, emptyValue, st, emptyValue, emptyValue}
+	}
+
+	return []string{resourceName, worker, runtime, ns, emptyValue, st}
+}
+
+// BuildPSRows builds table rows for a PS response (one per pod, or a single placeholder row if pods is empty).
+func BuildPSRows(resourceName, workerName, namespace, runtimeType, fallbackStatus string, pods []catalogTypes.Pod, wideOutput bool) [][]string {
+	if len(pods) == 0 {
+		return [][]string{BuildEmptyPSRow(resourceName, workerName, namespace, runtimeType, fallbackStatus, wideOutput)}
+	}
+
+	rows := make([][]string, 0, len(pods))
+	for _, pod := range pods {
+		rows = append(rows, BuildPodRowFromAPI(resourceName, workerName, namespace, runtimeType, pod, wideOutput))
+	}
+
+	return rows
 }
 
 // BuildPodRowFromAPI builds a table row from API response data.

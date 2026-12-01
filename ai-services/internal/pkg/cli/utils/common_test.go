@@ -76,6 +76,7 @@ func TestWaitForDeletion_ContextCancelled(t *testing.T) {
 =======
 	"testing"
 
+	catalogTypes "github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/utils"
 	"github.com/stretchr/testify/assert"
 )
@@ -99,4 +100,31 @@ func TestSetPSTableHeaders(t *testing.T) {
 		})
 	})
 >>>>>>> cb8d1aa7 (using utils for header)
+}
+
+func TestBuildEmptyPSRow(t *testing.T) {
+	t.Run("normal output", func(t *testing.T) {
+		row := BuildEmptyPSRow("granite", "", "", "", "offline", false)
+		assert.Equal(t, []string{"granite", "-", "-", "-", "-", "offline"}, row)
+	})
+
+	t.Run("wide output", func(t *testing.T) {
+		row := BuildEmptyPSRow("granite", "lpar-1", "ns", "podman", "connected", true)
+		assert.Equal(t, []string{"granite", "lpar-1", "podman", "ns", "-", "-", "connected", "-", "-"}, row)
+	})
+}
+
+func TestBuildPSRows(t *testing.T) {
+	t.Run("empty pods", func(t *testing.T) {
+		rows := BuildPSRows("my-app", "lpar-1", "", "podman", "running", nil, false)
+		assert.Equal(t, [][]string{{"my-app", "lpar-1", "podman", "-", "-", "running"}}, rows)
+	})
+
+	t.Run("with pods", func(t *testing.T) {
+		pods := []catalogTypes.Pod{
+			{PodID: "1234567890abcdef", PodName: "my-pod", Status: catalogTypes.Running, Healthy: true},
+		}
+		rows := BuildPSRows("my-app", "lpar-1", "default", "podman", "", pods, false)
+		assert.Equal(t, [][]string{{"my-app", "lpar-1", "podman", "default", "my-pod", "running (healthy)"}}, rows)
+	})
 }
