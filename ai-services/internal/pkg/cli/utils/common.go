@@ -65,8 +65,8 @@ func SetPSTableHeaders(printer *utils.Printer, resourceHeader string, outputWide
 }
 
 const (
-	emptyValue          = "-"
-	maxPodIDDisplayLen  = 12
+	emptyValue         = "-"
+	maxPodIDDisplayLen = 12
 )
 
 // BuildEmptyPSRow builds a single placeholder row with '-' for a resource that has no pods.
