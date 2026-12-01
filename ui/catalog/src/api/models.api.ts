@@ -132,6 +132,7 @@ export async function fetchModelsPage(
   const queryParams: Record<string, unknown> = {
     page: params.page,
     page_size: params.pageSize,
+    ...(params.search ? { q: params.search } : {}),
     ...(params.providerIds?.length ? { provider_id: params.providerIds } : {}),
     ...(params.models?.length ? { model: params.models } : {}),
   };
@@ -151,6 +152,7 @@ export async function fetchModelsPage(
 export async function fetchAllModels(
   providerIds?: string[],
   models?: string[],
+  search?: string,
   options?: { signal?: AbortSignal },
 ): Promise<ModelDeployment[]> {
   let currentPage = 1;
@@ -164,6 +166,7 @@ export async function fetchAllModels(
         pageSize: 100,
         providerIds,
         models,
+        search,
       },
       options,
     );
