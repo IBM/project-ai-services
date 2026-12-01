@@ -15,13 +15,6 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/utils"
 )
 
-// PS table column indices (shared across normal and wide output).
-const (
-	psColModelName = 0
-	psColWorker    = 1
-	psColRuntime   = 2
-)
-
 type psOptions struct {
 	name           string
 	componentType  string
@@ -112,7 +105,7 @@ func runPs(ctx context.Context, opts psOptions) error {
 	printer := utils.NewTableWriter()
 	defer printer.CloseTableWriter()
 
-	setModelPSTableHeaders(printer, opts.wide())
+	cliUtils.SetPSTableHeaders(printer, "MODEL NAME", opts.wide())
 
 	for _, item := range items {
 		psResp, err := modelClient.GetModelPS(ctx, item.ID)
@@ -126,17 +119,6 @@ func runPs(ctx context.Context, opts psOptions) error {
 	}
 
 	return nil
-}
-
-// setModelPSTableHeaders sets the table headers and collapse indices based on output format.
-func setModelPSTableHeaders(printer *utils.Printer, outputWide bool) {
-	if outputWide {
-		printer.SetHeaders("MODEL NAME", "WORKER", "RUNTIME", "NAMESPACE", "POD ID", "POD NAME", "STATUS", "CREATED", "CONTAINERS")
-	} else {
-		printer.SetHeaders("MODEL NAME", "WORKER", "RUNTIME", "NAMESPACE", "POD NAME", "STATUS")
-	}
-
-	printer.SetCollapseIndices(psColModelName, psColWorker, psColRuntime)
 }
 
 // buildModelPSRows builds the table rows of a model, one per pod. A model without pods

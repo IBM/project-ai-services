@@ -1,6 +1,7 @@
 package utils
 
 import (
+<<<<<<< HEAD
 	"context"
 	"errors"
 	"net/http"
@@ -72,4 +73,30 @@ func TestWaitForDeletion_ContextCancelled(t *testing.T) {
 	err := WaitForDeletion(ctx, "Model", func(context.Context) error { return nil })
 
 	assert.ErrorIs(t, err, context.Canceled)
+=======
+	"testing"
+
+	"github.com/project-ai-services/ai-services/internal/pkg/utils"
+	"github.com/stretchr/testify/assert"
+)
+
+func TestSetPSTableHeaders(t *testing.T) {
+	t.Run("normal output", func(t *testing.T) {
+		printer := utils.NewTableWriter()
+		defer printer.CloseTableWriter()
+
+		assert.NotPanics(t, func() {
+			SetPSTableHeaders(printer, "MODEL NAME", false)
+		})
+	})
+
+	t.Run("wide output", func(t *testing.T) {
+		printer := utils.NewTableWriter()
+		defer printer.CloseTableWriter()
+
+		assert.NotPanics(t, func() {
+			SetPSTableHeaders(printer, "APPLICATION NAME", true)
+		})
+	})
+>>>>>>> cb8d1aa7 (using utils for header)
 }

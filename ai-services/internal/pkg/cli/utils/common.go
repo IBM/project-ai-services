@@ -45,6 +45,24 @@ func FetchApplications(ctx context.Context, appClient *catalogClient.Application
 	return []catalogTypes.Application{*application}, nil
 }
 
+// PS table column indices (shared across normal and wide output).
+const (
+	PSColResourceName = 0
+	PSColWorker       = 1
+	PSColRuntime      = 2
+)
+
+// SetPSTableHeaders sets the table headers and collapse indices based on output format.
+func SetPSTableHeaders(printer *utils.Printer, resourceHeader string, outputWide bool) {
+	if outputWide {
+		printer.SetHeaders(resourceHeader, "WORKER", "RUNTIME", "NAMESPACE", "POD ID", "POD NAME", "STATUS", "CREATED", "CONTAINERS")
+	} else {
+		printer.SetHeaders(resourceHeader, "WORKER", "RUNTIME", "NAMESPACE", "POD NAME", "STATUS")
+	}
+
+	printer.SetCollapseIndices(PSColResourceName, PSColWorker, PSColRuntime)
+}
+
 // BuildPodRowFromAPI builds a table row from API response data.
 func BuildPodRowFromAPI(appName, workerName, namespace, runtimeType string, pod catalogTypes.Pod, wideOutput bool) []string {
 	status := getPodStatusFromAPI(pod)

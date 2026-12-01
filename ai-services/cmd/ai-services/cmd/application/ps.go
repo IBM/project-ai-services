@@ -97,7 +97,7 @@ func renderApplicationPS(ctx context.Context, opts appTypes.ListOptions) error {
 	defer printer.CloseTableWriter()
 
 	// Set table headers and collapse indices based on output format
-	setApplicationPSTableHeaders(printer, opts.OutputWide)
+	cliUtils.SetPSTableHeaders(printer, "APPLICATION NAME", opts.OutputWide)
 
 	// Process each application ID
 	for _, app := range applicationList {
@@ -121,23 +121,4 @@ func renderApplicationPS(ctx context.Context, opts appTypes.ListOptions) error {
 	}
 
 	return nil
-}
-
-// PS table column indices (shared across normal and wide output).
-const (
-	psColAppName   = 0
-	psColWorker    = 1
-	psColRuntime   = 2
-	psColNamespace = 3
-)
-
-// setApplicationPSTableHeaders sets the table headers and collapse indices based on output format.
-func setApplicationPSTableHeaders(printer *utils.Printer, outputWide bool) {
-	if outputWide {
-		printer.SetHeaders("APPLICATION NAME", "WORKER", "RUNTIME", "NAMESPACE", "POD ID", "POD NAME", "STATUS", "CREATED", "CONTAINERS")
-		printer.SetCollapseIndices(psColAppName, psColWorker, psColRuntime)
-	} else {
-		printer.SetHeaders("APPLICATION NAME", "WORKER", "RUNTIME", "NAMESPACE", "POD NAME", "STATUS")
-		printer.SetCollapseIndices(psColAppName, psColWorker, psColRuntime)
-	}
 }
