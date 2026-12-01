@@ -21,10 +21,7 @@ var pullCmd = &cobra.Command{
   ai-services application image list --template rag --runtime podman
 
   # Pull images for a specific service
-  ai-services application image pull --template chat --runtime podman
-
-  # Pull images using legacy implementation
-  ai-services application image pull --template rag --legacy --runtime podman`,
+  ai-services application image pull --template chat --runtime podman`,
 	Args: cobra.MaximumNArgs(0),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		// Once precheck passes, silence usage for any *later* internal errors.
@@ -35,32 +32,13 @@ var pullCmd = &cobra.Command{
 }
 
 func pull(ctx context.Context, template string) error {
-	if !legacyImage && vars.RuntimeFactory.GetRuntimeType() == types.RuntimeTypePodman {
-		return pullCatalogImages(ctx, templateName)
-	}
-
-	if vars.RuntimeFactory.GetRuntimeType() == types.RuntimeTypeOpenShift {
+	if vars.RuntimeFactory.GetRuntimeType() != types.RuntimeTypePodman {
 		logger.Warningln("Not supported for openshift runtime")
 
 		return nil
 	}
 
-	img := &image.Images{
-		AppTemplate: template,
-	}
-	images, err := img.ListImages()
-	if err != nil {
-		return fmt.Errorf("error listing images: %w", err)
-	}
-
-	logger.Infof("Downloading the images for the application... ")
-	runtimeClient, err := podman.NewPodmanClient()
-	if err != nil {
-		return fmt.Errorf("failed to connect to podman: %w", err)
-	}
-
-	// Use shared helper function with retry logic
-	return image.PullImageFromRegistry(ctx, runtimeClient, images)
+	return pullCatalogImages(ctx, template)
 }
 
 // pullCatalogImages pulls container images for services or architectures from the catalog.

@@ -4,7 +4,7 @@
 
 This document proposes the design and implementation of the **Forecast** microservice for the AI-Services platform. The service trains machine-learning forecasters on tabular data from IBMi Db2, serves them for prediction with a confidence score, and retires the oldest ones under a retention policy.
 
-Training is triggered by creating a connector. When a user submits a Db2 for i connector on Catalog, Catalog calls `POST /v1/connectors` on this service. The call carries the connection details and the details of the training job: the table, a target column, the input columns, and optionally a validation metric. AutoGluon chooses the algorithm. The service stores the connector and queues the training job.
+Training is triggered by creating a connector. When a user submits a Db2 for i connector on Catalog, Catalog calls `POST /v1/connectors` on this service. The call carries the connection details and the details of the training job: the table, a target column, the input columns, and optionally a validation metric. AutoGluon chooses the algorithm. The service stores the connector and starts its first training.
 
 When the job succeeds, the user calls the **forecast** endpoint (`POST /v1/forecast/{connector_id}`) on the resulting forecaster. Training also runs on a schedule which is provided along with connector details, and each scheduled run trains a new forecaster. A trained forecaster is never updated. Training uses **AutoGluon**. The trained AutoGluon model is exported to **ONNX** and served by **NVIDIA Triton Inference Server** on CPU. Training is asynchronous. Prediction is synchronous and proxied through the service to Triton.
 
@@ -30,7 +30,7 @@ It also introduces three things that no existing service has:
 
 - A **training worker that runs as a subprocess** of the API, one at a time, with its own process group, time limit and memory limit.
 - A **Triton Inference Server pod** running on CPU with explicit model control. The Forecast API manages all model loading, unloading, and prediction requests over a shared model repository volume ([Section 10](#10-triton-inference-server--component-and-deployment)).
-- A **second, restricted database role** for the worker, with column-level grants.
+- A **training worker without database access**. The API tells it what to train in a file and copies what it reports in two more files to the database.
 
 ### 1.1 Concept-to-Design Mapping
 
@@ -55,13 +55,14 @@ It also introduces three things that no existing service has:
 
 **Decision: training runs in a subprocess that the API spawns inside its own pod, one at a time.** It is not a separate pod, a Kubernetes Job or a thread.
 
-- **Same image and code.** `python -m forecast.training <job_id> <data_path> <output_dir>` shares the DB models with the API. No container-runtime access, ServiceAccount or Podman socket is needed, which keeps the Podman and OpenShift deployments identical.
+- **Same image and code.** `python -m forecast.training <job_file> <data_path> <output_dir>` shares the code with the API. No container-runtime access, ServiceAccount or Podman socket is needed, which keeps the Podman and OpenShift deployments identical.
 - **Killable.** AutoGluon trains with child processes and large memory use. The API starts the worker in its **own process group** and kills the whole group on timeout, so nothing keeps running.
 - **Crash isolation from the event loop.** A worker that crashes or is killed by the kernel does not take the API's event loop with it, and the API can read the exit status.
 - **Why not threads or a process pool.** AutoGluon and ONNX export are CPU- and memory-heavy, and AutoGluon forks. A subprocess per job gives a clean memory release at exit and a unit that can be killed.
+- **The worker has no database code and no database login.** It is the part of the service that runs AutoGluon and model code on table data, so it gets the least. The API writes `job.json` into the attempt's scratch directory (`job_id`, `connector_id`, `source_table`, `target_column`, `input_names`). The worker writes `result.json` (twice: `rows_read` as soon as it has read the data, then the full result) and `failure.json` (`{"message": ...}`) next to it. Every file is written whole or not at all (a temporary file, then a rename). After the worker exits, the API reads the two files it got back with a size limit, takes only the keys it knows and checks their types, cuts the message to 1000 characters, and writes `jobs.result`, `jobs.message` and the `forecasters` metrics itself. A worker that is killed, or dies before it reports, leaves no files or a partial set, and the API writes the message. The worker's environment has no `POSTGRES_*` or `DB_*` variable, so it is not given a database login or the encryption key, and nothing in its code path connects to the database. This is defence in depth, not a security boundary: the worker runs as the API's user in the same container, and on Linux a process can normally read the environment of another process of the same user (`/proc/<pid>/environ`). Keeping the credentials out of reach of a hostile worker would take a separate user or container, which this design does not do.
 - **The loader is not part of training.** Reading the source is a step of the API's orchestration. The API runs it in its own subprocess, with its own process group and time limit, before it spawns the worker. A slow or hung source therefore uses none of the training time limit and cannot block the API's event loop. A bad credential, a missing table or an unreachable host fails the job before a training process exists. The loader writes the table to a Parquet file on local scratch and the worker reads that file, so every job still gets a fresh, isolated read, and its result records how many rows it read.
 
-**Trade-off — shared fate.** The API and the training run share one container, so they share its memory limit and its lifecycle. Training memory pressure can hurt the API, and an API redeploy kills a running training job. The worker therefore runs with a memory cap (`WORKER_MEMORY_LIMIT_MB`) and a time limit, and startup recovery fails any job that was queued or running when the container stopped.
+**Trade-off — shared fate.** The API and the training run share one container, so they share its memory limit and its lifecycle. Training memory pressure can hurt the API, and an API redeploy kills a running training job. The worker therefore runs with a time limit and can run with a memory cap (`WORKER_MEMORY_LIMIT_MB`, off by default until the resource sizing in the open questions is done), and startup recovery fails any job that was running when the container stopped.
 
 ### 2.2 Decision — The API and APScheduler tick owns all Triton interaction and all deletion
 
@@ -69,15 +70,15 @@ It also introduces three things that no existing service has:
 
 - Triton runs in **explicit model-control mode** (`--model-control-mode=explicit`). No model is loaded automatically; the API explicitly issues load requests after successful training and during startup reconciliation.
 - The **database state is authoritative**: Triton serves only forecasters with an active `ready` record in PostgreSQL. Unregistered directories are never loaded.
-- The worker writes the forecaster's Triton directory (`config.pbtxt` and `1/model.onnx`) to **local scratch** and never touches the repository volume. The API **publishes** it: it copies the directory to `.staging/<job_id>/` on the volume and renames it to `fc_<connector_id>_<version>`, so the directory appears whole or not at all. The API also **deletes**: directories whose row is `retiring`, the staging directory of a publish that failed, and leftovers at boot.
-- The APScheduler writes the `forecasters` row only after Triton has loaded the forecaster. A row is therefore always `ready`, `retiring` or `deleted`, and the worker has no write grant on `forecasters`.
+- The worker writes the forecaster's Triton directory (`config.pbtxt` and `1/model.onnx`) to **local scratch** and never touches the repository volume. The API **publishes** it: it first checks that the directory holds only regular files and directories (a symbolic link or a special file fails the job, because the copy would publish what the link points to), then copies it to `.staging/<job_id>/` on the volume and renames it to `fc_<connector_id>_<version>`, so the directory appears whole or not at all. The API also **deletes**: directories whose row is `retiring`, the staging directory of a publish that failed, and leftovers at boot.
+- The APScheduler writes the `forecasters` row only after Triton has loaded the forecaster. A row is therefore always `ready`, `retiring` or `deleted`, and the worker cannot write to the database at all.
 - Retention is by count, per connector, and runs after each successful load. When the `ready` forecasters of one `connector_id` exceed `FORECASTER_RETENTION_COUNT`, the oldest of that connector is retired in this order: its row becomes `retiring`, it is unloaded from Triton, its directory is deleted, and its row becomes `deleted`. The row is kept. Forecasters of other connectors are not affected.
 
 ### 2.3 Decision — Single worker, enforced twice
 
 **Decision: one training job runs at a time.**
 
-- Every run is started by an APScheduler job. In case of multiple jobs started for the same connector, the newest queued job is skipped and the event is logged. In the future, we will manage multiple jobs with a queue and a lock.
+- Every run is started by an APScheduler job. A run that fires while a training is running is skipped and the event is logged: it is not held back. The run inserts its own job, as `RUNNING`, so a job exists only from the moment it runs. In the future, we will manage multiple jobs with a queue.
 
 ### 2.4 Decision — `jobs.seq` is the forecaster version
 
@@ -88,9 +89,9 @@ An identity column on `jobs` provides the version. The worker never picks a vers
 **Decision: the service has a connector CRUD API and a `connectors` table, and nothing more.** A connector holds the connection details of one source database, with secrets encrypted. The training job created with it names it by `connector_id`. The scanner, background sync and sync history that digitize attaches to a connector are not part of this service.
 
 - **Same pattern as digitize.** Create, list, get and partial update (delete is not part of this release), with an allowlist of safe fields. Every other field is encrypted with AES-256-GCM (`DB_ENCRYPTION_KEY`) and never returned.
-- **The loader reads and decrypts.** The loader subprocess reads the connector row with the API's database role and decrypts the secret fields with `DB_ENCRYPTION_KEY`. The worker's role has no grant on `connectors`, so the credentials never reach the training process. Nothing reads the source database outside a job.
+- **The loader decrypts, and has no database access.** The API reads the connector row and the training configuration and writes `load.json` into the attempt's scratch directory (`connector_id`, `source_table`, `columns`, and the connection details with the secret fields still encrypted, in a file that only its owner can read). The loader subprocess reads that file and decrypts the secret fields with `DB_ENCRYPTION_KEY`. Its environment has no `POSTGRES_*` or other `DB_*` variable, only the key, so it is not given a database login, and nothing in its code path connects to the database. The decrypted credentials exist only in the loader process, and the worker is not given the key (see the worker bullet above for what that does and does not guarantee). Nothing reads the source database outside a job.
 - **Rotation is an update.** Each job reads the connector when it runs, so changing a password with `PUT /v1/connectors/{id}` applies to the next job.
-- **Referential safety.** A connector cannot be deleted while a `QUEUED` or `RUNNING` job uses it. Finished jobs keep their rows with `connector_id` set to `NULL`.
+- **Referential safety.** A connector cannot be deleted while a `RUNNING` job uses it. Finished jobs keep their rows with `connector_id` set to `NULL`.
 
 ### 2.6 Decision — APScheduler starts every training run
 
@@ -99,25 +100,23 @@ An identity column on `jobs` provides the version. The worker never picks a vers
 - **Same library as digitize.** An `AsyncIOScheduler` with a `SQLAlchemyJobStore` on the service's PostgreSQL database, in a `scheduler` schema that the init container creates. APScheduler is pinned to the version digitize uses. The persistent store keeps the schedules across restarts.
 - **One job per connector.** Creating a connector registers a one-off job that fires at once for the first training and, when a training schedule is set, a cron job for the later ones. The cron runs in UTC. When training schedule is unset, only the first training runs.
 - **What a fired job does.** A fired job runs the loader subprocess, then spawns the worker with the data file and waits for it. On success it publishes the forecaster's directory to the volume, loads it into Triton, inserts the `forecasters` row as `ready` and applies retention. When the last attempt fails, it marks the job `FAILED` and deletes the scratch directory of the attempt.
-- **Retry of the attempt.** An attempt is the loader followed by the worker. If either fails, the job function runs the attempt again, up to `TRAINING_MAX_ATTEMPTS` attempts in total, and waits `TRAINING_RETRY_DELAY_SECONDS` between attempts. All attempts belong to one job: the same `jobs` row, the same version and the same lock. The job stays `RUNNING` while it retries, so no other training starts in between. Each attempt gets the full time limit, and the function deletes the scratch directory of the attempt (the data file and the model directory) before the next attempt, so a retry reads the source again. The loader and the worker exit with a dedicated code for a failure that would only repeat (the connector is missing or cannot be decrypted, authentication fails, an unknown table or column, no rows, a target with fewer than two different values, or fewer than 10 rows with a target value), and the function does not retry that. Every other non-zero exit, a kill and a timeout are retried. This includes data that AutoGluon cannot fit: its error does not say whether the data or the run is at fault, and a retry reads the table again. After the last attempt the job is marked `FAILED` with the last error, and the number of attempts is recorded in `result`. Only the attempt is retried. The publish, the Triton load, the `forecasters` insert and retention run once, after a successful attempt. A restart of the API during the retries fails the job like any other interrupted run.
-- **Missed runs are skipped.** The jobs use a short misfire grace time, so a late run is skipped instead of run late. A run missed while the API was down, or skipped because the connector still has a `QUEUED` or `RUNNING` job, is logged with the reason.
+- **Retry of the attempt.** An attempt is the loader followed by the worker. If either fails, the job function runs the attempt again, up to `TRAINING_MAX_ATTEMPTS` attempts in total, and waits `TRAINING_RETRY_DELAY_SECONDS` between attempts. All attempts belong to one job: the same `jobs` row, the same version and the same lock. The job stays `RUNNING` while it retries, so no other training starts in between. Each attempt gets the full time limit, and the function deletes the scratch directory of the attempt (the data file and the model directory) before the next attempt, so a retry reads the source again. The loader and the worker exit with a dedicated code for a failure that would only repeat (the connector is missing or cannot be decrypted, authentication fails, an unknown table or column, no rows, a target with fewer than two different values, or fewer than 10 rows with a target value), and the function does not retry that. Every other non-zero exit, a kill and a timeout are retried. This includes data that AutoGluon cannot fit: its error does not say whether the data or the run is at fault, and a retry reads the table again. After the last attempt the job is marked `FAILED` with the last error, and the number of attempts is recorded in `result`. Only the attempt is retried. The publish, the `forecasters` insert and retention run once, after a successful attempt. The Triton load is retried on its own, up to `TRAINING_MAX_ATTEMPTS` loads in total with `TRAINING_RETRY_DELAY_SECONDS` between them, and the model is not trained again: Triton is unloaded before each new load, because a load that timed out on the client may have completed. A restart of the API during the retries fails the job like any other interrupted run.
+- **Missed runs are skipped.** The jobs use a short misfire grace time, so a late run is skipped instead of run late. A run missed while the API was down, or skipped because a training is still running, is logged with the reason.
 - **Startup.** The API registers a cron job only for a connector that has none, so existing jobs keep their stored next run time. Digitize instead re-registers every job at startup. Jobs that are in `RUNNING` state when the API stopped are marked `FAILED` by the boot recovery.
-- **Startup Recovery for one-off jobs** Startup recovery marks all in-progress jobs as failed, in case of a one-off job getting marked failed in such a way, the job is requeued to ensure at least one training getting completed.
+- **Startup recovery of the first training.** Startup recovery marks every `RUNNING` job `FAILED`. A connector that is still `ACCEPTED` has had no training start: the API restarted before its one-off job fired, or the registration failed. Its first training is started again, so that at least one training is attempted. No job row is needed to remember that it was requested: the connector's status is the record.
 
 ```mermaid
 flowchart TD
-    POST["POST /v1/connectors<br/>store connector, training config and job (QUEUED)"] --> REG["register APScheduler jobs:<br/>one-off (fires now), cron if schedule is set"]
+    POST["POST /v1/connectors<br/>store connector and training config (ACCEPTED)"] --> REG["register APScheduler jobs:<br/>one-off (fires now), cron if schedule is set"]
     REG --> ONE["one-off job fires"]
     REG -.->|"later, only if schedule is set"| CRON["cron job fires"]
 
-    CRON --> ACTIVE{"connector has a<br/>running job?"}
+    ONE --> ACTIVE
+    CRON --> ACTIVE{"a training is<br/>already running?"}
     ACTIVE -- yes --> SKIP["skip the run, log the reason"]
-    ACTIVE -- no --> INS["insert job row (QUEUED)"]
-
-    ONE --> RUN
-    INS --> RUN["job status = RUNNING, attempt = 1"]
+    ACTIVE -- no --> RUN["insert job row (RUNNING), connector TRAINING, attempt = 1"]
     RUN --> READ["spawn loader subprocess:<br/>read the table to scratch (data.parquet)<br/>own process group, time limit"]
-    READ -- "exit 0" --> SPAWN["spawn worker: python -m forecast.training job_id data output<br/>own process group, time and memory limits"]
+    READ -- "exit 0" --> SPAWN["API: write job.json, spawn worker: python -m forecast.training job.json data output<br/>own process group, time and memory limits"]
     READ -- "any failure" --> EXIT
     SPAWN --> EXIT{"loader or worker result"}
 
@@ -198,10 +197,10 @@ graph LR
 
 **Key interactions:**
 
-- The **API pod** hosts the REST API and **APScheduler**. Each connector has a job that APScheduler fires for the first training and, when training schedule is set, on that schedule. The fired job runs the whole pipeline: it queues the run, spawns the loader and then the worker, enforces the time limits and detects failure, then publishes the forecaster's directory to the volume, loads it into Triton, records it and applies retention (unload, deletion).
-- The **loader subprocess** reads the source table with the connector's credentials and writes it to scratch. The **worker subprocess** owns the training work only. It has no polling loop and no access to the source or the volume. It reads its job and the data file, trains, writes the forecaster's directory to scratch, records its result on the job row, and exits.
+- The **API pod** hosts the REST API and **APScheduler**. Each connector has a job that APScheduler fires for the first training and, when training schedule is set, on that schedule. The fired job runs the whole pipeline: it inserts the job as `RUNNING`, spawns the loader and then the worker, enforces the time limits and detects failure, then publishes the forecaster's directory to the volume, loads it into Triton, records it and applies retention (unload, deletion).
+- The **loader subprocess** reads `load.json`, decrypts the connector's secrets, reads the source table with them and writes it to scratch. It reports its failure message in `failure.json` and has no database access. The **worker subprocess** owns the training work only. It has no polling loop and no access to the source or the volume. It reads its job file and the data file, trains, writes the forecaster's directory to scratch, reports its result and failure message in files next to the job file, and exits. It has no database access.
 - The **Triton and API pods** share the model repository volume (`/models`). The Forecast API mounts it read-write to publish and prune model artifacts, while Triton mounts it read-only to serve models safely.
-- The **Postgres pod** holds `connectors`, `training_configs`, `jobs` and `forecasters`, and APScheduler's job store in the `scheduler` schema. The API connects as the DB owner. The worker connects as a restricted role.
+- The **Postgres pod** holds `connectors`, `training_configs`, `jobs` and `forecasters`, and APScheduler's job store in the `scheduler` schema. The API connects as the DB owner. The worker does not connect.
 - The service is exposed externally on **port 8500** (configurable). This avoids the ports used by digitize (4000/4001), summarize (6000), similarity (7000), translate (9000) and extract (9500).
 - The service depends on three things beyond itself: PostgreSQL, Triton, and the data source.
 
@@ -215,7 +214,7 @@ graph LR
 | **GET**    | `/v1/forecast/{connector_id}`           | List the forecasters of a connector with their version, metrics and creation time.                                                                                          |
 | **POST**   | `/v1/forecast`           | Run a forecast. The rows are validated, sent to Triton for the connector's newest forecaster (or the version specified in `?version=`), and returned with predictions and confidence.**NOTE: This endpoint will be removed once multi-connector support is added.** |
 | **POST**   | `/v1/forecast/{connector_id}`           | Run a forecast. The rows are validated, sent to Triton for the connector's newest forecaster (or the version specified in `?version=`), and returned with predictions and confidence. |
-| **POST**   | `/v1/connectors`                        | Create a connector (source database connection, secrets encrypted) and queue its training job.                                                                 |
+| **POST**   | `/v1/connectors`                        | Create a connector (source database connection, secrets encrypted) and start its first training.                                                                 |
 | **GET**    | `/v1/connectors`                        | List connectors with pagination and a name filter.                                                                                                             |
 | **GET**    | `/v1/connectors/{connector_id}`         | Get a connector. Secrets are never returned.                                                                                                                   |
 | **GET**    | `/v1/connectors/{connector_id}/metrics` | **Developer use only.** Training and availability metrics of a connector, such as training time and the versions available.                                    |
@@ -253,7 +252,7 @@ Returns every forecaster of the default connector, newest version first. The lis
 | Field in each item | Type | Description |
 |:---|:---|:---|
 | `version` | integer | The version number (the `jobs.seq` of the training job). |
-| `metrics` | object (nullable) | The validation metric name and score, and the training time in seconds. |
+| `metrics` | object (nullable) | The validation metric name, its score on the validation rows and on the held-out test rows, and the training time in seconds. |
 | `created_at` | string (ISO 8601 UTC) | UTC timestamp at which the forecaster was loaded. |
 
 **Sample response (200):**
@@ -262,17 +261,17 @@ Returns every forecaster of the default connector, newest version first. The lis
 [
     {
         "version": 12,
-        "metrics": {"metric": "accuracy", "validation_score": 0.91, "training_seconds": 412},
+        "metrics": {"metric": "accuracy", "validation_score": 0.91, "test_score": 0.89, "training_seconds": 412},
         "created_at": "2026-10-26T09:12:00Z"
     },
     {
         "version": 11,
-        "metrics": {"metric": "accuracy", "validation_score": 0.90, "training_seconds": 399},
+        "metrics": {"metric": "accuracy", "validation_score": 0.90, "test_score": 0.88, "training_seconds": 399},
         "created_at": "2026-10-25T09:12:00Z"
     },
     {
         "version": 10,
-        "metrics": {"metric": "accuracy", "validation_score": 0.93, "training_seconds": 400},
+        "metrics": {"metric": "accuracy", "validation_score": 0.93, "test_score": 0.92, "training_seconds": 400},
         "created_at": "2026-10-24T09:12:00Z"
     }
 ]
@@ -292,7 +291,7 @@ Returns every forecaster of the connector, newest version first. The list is bou
 | Field in each item | Type | Description |
 |:---|:---|:---|
 | `version` | integer | The version number (the `jobs.seq` of the training job). |
-| `metrics` | object (nullable) | The validation metric name and score, and the training time in seconds. |
+| `metrics` | object (nullable) | The validation metric name, its score on the validation rows and on the held-out test rows, and the training time in seconds. |
 | `created_at` | string (ISO 8601 UTC) | UTC timestamp at which the forecaster was loaded. |
 
 **Sample response (200):**
@@ -301,17 +300,17 @@ Returns every forecaster of the connector, newest version first. The list is bou
 [
     {
         "version": 12,
-        "metrics": {"metric": "accuracy", "validation_score": 0.91, "training_seconds": 412},
+        "metrics": {"metric": "accuracy", "validation_score": 0.91, "test_score": 0.89, "training_seconds": 412},
         "created_at": "2026-10-26T09:12:00Z"
     },
     {
         "version": 11,
-        "metrics": {"metric": "accuracy", "validation_score": 0.90, "training_seconds": 399},
+        "metrics": {"metric": "accuracy", "validation_score": 0.90, "test_score": 0.88, "training_seconds": 399},
         "created_at": "2026-10-25T09:12:00Z"
     },
     {
         "version": 10,
-        "metrics": {"metric": "accuracy", "validation_score": 0.93, "training_seconds": 400},
+        "metrics": {"metric": "accuracy", "validation_score": 0.93, "test_score": 0.92, "training_seconds": 400},
         "created_at": "2026-10-24T09:12:00Z"
     }
 ]
@@ -457,9 +456,9 @@ A connector stores the connection details of one source database, with its secre
 
 | Type        | Required fields (`connection_details`)     | Optional                                          | Safe (plaintext, returned)                                                   | Encrypted, never returned |
 |:------------|:-------------------------------------------|:--------------------------------------------------|:-----------------------------------------------------------------------------|:--------------------------|
-| `db2_for_i` | `host`, `database`, `username`, `password` | `port`, `ignore_secure_connection`, `certificate` | `host`, `port`, `database`, `username`, `ignore_secure_connection`           | `password`, `certificate` |
+| `db2_for_i` | `host`, `database`, `username`, `password` | `port`, `allow_insecure_connection`, `certificate` | `host`, `port`, `database`, `username`, `allow_insecure_connection`           | `password`, `certificate` |
 
-For `db2_for_i`, `certificate` is the PEM certificate that the server's TLS certificate is verified against, and `ignore_secure_connection` (a JSON boolean, `false` by default) turns the verification off. When both are set, `ignore_secure_connection` wins. `ignore_secure_connection` is not a secret, so `GET /v1/connectors` shows whether the verification is off. `certificate` must contain the text `-----BEGIN CERTIFICATE-----` and the text `-----END CERTIFICATE-----` and is at most 65,536 characters. The check is only a first filter: it does not parse the certificate, so a value that holds both markers but is not a valid certificate is stored and fails when the loader uses it.
+For `db2_for_i`, `certificate` is the PEM certificate that the server's TLS certificate is verified against, and `allow_insecure_connection` (a JSON boolean, `false` by default) turns the verification off. Setting both, or neither, is a configuration error (Section 11.1): the API answers `202` and stores the connector as `FAILED` with a message, and no job runs. `allow_insecure_connection` is not a secret, so `GET /v1/connectors` shows whether the verification is off. `certificate` must contain the text `-----BEGIN CERTIFICATE-----` and the text `-----END CERTIFICATE-----` and is at most 65,536 characters. The check is only a first filter: it does not parse the certificate, so a value that holds both markers but is not a valid certificate is stored and fails when the loader uses it.
 
 #### POST /v1/connectors — Create a Connector
 
@@ -470,7 +469,7 @@ For `db2_for_i`, `certificate` is the PEM certificate that the server's TLS cert
 | `id`                 | string | Yes      | Unique connector identifier (UUID).                                                    |
 | `name`               | string | Yes      | Unique, human-readable name, 1–255 characters.                                         |
 | `type`               | string | Yes      | A supported connector type (`db2_for_i`).                                              |
-| `connection_details` | object | Yes      | Fields for the type, as in the connector types table, `ignore_secure_connection` and `certificate` included. Unknown fields are rejected. |
+| `connection_details` | object | Yes      | Fields for the type, as in the connector types table, `allow_insecure_connection` and `certificate` included. Unknown fields are rejected. |
 | `service_settings`   | object | Yes      | The settings chosen when the service was deployed, grouped by the part of the service they are for. This service reads the `forecast` group. See the `service_settings.forecast` object table. Unknown fields, in any group, are ignored: the catalog forwards every setting of the deployed service. |
 
 **`service_settings.forecast` object** (required; the keys are camelCase):
@@ -497,7 +496,7 @@ curl -X POST http://localhost:8500/v1/connectors \
           "database": "PRODDB",
           "username": "forecast_ro",
           "password": "********",
-          "ignore_secure_connection": false,
+          "allow_insecure_connection": false,
           "certificate": "-----BEGIN CERTIFICATE-----\nMIID...\n-----END CERTIFICATE-----"
         },
         "service_settings": {
@@ -511,7 +510,7 @@ curl -X POST http://localhost:8500/v1/connectors \
       }'
 ```
 
-**Sample response (201):**
+**Sample response (202):**
 
 ```json
 {
@@ -519,32 +518,33 @@ curl -X POST http://localhost:8500/v1/connectors \
 }
 ```
 
-The first connector is answered with `201` whether or not it can be accepted: without a usable `DB_ENCRYPTION_KEY` it is stored as `FAILED`. A second connector is answered with `409`, and nothing is stored. Training continues asynchronously.
+The first connector is answered with `202` whether or not it can be accepted: without a usable `DB_ENCRYPTION_KEY` it is stored as `FAILED`. A second connector is answered with `409`, and nothing is stored. Training continues asynchronously.
 
-**Behavior.** The first rows are answered with `201`. The other rows are answered with an error and store nothing.
+**Behavior.** The first rows are answered with `202`. The other rows are answered with an error and store nothing.
 
 | Case | Response | `connectors` row | `training_configs` row, job and schedule | Visible in `GET /v1/connectors` |
 |:-----|:---------|:-----------------|:-----------------------------------------|:--------------------------------|
-| New connector: no other connector exists | 201 | Inserted with status `ACCEPTED`. | Row inserted, job `QUEUED`. APScheduler jobs registered: a one-off job that starts the first training at once and, when `schedule` is set, a cron job for the later ones. | Yes, status `ACCEPTED`. |
-| The `id` already exists (a repeated request) | 201 | Not changed. | Not changed. No second job, no second schedule. | The existing connector. |
-| No other connector exists, and `DB_ENCRYPTION_KEY` is missing or not 32 bytes | 201 | Inserted with status `FAILED` and the message "Connector encryption key not found. Ensure the DB_ENCRYPTION_KEY environment variable is set before starting the service." (or the 32-byte message). Only the safe fields are stored: the secrets (the password and the certificate) cannot be encrypted, and they are never stored in plain text. `ignore_secure_connection` is one of the safe fields and is kept. | None. | Yes, status `FAILED` with the message. |
+| New connector: no other connector exists | 202 | Inserted with status `ACCEPTED`. | Row inserted. No job yet: the training inserts its own job, as `RUNNING`, when it starts. APScheduler jobs registered: a one-off job that starts the first training at once and, when `schedule` is set, a cron job for the later ones. | Yes, status `ACCEPTED`. |
+| The `id` already exists (a repeated request) | 202 | Not changed. | Not changed. No second job, no second schedule. | The existing connector. |
+| No other connector exists, and `DB_ENCRYPTION_KEY` is missing or not 32 bytes | 202 | Inserted with status `FAILED` and the message "Connector encryption key not found. Ensure the DB_ENCRYPTION_KEY environment variable is set before starting the service." (or the 32-byte message). Only the safe fields are stored: the secrets (the password and the certificate) cannot be encrypted, and they are never stored in plain text. `allow_insecure_connection` is one of the safe fields and is kept. | None. | Yes, status `FAILED` with the message. |
+| No other connector exists, and the TLS settings are invalid: `allow_insecure_connection` is `true` and a `certificate` is set (both), or it is `false` and no `certificate` is set (neither) | 202 | Inserted with status `FAILED` and a message that names the two fields (Section 11.1). Only the safe fields are stored: the password and the certificate are not stored. `allow_insecure_connection` is kept. | None. | Yes, status `FAILED` with the message. |
 | A connector already exists, with any status, `FAILED` included, and the `id` is a new one | 409 `RESOURCE_CONFLICT` | Nothing inserted. The existing connector is not changed. The message says "A connector already exists. Only one connector is supported." | None. | No. The existing connector only. |
 | The lock on the `connectors` table times out | 409 `RESOURCE_LOCKED` | Nothing inserted. | None. | No. |
 | The database pool is exhausted | 429 `SERVER_BUSY` | Nothing inserted. | None. | No. |
 | A database write or the commit fails | 500 `DATABASE_ERROR` | Rolled back, nothing inserted. | None. | No. |
 
-- **Which reason wins.** An existing connector is checked first, then the encryption key. A repeated `id` is answered before either of them.
+- **Which reason wins.** An existing connector is checked first, then the TLS settings, then the encryption key. A repeated `id` is answered before any of them.
 - **One transaction.** The checks and the insert run in one transaction that holds a lock on the `connectors` table, so two requests cannot both pass the single-connector check. A failed write rolls back the whole transaction. Schedules are registered only after the commit.
-- **`FAILED` connectors.** A `FAILED` connector keeps its `connection_details` (with the secrets encrypted, or only the safe fields when `DB_ENCRYPTION_KEY` was unusable), and `status` and `message` give the reason. It counts as a connector: while it exists, every later create with a new `id` is answered with `409`. It has no `training_configs` row and no forecaster, so `POST /v1/forecast` answers `404` for it, and the list endpoints return an empty array. It keeps its `id`: a later create with the same `id` returns `201` without changing the row.
-- **Catalog.** The catalog validates the body before it calls the service, and it treats `201` and `409` as success. The `201` for a connector that is stored as `FAILED` because of the encryption key, and the `409` for a second connector, are therefore both seen as success by the catalog. Only the `status` and `message` of `GET /v1/connectors` tell that the connector is not trained, and the body of the `409` tells that it was not stored.
+- **`FAILED` connectors.** A `FAILED` connector keeps its `connection_details` (with the secrets encrypted, or only the safe fields when `DB_ENCRYPTION_KEY` was unusable), and `status` and `message` give the reason. It counts as a connector: while it exists, every later create with a new `id` is answered with `409`. It has no `training_configs` row and no forecaster, so `POST /v1/forecast` answers `404` for it, and the list endpoints return an empty array. It keeps its `id`: a later create with the same `id` returns `202` without changing the row.
+- **Catalog.** The catalog validates the body before it calls the service, and it treats any `2xx` and `409` as success, as it does for digitize, which also answers `202`. The `202` for a connector that is stored as `FAILED` because of the encryption key, and the `409` for a second connector, are therefore both seen as success by the catalog. Only the `status` and `message` of `GET /v1/connectors` tell that the connector is not trained, and the body of the `409` tells that it was not stored.
 - **Secrets.** No secret appears in a `message`, a response or a log.
 
 | Status                                | Description                                                                                                                                                       |
 |:--------------------------------------|:------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 201 Created                           | The request was valid. The connector is accepted, or stored as `FAILED` because `DB_ENCRYPTION_KEY` is unusable, or the `id` already exists.                       |
+| 202 Accepted                          | The request was valid. The connector is accepted, or stored as `FAILED` because the TLS settings are invalid or `DB_ENCRYPTION_KEY` is unusable, or the `id` already exists. |
 | 409 Conflict (`RESOURCE_CONFLICT`)    | A connector already exists, whatever its status, and the `id` is a new one. Nothing is stored. The catalog treats `409` as success.                                |
-| 409 Conflict (`RESOURCE_LOCKED`)      | The lock on the `connectors` table timed out, or a `PUT` renames a connector to a `name` that is taken. The catalog treats `409` as success.                      |
-| 422 Unprocessable Entity              | The body cannot be parsed: unknown `type`, an `id` that is not a UUID, an unknown field in `connection_details`, or a missing or invalid field in `connection_details` (a `certificate` that lacks the PEM markers or is over 65,536 characters, or an `ignore_secure_connection` that is not a boolean, included) or `service_settings.forecast` (a missing `forecast` group included). Unknown fields in `service_settings` are ignored. Same envelope as every error. |
+| 409 Conflict (`RESOURCE_LOCKED`)      | The lock on the `connectors` table timed out, or a `PUT` renames a connector to a `name` that is taken. The catalog treats `409` as success for a create only: for a `PUT` it accepts `2xx` only. |
+| 422 Unprocessable Entity              | The body cannot be parsed: unknown `type`, an `id` that is not a UUID, an unknown field in `connection_details`, or a missing or invalid field in `connection_details` (a `certificate` that lacks the PEM markers or is over 65,536 characters, or an `allow_insecure_connection` that is not a boolean, included) or `service_settings.forecast` (a missing `forecast` group included). Unknown fields in `service_settings` are ignored. Same envelope as every error. |
 | 429 Too Many Requests (`SERVER_BUSY`) | The database connection pool is exhausted. Retry shortly.                                        |
 | 500 Internal Server Error             | A database write failed, or a `PUT` that changes `connection_details` finds `DB_ENCRYPTION_KEY` missing or invalid.                                                                                        |
 
@@ -556,23 +556,25 @@ The first connector is answered with `201` whether or not it can be accepted: wi
 | `offset`  | int    | No       | Records to skip. Default: `0`.               |
 | `name`    | string | No       | Partial, case-insensitive match on the name. |
 
-The list limits (50 default, 200 maximum) match digitize's connector list. The response uses the `{ "pagination": {...}, "data": [...] }` envelope. Digitize's connector list returns `{total, limit, offset, items}` instead. Possible status values are `{ACCEPTED, TRAINING, TRAINED, FAILED}`
+The list limits (50 default, 200 maximum) and the envelope `{total, limit, offset, items}` match digitize's connector list, which is the shape the catalog reads (`total` and `items`, and `id`, `status` and `message` of each item). The items carry the training fields of this service (`created_at`, `last_trained_at`, `table`, `target_column`) in place of digitize's file fields. The catalog also reads `last_sync_at` and `total_files` of each item, and this service has neither (it has no files, and the time of the last training is `last_trained_at`), so the catalog shows no last sync and 0 files for a connector of this service. Possible status values are `{ACCEPTED, TRAINING, TRAINED, FAILED}`.
 
 **Sample response (200):**
 
 ```json
 {
-    "pagination": {"total": 1, "limit": 50, "offset": 0},
-    "data": [
+    "total": 1,
+    "limit": 50,
+    "offset": 0,
+    "items": [
         {
             "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
             "name": "prod-sales-db",
             "type": "db2_for_i",
             "created_at": "2026-10-26T08:55:00Z",
-            "last_trained_at": "2026-10-26T08:55:00Z",
-            "status": "TRAINING",
-            "table": "prod-sales-db",
-            "target_column": "price",
+            "last_trained_at": "2026-10-26T09:10:00Z",
+            "status": "TRAINED",
+            "table": "ORDERS",
+            "target_column": "DELIVERY_LATE",
             "message": ""
         }
     ]
@@ -581,7 +583,7 @@ The list limits (50 default, 200 maximum) match digitize's connector list. The r
 
 #### GET /v1/connectors/{connector_id} — Get a Connector
 
-Returns the list item plus `connection_details` limited to the safe fields and `updated_at`. Secrets are omitted, including any field that is stored but not on the allowlist. `ignore_secure_connection` is shown as stored. A connector stored before the field existed has no such key in its details, which means `false`.
+Returns the list item plus `connection_details` limited to the safe fields and `updated_at`. Secrets are omitted, including any field that is stored but not on the allowlist. `allow_insecure_connection` is shown as stored. A connector stored before the field existed has no such key in its details, which means `false`.
 
 ```json
 {
@@ -591,7 +593,7 @@ Returns the list item plus `connection_details` limited to the safe fields and `
     "table": "customers",
     "target_column": "price",
     "schedule": "daily",
-    "connection_details": {"host": "ibmi.example.com", "port": 8471, "database": "PRODDB", "username": "forecast_ro", "ignore_secure_connection": false},
+    "connection_details": {"host": "ibmi.example.com", "port": 8471, "database": "PRODDB", "username": "forecast_ro", "allow_insecure_connection": false},
     "status": "TRAINING",
     "last_trained_at": "2026-10-26T08:55:00Z",
     "message": "Training on {n} rows",
@@ -609,7 +611,7 @@ Returns the list item plus `connection_details` limited to the safe fields and `
 | `versions.ready`                 | Versions that are loaded in Triton and served.      |
 | `training.jobs_completed`        | Completed runs among the connector's retained runs. |
 | `training.jobs_failed`           | Failed runs among the connector's retained runs.    |
-| `training.last_job_status`       | `QUEUED`, `RUNNING`, `COMPLETED` or `FAILED`.       |
+| `training.last_job_status`       | `RUNNING`, `COMPLETED` or `FAILED`.                 |
 | `training.last_duration_seconds` | Training time of the last finished job.             |
 | `training.last_completed_at`     | UTC timestamp at which the last job completed.      |
 | `jobs`                           | The retained runs, newest first, with `seq`, `status`, timestamps, `message` and `result`. |
@@ -653,10 +655,11 @@ Returns `200`, or `404 RESOURCE_NOT_FOUND` when the connector does not exist.
 - A successful update returns `200` with an empty body. An empty request body is a no-op and also returns `200`.
 - The merged details are validated against the type before anything is written. The stored secrets are decrypted for that check. A failure returns `400 INVALID_REQUEST`.
 - Supplied secret fields are encrypted again before they are stored.
-- A new `password` is required when `host`, `port`, `database`, `username` or `ignore_secure_connection` changes, and whenever a `certificate` is supplied (`null` clears it: the key stays stored with the value `null`, which the loader must treat as no certificate). Without it the call returns `400`, so the stored password is never replayed to another target or under a weaker TLS check. A connector stored before these fields existed has `ignore_secure_connection` unset, which counts as `false`.
-- A `PUT` on a `FAILED` connector is accepted when it is valid, but it does not change the status and does not queue a job.
+- The merged details must keep exactly one of `certificate` and `allow_insecure_connection: true` (Section 11.1). A `PUT` that would leave both, or neither, returns `400` and changes nothing, so a working connector is never turned into one that cannot connect. To switch modes, send both fields in one request, for example `"certificate": null` with `"allow_insecure_connection": true`. Only a `PUT` that supplies `connection_details` is checked: a rename is not.
+- A new `password` is required when `host`, `port`, `database`, `username` or `allow_insecure_connection` changes, and whenever a `certificate` is supplied (`null` clears it: the key stays stored with the value `null`, which the loader must treat as no certificate). Without it the call returns `400`, so the stored password is never replayed to another target or under a weaker TLS check. A connector stored before these fields existed has `allow_insecure_connection` unset, which counts as `false`.
+- A `PUT` on a `FAILED` connector is accepted when it is valid, but it does not change the status and does not start a training.
 - A `PUT` that changes `connection_details` needs a usable `DB_ENCRYPTION_KEY`, because the stored secrets are decrypted and the supplied ones are encrypted. Without one it returns `500` and writes nothing. A rename does not need the key.
-- A queued job reads the connector when it runs, not when it was created. An update therefore also applies to a job still in the queue and to later scheduled runs.
+- A job reads the connector when it runs. An update therefore applies to the first training, if it has not started yet, and to later scheduled runs.
 
 ### 6.3 GET /health
 
@@ -710,10 +713,10 @@ The Postgres database `forecast_metadata` has four tables. Only the main columns
 |:---------------|:-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `seq`          | Primary key. Identity column (`GENERATED ALWAYS`), so the database assigns it. Its value is the forecaster version.                                                                                                                                    |
 | `connector_id` | Foreign key to `connectors`. Set to `NULL` when the connector is deleted after the job has finished.                                                                                                                                                   |
-| `status`       | `QUEUED`, `RUNNING`, `COMPLETED` or `FAILED`.                                                                                                                                                                                                          |
-| `message`      | Failure reason. Empty unless the job failed. It is a message written for the user, such as "Table X has no rows", or a fixed text that names only the class of an unexpected error. The details of an unexpected error go to the worker log, because they can carry hosts, user names or data.                                                                                                                                                                                                           |
-| `result`       | JSON object. The worker writes `rows_read` (the number of rows available for training) once, when it has read the data file that the loader wrote. When training finishes it overwrites the object with `rows_read` repeated plus `algorithm` (the algorithm AutoGluon chose), `validation_metric`, `validation_score` (AutoGluon's score on its own validation rows), `test_score` (the same metric on a held-out 20% of the rows the model never saw) and `training_seconds`. The API adds `attempts` after the worker exits. A failed job keeps `rows_read` if the failure came after the load, and always has `attempts`. Readers must tolerate missing keys. |
-| `created_at`   | UTC time at which the job was queued.                                                                                                                                                                                                                  |
+| `status`       | `RUNNING`, `COMPLETED` or `FAILED`. A job is inserted as `RUNNING`; there is no `QUEUED` state.                                                                                                                                                                                                       |
+| `message`      | Failure reason. Empty unless the job failed, with one exception: once the loader has read the data, the API sets the progress text "Data loaded. Training the model." on the `RUNNING` job. A failure replaces that text, a completed job has no message, and the start of a new attempt clears it. The failure reason is a message written for the user, such as "Table X has no rows", or a fixed text that names only the class of an unexpected error. The loader or the worker reports it in `failure.json` and the API stores it, cut to 1000 characters. The details of an unexpected error go to the loader or worker log, because they can carry hosts, user names or data.                                                                                                                                                                                                           |
+| `result`       | JSON object. The worker reports `rows_read` (the number of rows available for training) in `result.json` once, when it has read the data file that the loader wrote. When training finishes it rewrites the file with `rows_read` repeated plus `algorithm` (the algorithm AutoGluon chose), `validation_metric`, `validation_score` (AutoGluon's score on its own validation rows), `test_score` (the same metric on a held-out 20% of the rows the model never saw) and `training_seconds`. The API copies the keys it knows from `result.json` into this object after the worker exits, and adds `attempts`. A failed job keeps `rows_read` if the failure came after the load, and always has `attempts`. A worker that exits 0 but leaves no usable `result.json` still completes the job, with only `attempts` in `result` and no metrics in the `forecasters` row, and the API logs a warning. Readers must tolerate missing keys. |
+| `created_at`   | UTC time at which the job was inserted, which is when it started.                                                                                                                                                                                                                  |
 | `started_at`   | UTC time at which the job started running.                                                                                                                                                                                                             |
 | `finished_at`  | UTC time at which the job completed or failed.                                                                                                                                                                                                         |
 
@@ -724,17 +727,17 @@ The Postgres database `forecast_metadata` has four tables. Only the main columns
 | `connector_id` | Part of the primary key. Foreign key to `connectors`. `ON DELETE CASCADE`, so the row is removed with the connector. |
 | `job_id`       | Foreign key to `jobs.seq`: the job that trained the forecaster. Set to `NULL` when run history deletes that job.     |
 | `version`      | Part of the primary key. The `seq` of that job.                                                                      |
-| `metrics`      | JSON object with the algorithm and the training time. Copied from the job's `result`.                                |
+| `metrics`      | JSON object `{metric, validation_score, test_score, training_seconds}`: the validation metric, its score on the validation rows and on the held-out test rows, and the training time. Copied from the job's `result` (`metric` is its `validation_metric`). |
 | `created_at`   | UTC time at which the forecaster was loaded and recorded.                                                            |
 
 **Constraints.**
 
 - `idx_jobs_single_running`: a unique partial index that allows at most one `RUNNING` job.
 - `forecasters` primary key `(connector_id, version)` guarantees uniqueness per connector.
-- A CHECK constraint on `jobs` requires a `QUEUED` or `RUNNING` job to keep its `connector_id`.
+- A CHECK constraint on `jobs` requires a `RUNNING` job to keep its `connector_id`.
 - `forecasters.job_id` is `ON DELETE SET NULL`, so deleting an old job does not delete its forecaster.
 
-**Run history.** The `jobs` table is also the run history. Each finished job keeps its `status`, `message`, timestamps (the time taken is `finished_at - started_at`) and `result` (algorithm, validation metric and score, training time, rows read, attempts). After each run finishes, the API keeps the newest `FORECASTER_RETENTION_COUNT` finished jobs (`COMPLETED` or `FAILED`) of that `connector_id` and deletes the older ones. `QUEUED` and `RUNNING` jobs are never deleted. The details a forecaster needs to be served live in its own `metrics`, so they survive the deletion of its job.
+**Run history.** The `jobs` table is also the run history. Each finished job keeps its `status`, `message`, timestamps (the time taken is `finished_at - started_at`) and `result` (algorithm, validation metric and score, training time, rows read, attempts). After each run finishes, the API keeps the newest `FORECASTER_RETENTION_COUNT` finished jobs (`COMPLETED` or `FAILED`) of that `connector_id` and deletes the older ones. `RUNNING` jobs are never deleted. The details a forecaster needs to be served live in its own `metrics`, so they survive the deletion of its job.
 
 ## 8. Data Loader
 
@@ -747,7 +750,8 @@ The loader is **new code that the API runs in its own subprocess**, before it sp
 
 ### 8.1 Database source
 
-- The loader reads the job's connector row (`jobs.connector_id`) and the connector's `training_configs` row with the API's database role, decrypts the secret fields with `DB_ENCRYPTION_KEY` and connects with the result. The worker's role cannot read `connectors`. A connector that no longer exists or cannot be decrypted fails the job with an error that names the connector and never contains a secret.
+- The API reads the job's connector row (`jobs.connector_id`) and the connector's `training_configs` row with its database role and writes them to `load.json` (mode `0600`) in the attempt's scratch directory, with the secret fields still encrypted. The loader reads that file, decrypts the secret fields with `DB_ENCRYPTION_KEY` and connects with the result. The loader and the worker have no database access, so neither can read `connectors`. A connector that no longer exists fails the job before the loader starts, and one that cannot be decrypted fails it in the loader, each with an error that names the connector and never contains a secret.
+- The loader reports a failure in `failure.json` next to `load.json`, as the worker does, and the API stores the message in `jobs.message`. A loader that is killed, or dies before it reports, leaves no file, and the API writes the message.
 - The session is opened **read-only** with a statement timeout where the database supports it. Authentication and network failures raise distinct errors so the job error tells the user which one occurred.
 - The raised error messages are stored in the jobs table.
 - The query is built from the validated `table` of the `service_settings.forecast` object.
@@ -785,32 +789,34 @@ sequenceDiagram
     participant T as Triton
 
     C->>A: POST /v1/connectors (connection details + service settings)
-    A->>DB: insert connector, training config and job (QUEUED, seq assigned)
+    A->>DB: insert connector and training config (ACCEPTED)
     A->>P: add one-off job (fires now), and a cron job if schedule is set
-    A-->>C: 201 connector id
+    A-->>C: 202 connector id
 
     P->>A: fire job (connector_id)
-    Note over A: wait for the in-process lock, one training at a time
-    A->>DB: job status = RUNNING
-    A->>L: spawn loader (own process group, time limit)
-    L->>DB: read training config and connector row, decrypt its secrets
+    Note over A: skip the run if a training is already running (in-process lock)
+    A->>DB: insert job (RUNNING, seq assigned), connector status = TRAINING
+    A->>DB: read the training config and connector row (secrets still encrypted)
+    A->>L: write load.json, spawn loader (own process group, time limit, no database settings)
+    L->>L: read load.json, decrypt the connector's secrets
     L->>S: read-only query with the connector's details, stream rows
     L-->>A: data.parquet on scratch, exit 0
-    A->>W: spawn worker with the data file (own process group, time and memory limits)
-    W->>DB: read job and training config
-    W->>DB: write job result (rows read)
+    A->>DB: read the job and its training config (not the connector)
+    A->>W: write job.json, spawn worker with the data file (own process group, time and memory limits)
+    W->>W: write result.json (rows read)
     W->>W: AutoGluon training, ONNX export, model directory written to scratch
 
     alt worker exits 0
-        W->>DB: write job result (validation score, training time, rows read)
+        W->>W: write result.json (validation score, training time, rows read)
         W-->>A: exit 0
+        A->>DB: copy result.json into jobs.result
         A->>V: copy the model directory to .staging/{job_id}, rename to fc_{connector_id}_{version}
         A->>T: load_model fc_{connector_id}_{version}
         T-->>A: ready
         A->>DB: insert forecasters row, job status = COMPLETED
     else worker fails, is killed or times out
         L-->>A: or the loader exits non-zero
-        W-->>A: non-zero exit, or killed with its process group
+        W-->>A: non-zero exit (failure.json holds the message), or killed with its process group
         Note over A: run the attempt (loader, then worker) again after TRAINING_RETRY_DELAY_SECONDS, up to TRAINING_MAX_ATTEMPTS attempts, unless the exit code says the failure would repeat
         A->>A: delete the scratch directory of the attempt
         A->>DB: job status = FAILED
@@ -839,13 +845,13 @@ sequenceDiagram
 
     Note over P: cron job of a connector is due
     P->>A: fire job (connector_id)
-    A->>DB: does the connector have a QUEUED or RUNNING job?
+    A->>A: is a training already running? (in-process lock, and the unique RUNNING index)
 
-    alt a job is QUEUED or RUNNING
+    alt a training is running
         A->>A: skip the run, log the reason
-    else no active job
-        A->>DB: insert job (QUEUED, seq assigned)
-        Note over A,V: same steps as the first training: wait for the lock, run the loader and the worker, publish to the volume, load_model
+    else none is running
+        A->>DB: insert job (RUNNING, seq assigned)
+        Note over A,V: same steps as the first training: run the loader and the worker, publish to the volume, load_model
         A->>DB: insert forecasters row (ready)
 
         A->>DB: count the connector's forecasters
@@ -1109,7 +1115,7 @@ During the gap between a Triton restart and step 3, a forecast request returns `
 
 **Boot cleanup (API only).** At startup the API removes `.staging/*` (leftovers of an interrupted publish) and any `fc_*` directory on the volume that has no corresponding `ready` or `retiring` row in PostgreSQL. This extends the existing boot-time recovery scan; the worker still never deletes.
 
-**Load failure.** If Triton returns an error on model load, the directory that the API published is deleted, the job is marked `FAILED`, and no `ready` row is written to `forecasters`. The load is not retried (Section 2.6).
+**Load failure.** If Triton returns an error on model load, the directory that the API published is deleted, the job is marked `FAILED`, and no `ready` row is written to `forecasters`. The load is retried first, as Section 2.6 describes, and the job fails only after the last load.
 
 **`config.pbtxt`.** The worker writes it next to `model.onnx`. It is generated, never hand-edited. Its tensor definitions come from the ONNX export, which is outside this document; the service-owned parts are fixed:
 
@@ -1150,25 +1156,83 @@ The OpenShift path uses plain Kubernetes objects, in the way `opensearch` and th
 | `MODEL_REPO_PATH`                     | Root of the shared repository volume (Triton model repository).                                                                                                                         | `/models`                        |
 | `SCRATCH_DIR`                         | Local training scratch, not shared.                                                                                                                                                     | `/var/cache/forecast/scratch`    |
 | `DATA_DIR`                            | Read-only root of CSV training files. CSV paths in jobs are relative to it.                                                                                                             | `/data`                          |
-| `DB_ENCRYPTION_KEY`                   | 32-byte AES-256-GCM key for connector secrets. Used by the API (create and update) and by the loader subprocess (decrypt); the worker does not get it. Without a valid key the API still starts and logs an error, and `POST /v1/connectors` stores the connector as `FAILED`.                                                                                            | —                                |
+| `DB_ENCRYPTION_KEY`                   | 32-byte AES-256-GCM key for connector secrets. Used by the API (create and update) and by the loader subprocess (decrypt, the only database setting in its environment); the worker does not get it. Without a valid key the API still starts and logs an error, and `POST /v1/connectors` stores the connector as `FAILED`.                                                                                            | —                                |
 | `TRITON_URL`                          | Triton endpoint used for model control and inference.                                                                                                                                   | —                                |
 | `TRITON_STARTUP_WAIT_S`               | How long the API waits for Triton to report ready at boot and on reconciliation before continuing without it.                  | `120`                            |
 | `TRITON_LOAD_TIMEOUT_S`               | Timeout for one `load` or `unload` call and for the wait on the model's state.                                                 | `120`                            |
 | `TRITON_INFER_TIMEOUT_S`              | Timeout for one inference request forwarded to Triton.                                                                         | `30`                             |
 | `FORECASTER_RETENTION_COUNT`          | Forecasters kept per `connector_id`. When there are more, the oldest of that connector is unloaded from Triton, then deleted. Also the number of finished runs kept per `connector_id`. | `5`                              |
-| `DEFAULT_TIME_LIMIT_SECONDS`          | Time limit applied to each training job.                                                                                                                                                | `1800`                           |
-| `TRAINING_MAX_ATTEMPTS`               | Attempts of the worker step per job, the first one included. `1` means no retry. A failure that the worker marks as permanent is not retried.                                           | `2`                              |
-| `TRAINING_RETRY_DELAY_SECONDS`        | Wait between two attempts of the same job. The job keeps the lock during the wait.                                                                                                      | `60`                             |
+| `DEFAULT_TIME_LIMIT_SECONDS`          | Time limit of AutoGluon's fit in each attempt. The API stops the worker process 300 s after it, which leaves time to read the data and export the model, and stops the loader after `CONNECTOR_CONNECT_TIMEOUT_S` + `CONNECTOR_QUERY_TIMEOUT_S` + 60 s.                                                                                                                                                | `1800`                           |
+| `TRAINING_MAX_ATTEMPTS`               | Attempts per job (loader, then worker) and loads into Triton, the first one included. `1` means no retry. A failure that the worker marks as permanent is not retried.                  | `2`                              |
+| `TRAINING_RETRY_DELAY_SECONDS`        | Wait between two attempts of the same job, and between two loads into Triton. The job keeps the lock during the wait.                                                                   | `60`                             |
 | `MAX_INFERENCE_ROWS`                  | Largest row count a forecast may use for inference                        | `5000`                           |
 | `LOADER_CHUNK_ROWS`                   | Rows per chunk when streaming the source to scratch.                                                                                                                                    | `100000`                         |
 | `PARQUET_COMPRESSION`                 | Parquet compression codec for data extracted to scratch.                                                                                                                                | `snappy`                         |
 | `MAPEPIRE_PORT`                       | Mapepire daemon port for Db2 for i connectors that do not set one.                                                                                                                      | `8076`                           |
 | `CONNECTOR_CONNECT_TIMEOUT_S`         | Timeout for opening a connection to the source database and for its reply to the connect request. A timeout is a transient failure.                                                     | `30`                             |
 | `CONNECTOR_QUERY_TIMEOUT_S`           | Time allowed for the whole extraction query, from execute to the last row. A timeout is a transient failure and the attempt is retried.                                                 | `3600`                           |
-| `WORKER_MEMORY_LIMIT_MB`              | Hard memory cap applied to the worker subprocess. Must be below the container limit.                                                                                                    | `2048`                           |
+| `WORKER_MEMORY_LIMIT_MB`              | Memory cap of the worker subprocess. The API checks the summed resident memory of the worker's process group once a second and kills the group above the cap. `0` or empty means no cap. Must be below the container limit when set.                                                                                                    | `0` (no cap)                     |
 | `POSTGRES_HOST/PORT/DB/USER/PASSWORD` | Postgres connection for the API (`forecast_metadata`).                                                                                                                                  | —                                |
-| `WORKER_POSTGRES_USER/PASSWORD`       | Credentials of the restricted `forecast_worker` role, passed to the subprocess.                                                                                                         | —                                |
 | `DB_POOL_SIZE` / `DB_MAX_OVERFLOW`    | SQLAlchemy connection pool.                                                                                                                                                             | `5` / `5`                        |
+
+### 11.1 TLS to the Db2 for i source
+
+Mapepire only serves TLS, so the connection to a Db2 for i source is always encrypted. What the connector decides is how the server certificate is checked, with two fields of `connection_details`: `certificate` and `allow_insecure_connection` (boolean, default `false`). They are sent to `POST /v1/connectors` (and may be changed with `PUT /v1/connectors/{id}`) together with `host`, `port`, `database`, `username` and `password`. Nothing is mounted into the service and there is no service-level setting. Exactly one of the two must be chosen, so an insecure connection is never the result of a forgotten field, and a certificate is never silently dropped.
+
+| `allow_insecure_connection` | `certificate` | Result |
+|:--|:--|:--|
+| `false` (or omitted) | **set** (PEM text) | **Custom certificate.** Verifies the chain and the host name against the **system trust store plus** that certificate. The server is authenticated. |
+| `true` | **omitted or `null`** | **No verification.** Sets Mapepire's `ignoreUnauthorized` and skips certificate and host name checks. **No certificate is used at all**: nothing is loaded, not even the system trust store. The service logs an `INSECURE Db2 connection to <host>:<port>` warning on every connection. The server is **not** authenticated. |
+| `false` (or omitted) | omitted or `null` | **Configuration error.** The connector has no certificate and `allow_insecure_connection` is not set. |
+| `true` | **set** | **Configuration error.** The connector sets `allow_insecure_connection` and also has a certificate. |
+
+- **A configuration error is permanent.** `POST /v1/connectors` answers `202` and stores the connector as `FAILED` with a message that names the two fields, so no job runs and nothing falls back to another mode. `PUT` refuses an update that would leave both or neither (Section 6, `400`). The loader repeats the check as a backstop, for a connector stored before the check existed: it fails the job with `DBTLSConfigError` before it opens a connection, and the job is not retried. No message repeats the certificate.
+- The service never fetches or trusts the server's own certificate, so a self-signed server (Mapepire's Option 3) is verified only if its certificate is sent as `certificate`.
+- An empty `certificate` (`""`) or one that is only whitespace is not accepted: the API answers `422`, as for any `certificate` that lacks the PEM markers.
+- A `certificate` that is used must be valid PEM. Otherwise the job fails with `DBTLSConfigError` too. The message never repeats the value. The API only checks the `-----BEGIN CERTIFICATE-----` and `-----END CERTIFICATE-----` markers (Section 6), so a value that has them but is not a valid certificate fails here.
+- A server certificate that does not verify (it is not signed by the `certificate`, its name does not match `host`, or it has expired) also fails the job with `DBTLSConfigError`, and the job is not retried, because trying again cannot change the result. A network error (refused, timeout, closed) is a `DBConnectionError` and is retried.
+- A connector stored before `allow_insecure_connection` existed has neither field set, so its job fails with `DBTLSConfigError` until it is updated with `PUT`. That `PUT` must set one of the two fields.
+- `allow_insecure_connection` is stored in plaintext and returned by `GET`, so a client can see that a connector is not verified. The certificate is never returned.
+- Any other field is rejected as unknown. In particular, `ignore_secure_connection` and `ignore_unauthorized` do not exist.
+
+**Custom certificate (recommended).**
+
+1. On the IBM i, put a certificate in `/QOpenSys/etc/mapepire/cert/server.jks` with format JKS, alias `mapepire`, store password `mapepire` and key password `mapepire`, then restart Mapepire (`sc restart mapepire`). Either export one from the `*SYSTEM` DCM store with [DCM Tools](https://github.com/ThePrez/DCM-tools/) and `keytool -importkeystore`, or create one with `keytool -genkeypair`. See the [Mapepire system administrator guide](https://mapepire-ibmi.github.io/guides/sysadmin/).
+2. Put the name or IP the service will connect to in the certificate's SAN (`-ext "SAN=IP:<ip>,DNS:<name>"` with `keytool`). Python checks the SAN, not the CN, so the connector `host` must be an IP or DNS name listed there.
+3. Send the CA that issued the certificate, or the certificate itself when it is self-signed (`keytool -exportcert -rfc`), as PEM text in `connection_details.certificate`.
+
+**Ignore secure connection.** This is for development and testing. The traffic is still encrypted, but the server is not authenticated, so anyone who can intercept the network can impersonate it and capture the credentials and the data. It must be asked for explicitly with `"allow_insecure_connection": true` and no certificate. To verify the server, replace it later with `PUT` (`"allow_insecure_connection": false` and a `certificate`).
+
+- **The certificate is a value, never a file.** `certificate` is the PEM text itself (the whole `-----BEGIN CERTIFICATE-----` block, newlines as `\n` in JSON). It is a secret field: it is encrypted with `DB_ENCRYPTION_KEY` like the password, stored in `connection_details`, and never returned by the API. Neither its content nor the password is logged.
+- **Update.** `PUT` merges the supplied keys into the stored ones, as described in Section 6. Switching from a certificate to no verification therefore sends `"certificate": null` and `"allow_insecure_connection": true` together, and the reverse sends a `certificate` and `"allow_insecure_connection": false`. A new `password` is required when the flag changes or a `certificate` is supplied, so the stored password is never replayed under a weaker check. A `PUT` that would leave both or neither returns `400` and changes nothing.
+- **TLS version.** The Mapepire server negotiates TLS 1.3, and the client accepts TLS 1.2 or later. The Python in the service image must be built on OpenSSL 1.1.1 or later.
+- **Mutual TLS is not available.** Mapepire does not request client certificates, so the client is authenticated by its IBM i user and password only.
+
+Example, custom certificate:
+
+```json
+"connection_details": {
+  "host": "ibmi.example.com",
+  "port": 8076,
+  "database": "*LOCAL",
+  "username": "forecast_ro",
+  "password": "********",
+  "certificate": "-----BEGIN CERTIFICATE-----\nMIIB...\n-----END CERTIFICATE-----\n",
+  "allow_insecure_connection": false
+}
+```
+
+Example, ignore secure connection (development only, Mapepire's own self-signed certificate):
+
+```json
+"connection_details": {
+  "host": "ibmi.example.com",
+  "database": "*LOCAL",
+  "username": "forecast_ro",
+  "password": "********",
+  "allow_insecure_connection": true
+}
+```
 
 ---
 
@@ -1177,7 +1241,7 @@ The OpenShift path uses plain Kubernetes objects, in the way `opensearch` and th
 These are undecided and need an answer before or during implementation.
 
 1. **Promotion gate.** Whether a forecaster from a scheduled run must beat or match the current one on its validation metric before it becomes `ready`. The design activates every successful training.
-2. **Resource sizing.** CPU, memory, scratch and volume sizes, and expected training duration for the target dataset sizes, are to be provided by DEV. They set `WORKER_MEMORY_LIMIT_MB`. Training has no row limit, so the memory limit is the only bound on the size of a table.
+2. **Resource sizing.** CPU, memory, scratch and volume sizes, and expected training duration for the target dataset sizes, are to be provided by DEV. They set `WORKER_MEMORY_LIMIT_MB`, which is `0` (no cap) until they are calculated. Training has no row limit, so once the memory limit is set it is the only bound on the size of a table.
 3. **Loss of the repository volume.** If the volume is lost while the database survives, `ready` rows have no files. Whether reconciliation should mark them `deleted` and queue a retrain is undecided.
 4. **Connector Deletion** If a DB2 connector already connected to a forecast service is deleted, what should be done to the existing schedule/forecast models.
 
@@ -1203,8 +1267,8 @@ These stories break the design above into units of work. Each one has a descript
 
 - ONNX conversion and Triton on Power already work (see the scope notes). No story covers them. The stories cover the service around them.
 - **One connector is attached at a time.** The service enforces it: while any connector exists, whatever its status (`FAILED` included), `POST /v1/connectors` answers `409` and stores nothing. A connector in an error state therefore blocks a new one until an operator removes it from the database.
-- **One training runs at a time, with no lock and no queue.** If the connector already has a `QUEUED` or `RUNNING` job, a new run is skipped and logged. The unique `RUNNING` index is the database backstop.
-- **Boot recovery marks `QUEUED` and `RUNNING` jobs `FAILED`.**
+- **One training runs at a time, with no queue.** A run that fires while a training is running is skipped and logged. A run inserts its own job, as `RUNNING`, so there is no `QUEUED` state. The unique `RUNNING` index is the database backstop.
+- **Boot recovery marks `RUNNING` jobs `FAILED`, and starts the first training again for a connector that is still `ACCEPTED`.**
 
 | #  | Story                                    | Depends on |
 |:---|:-----------------------------------------|:-----------|
@@ -1245,10 +1309,10 @@ These stories break the design above into units of work. Each one has a descript
 **Acceptance criteria.**
 
 - The init container creates `connectors`, `training_configs`, `jobs` and `forecasters` with the columns in the Database Tables section, and runs again without error.
-- The constraints exist: the unique partial index `idx_jobs_single_running`, the primary key `(connector_id, version)` on `forecasters`, the CHECK constraint that keeps `connector_id` on a `QUEUED` or `RUNNING` job, and `forecasters.job_id` as `ON DELETE SET NULL`.
+- The constraints exist: the unique partial index `idx_jobs_single_running`, the primary key `(connector_id, version)` on `forecasters`, the CHECK constraint that keeps `connector_id` on a `RUNNING` job, and `forecasters.job_id` as `ON DELETE SET NULL`.
 - `jobs.seq` is an identity column.
 - The `scheduler` schema exists for the APScheduler job store.
-- The restricted `forecast_worker` role has column-level grants: it can read the training configuration and the job's identity but not the connector, and can write the job's `result` and `message`. It has no write grant on `forecasters`.
+- The database has no role for the worker: the training worker does not connect to it.
 
 ### 14.3 Story 3 — Forecast service and Postgres deployment
 
@@ -1269,7 +1333,7 @@ These stories break the design above into units of work. Each one has a descript
 **Subtasks.**
 
 - Connector type `db2_for_i` with required, optional, safe and encrypted fields; AES-256-GCM encryption with `DB_ENCRYPTION_KEY`.
-- `POST /v1/connectors`: parse the body, store the connector and its `training_configs` row from `service_settings.forecast`, insert a `QUEUED` job, register the APScheduler jobs (Story 7) and return `201` with the id. A second connector returns `409` and is not stored. A connector whose secrets cannot be encrypted is stored as `FAILED` and returns `201`.
+- `POST /v1/connectors`: parse the body, store the connector and its `training_configs` row from `service_settings.forecast`, register the APScheduler jobs (Story 7) and return `202` with the id. A second connector returns `409` and is not stored. A connector whose secrets cannot be encrypted is stored as `FAILED` and returns `202`.
 - `GET /v1/connectors` with `limit`, `offset` and the `name` filter.
 - `GET /v1/connectors/{connector_id}`.
 - `PUT /v1/connectors/{connector_id}` with a partial merge of `connection_details`.
@@ -1278,13 +1342,13 @@ These stories break the design above into units of work. Each one has a descript
 **Acceptance criteria.**
 
 - A secret field is never returned, and a field that is not on the allowlist is encrypted.
-- `POST` returns `201` when the `id` already exists. Nothing changes: no second job, no schedule.
+- `POST` returns `202` when the `id` already exists. Nothing changes: no second job, no schedule.
 - `POST` returns `409` when a connector already exists, whatever its status, `FAILED` included, and the `id` is a new one. Nothing is stored.
-- `POST` returns `201` when `DB_ENCRYPTION_KEY` is missing or not 32 bytes. The connector is stored with status `FAILED` and the reason in `message`, with no `training_configs` row, no job and no schedule. A missing or invalid `DB_ENCRYPTION_KEY` does not stop the service from starting: it is logged as an error at startup, and the connector is stored without its secrets.
+- `POST` returns `202` when `DB_ENCRYPTION_KEY` is missing or not 32 bytes. The connector is stored with status `FAILED` and the reason in `message`, with no `training_configs` row, no job and no schedule. A missing or invalid `DB_ENCRYPTION_KEY` does not stop the service from starting: it is logged as an error at startup, and the connector is stored without its secrets.
 - A secret never appears in a `message` or in a log.
-- `POST` returns `422` for an unknown type, an `id` that is not a UUID, an unknown field in `connection_details`, or a missing or invalid field in `connection_details` (a `certificate` that lacks the PEM markers or is over 65,536 characters, or an `ignore_secure_connection` that is not a boolean, included) or `service_settings.forecast` (a missing `forecast` group included). Unknown fields in `service_settings` are ignored.
+- `POST` returns `422` for an unknown type, an `id` that is not a UUID, an unknown field in `connection_details`, or a missing or invalid field in `connection_details` (a `certificate` that lacks the PEM markers or is over 65,536 characters, or an `allow_insecure_connection` that is not a boolean, included) or `service_settings.forecast` (a missing `forecast` group included). Unknown fields in `service_settings` are ignored.
 - The list and get responses return `status`, `message`, and `last_trained_at` from the `connectors` row.
-- `PUT` rejects `type` and `service_settings` with `422`, validates the merged details before writing, and returns `400` when they are not valid for the type, and when `host`, `port`, `database`, `username` or `ignore_secure_connection` changes, or a `certificate` is supplied, without a new `password`.
+- `PUT` rejects `type` and `service_settings` with `422`, validates the merged details before writing, and returns `400` when they are not valid for the type, and when `host`, `port`, `database`, `username` or `allow_insecure_connection` changes, or a `certificate` is supplied, without a new `password`.
 - Cleanup of the schedule and the forecasters of a deleted connector is not part of this story.
 
 ### 14.5 Story 5 — Data loader
@@ -1293,35 +1357,36 @@ These stories break the design above into units of work. Each one has a descript
 
 **Acceptance criteria.**
 
-- The loader reads the connector and its training configuration with the API's database role, decrypts the secrets with `DB_ENCRYPTION_KEY` and connects. The data is written to a Parquet file on local scratch.
+- The API reads the connector and its training configuration with its database role and hands them to the loader in `load.json`, with the secrets still encrypted. The loader has no database access, decrypts the secrets with `DB_ENCRYPTION_KEY` and connects. The data is written to a Parquet file on local scratch.
 - The query is read-only (`FOR READ ONLY` with uncommitted read). Mapepire has no server-side statement timeout, so the loader enforces `CONNECTOR_CONNECT_TIMEOUT_S` and `CONNECTOR_QUERY_TIMEOUT_S` on the client, and a timeout is a transient failure. Rows are streamed in chunks of `LOADER_CHUNK_ROWS` to local scratch.
 - Every identifier supplied by the user is quoted, with embedded quotes doubled. Raw SQL is not accepted: the loader has no filter parameter and builds the only query it runs.
 - A connector that no longer exists or cannot be decrypted fails with an error that names the connector and holds no secret.
-- Authentication and network failures raise distinct errors, and the error message is stored on the job.
+- Authentication and network failures raise distinct errors. The loader reports the message in `failure.json` and the API stores it on the job.
 - Every row of the table is read. There is no limit on the number of rows.
 - `DATE` and `TIMESTAMP` columns are requested from Db2 in ISO format and written as Parquet date and timestamp types. `DECIMAL` columns are written as 64-bit floats and `TIME` columns as strings. A requested `BINARY`, `VARBINARY` or `BLOB` column fails the job with a permanent-failure error that names the column, because Mapepire does not return its value.
 - The loader has been run against a real Db2 for i.
 
 ### 14.6 Story 6 — Training worker
 
-**Description.** Implement `python -m forecast.training <job_id> <data_path> <output_dir>`: read the data file, train with AutoGluon, export to ONNX and write the forecaster's Triton directory to the output directory on scratch.
+**Description.** Implement `python -m forecast.training <job_file> <data_path> <output_dir>`: read the job file and the data file, train with AutoGluon, export to ONNX and write the forecaster's Triton directory to the output directory on scratch.
 
 **Subtasks.**
 
-- Worker entry point that reads the job and the training configuration, and the data file.
+- Worker entry point that reads the job file (`job.json`, written by the API) and the data file.
 - AutoGluon training on the input columns and the target, and ONNX export.
 - Write `model.onnx` and `config.pbtxt` to the output directory on local scratch. The API publishes it (Story 7).
-- Write `jobs.result`: the algorithm AutoGluon chose, the validation metric and score, the training time and the rows read.
-- Exit codes, including a dedicated code for a failure that would only repeat. A failure message for the user is stored in `jobs.message`. An unexpected error is stored as a fixed text and its details go to the log.
+- Write `result.json` next to the job file: the algorithm AutoGluon chose, the validation metric and score, the test score, the training time and the rows read. The API copies it to `jobs.result` (Story 7).
+- Exit codes, including a dedicated code for a failure that would only repeat. A failure message for the user is written to `failure.json`, and the API stores it in `jobs.message` (Story 7). An unexpected error is reported as a fixed text and its details go to the log.
 - Memory and time measurement on the target image, to set `WORKER_MEMORY_LIMIT_MB`.
 
 **Acceptance criteria.**
 
 - A successful run leaves a complete Triton model directory in the output directory and exits `0`.
-- The worker never touches the repository volume, never reads the connector and never writes to `forecasters`.
+- The worker never touches the repository volume, never reads the connector and has no database access.
+- The result and the failure message are written whole or not at all.
 - The permanent-failure exit code is used when the job's connector or training configuration no longer exists, the data file has no rows, the target column has fewer than two different values, or fewer than 10 rows have a target value. An error of AutoGluon on the data is retried like any other failure.
 - Directories and files are created as `0755` and `0644`.
-- `WORKER_MEMORY_LIMIT_MB` has a measured value.
+- `WORKER_MEMORY_LIMIT_MB` is set from the measured value (it is `0`, no cap, until then).
 
 ### 14.7 Story 7 — Training orchestration
 
@@ -1332,17 +1397,19 @@ These stories break the design above into units of work. Each one has a descript
 - `AsyncIOScheduler` with a `SQLAlchemyJobStore` in the `scheduler` schema, at the version digitize uses.
 - The one-off job that `POST /v1/connectors` registers.
 - Loader and worker subprocess launch, each with its own process group and time limit, and the memory cap for the worker.
-- Publish: copy the worker's directory to `.staging/<job_id>/` on the volume and rename it to `fc_<connector_id>_<version>`.
+- Publish: refuse a worker directory that holds a symbolic link or any entry that is not a regular file or a directory, then copy it to `.staging/<job_id>/` on the volume and rename it to `fc_<connector_id>_<version>`.
+- Write `job.json` for the worker, and copy `result.json` and `failure.json` to `jobs.result` and `jobs.message` (known keys, size limit, message cut to 1000 characters).
 - Retry of the attempt (loader, then worker).
 - Failure handling and cleanup.
 
 **Acceptance criteria.**
 
-- The one-off job fires at once, uses the `QUEUED` row that `POST` inserted, sets it `RUNNING` with `started_at`, runs the loader and then spawns the worker.
-- A run is skipped, and the reason is logged, when the connector already has a `QUEUED` or `RUNNING` job.
+- The one-off job fires at once, inserts the connector's job as `RUNNING` with `started_at`, sets the connector `TRAINING`, runs the loader and then spawns the worker.
+- A run that fires while a training is running is skipped, not held back, and the reason is logged. The unique `RUNNING` index is the database backstop, and a conflict on it is also a skip.
 - On exit `0` of the worker, the job function publishes the directory, hands the result to Story 10 and then sets the job `COMPLETED` with `finished_at`.
 - On any other non-zero exit of the loader or the worker, a kill or a timeout, the attempt is run again after `TRAINING_RETRY_DELAY_SECONDS`, up to `TRAINING_MAX_ATTEMPTS` attempts in total. The permanent-failure exit code is not retried. The process group is killed on a timeout.
-- The scratch directory of the attempt (the data file and the model directory) is deleted before each new attempt and after the last one.
+- The scratch directory of the attempt (the job file, the data file, the model directory, the files the worker reported and AutoGluon's working directory) is deleted before each new attempt and after the last one. The worker trains inside this directory and deletes nothing itself, so a worker that is killed leaves nothing behind.
+- The worker's environment has no `POSTGRES_*` and no `DB_*` variable (defence in depth; the worker runs as the API's user). The API reads `result.json` and `failure.json` with a size limit, takes only the known keys with the right types, and ignores a missing, corrupt or oversized file. A worker that was killed gets a message from the API.
 - After the last failed attempt the job is `FAILED`, `message` holds the last error, and the number of attempts is added to `result`.
 - An unexpected exception in the job function also marks the job `FAILED`, so a `RUNNING` row never blocks later trainings.
 - Database and Triton calls do not block the event loop.
@@ -1360,11 +1427,11 @@ These stories break the design above into units of work. Each one has a descript
 
 **Acceptance criteria.**
 
-- When schedule is set, a connector has a cron job that inserts its own `QUEUED` job and runs it as in Story 7. When it is unset, only the first training runs.
+- When schedule is set, a connector has a cron job that runs the training as in Story 7. When it is unset, only the first training runs.
 - The jobs use a short misfire grace time. A run missed while the API was down is skipped and logged with the reason.
 - At startup, the API registers a cron job only for a connector that has none. Existing jobs keep their stored next run time.
-- Boot recovery marks every `QUEUED` and `RUNNING` job `FAILED`, removes `.staging/*` and any `fc_*` directory with no `forecasters` row, and finishes before the scheduler starts.
-- After each run finishes, the newest `FORECASTER_RETENTION_COUNT` finished jobs of the connector are kept and the older ones are deleted. `QUEUED` and `RUNNING` jobs are never deleted.
+- Boot recovery marks every `RUNNING` job `FAILED`, starts the first training again for a connector that is still `ACCEPTED`, removes `.staging/*` and any `fc_*` directory with no `forecasters` row, and finishes before the scheduler starts.
+- After each run finishes, the newest `FORECASTER_RETENTION_COUNT` finished jobs of the connector are kept and the older ones are deleted. `RUNNING` jobs are never deleted.
 
 ### 14.9 Story 9 — Triton component and deployment
 
@@ -1401,7 +1468,7 @@ These stories break the design above into units of work. Each one has a descript
 **Acceptance criteria.**
 
 - After a successful worker run, the API calls `load` for `fc_<connector_id>_<version>`, reads the repository index, and inserts the `forecasters` row only when the state is `READY`.
-- When the load fails, the job is `FAILED`, no `forecasters` row is written, and the published directory is removed. The load is not retried.
+- When a load fails, Triton is unloaded and the load is run again after `TRAINING_RETRY_DELAY_SECONDS`, up to `TRAINING_MAX_ATTEMPTS` loads in total, without training again. When the last load fails, the job is `FAILED`, no `forecasters` row is written, and the published directory is removed.
 - After each load, when the connector has more than `FORECASTER_RETENTION_COUNT` forecasters, the oldest is retired in this order: delete its row, `unload`, wait for `UNAVAILABLE`, delete the directory.
 - At boot, the API waits for Triton to be ready for up to `TRITON_STARTUP_WAIT_S`, reads the repository index, loads every forecaster that is not `READY`, and removes every `fc_*` directory that has no row. The API starts and answers `/health` while Triton is down.
 - Calls use `TRITON_LOAD_TIMEOUT_S` and `TRITON_INFER_TIMEOUT_S`.

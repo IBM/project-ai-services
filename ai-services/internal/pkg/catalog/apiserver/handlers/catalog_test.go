@@ -10,6 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog"
+	"github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/runtime"
 	runtimeTypes "github.com/project-ai-services/ai-services/internal/pkg/runtime/types"
@@ -138,6 +139,7 @@ func validateRagArchitecture(t *testing.T, body []byte) {
 	assert.Equal(t, "architecture", arch.Type)
 	assert.Equal(t, "IBM", arch.CertifiedBy)
 	assert.Contains(t, arch.Runtimes, "podman")
+	assert.Contains(t, arch.Runtimes, "openshift")
 
 	assert.NotEmpty(t, arch.Services)
 	serviceIDs := make(map[string]bool)
@@ -561,6 +563,28 @@ func TestListCatalogModels(t *testing.T) {
 		}
 	})
 
+	t.Run("deployment_type filter", func(t *testing.T) {
+		for _, dt := range []constants.DeploymentType{constants.DeploymentTypeLocal, constants.DeploymentTypeRemote} {
+			filtered := get("/api/v1/catalog/models?deployment_type=" + string(dt) + "&component_type=llm")
+			require.NotEmpty(t, filtered, dt)
+			for _, m := range filtered {
+				assert.Equal(t, "llm", m.ComponentType.ID)
+				require.NotEmpty(t, m.Providers, m.ID)
+				for _, pr := range m.Providers {
+					assert.Equal(t, dt, pr.DeploymentType, m.ID)
+				}
+			}
+		}
+	})
+
+	t.Run("unknown deployment_type is rejected", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		req, _ := http.NewRequest(http.MethodGet, "/api/v1/catalog/models?deployment_type=cloud", nil)
+		router.ServeHTTP(w, req)
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Contains(t, w.Body.String(), "deployment_type")
+	})
+
 	t.Run("unknown component_type is rejected", func(t *testing.T) {
 		for _, ct := range []string{"nope", "vector_db"} {
 			w := httptest.NewRecorder()
@@ -691,6 +715,67 @@ func TestGetModelDeployOptions(t *testing.T) {
 
 	t.Run("unencoded slash does not match the route", func(t *testing.T) {
 		w := get("/api/v1/catalog/models/ibm-granite/granite-3.3-8b-instruct/deploy-options?runtime=podman")
+		assert.Equal(t, http.StatusNotFound, w.Code)
+	})
+}
+
+func TestListConnectorProviders(t *testing.T) {
+	router := setupTestRouter()
+	handler := newTestCatalogHandler(t)
+	router.GET("/api/v1/connectors", handler.ListConnectorProviders)
+
+	get := func(url string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		req, _ := http.NewRequest(http.MethodGet, url, nil)
+		router.ServeHTTP(w, req)
+
+		return w
+	}
+
+	t.Run("list all connectors", func(t *testing.T) {
+		w := get("/api/v1/connectors")
+		require.Equal(t, http.StatusOK, w.Code)
+
+		var resp []types.ConnectorResponse
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		assert.NotEmpty(t, resp)
+	})
+
+	t.Run("list connectors by type", func(t *testing.T) {
+		w := get("/api/v1/connectors?type=datasource")
+		require.Equal(t, http.StatusOK, w.Code)
+
+		var resp []types.ConnectorResponse
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		assert.NotEmpty(t, resp)
+		for _, item := range resp {
+			assert.Equal(t, "datasource", item.Type)
+		}
+	})
+
+	t.Run("filter connectors by service_type with supported providers", func(t *testing.T) {
+		w := get("/api/v1/connectors?type=datasource&service_type=digitize")
+		require.Equal(t, http.StatusOK, w.Code)
+
+		var resp []types.ConnectorResponse
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		assert.NotEmpty(t, resp)
+		for _, item := range resp {
+			assert.Contains(t, []string{"object_storage", "file_system"}, item.Provider.ID)
+		}
+	})
+
+	t.Run("filter connectors by service_type with nil datasource returns empty", func(t *testing.T) {
+		w := get("/api/v1/connectors?type=datasource&service_type=translate")
+		require.Equal(t, http.StatusOK, w.Code)
+
+		var resp []types.ConnectorResponse
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		assert.Empty(t, resp)
+	})
+
+	t.Run("filter connectors by unknown service_type returns 404", func(t *testing.T) {
+		w := get("/api/v1/connectors?type=datasource&service_type=nonexistent-service")
 		assert.Equal(t, http.StatusNotFound, w.Code)
 	})
 }

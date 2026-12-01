@@ -15,7 +15,6 @@ export const DIGITAL_ASSISTANTS_ENDPOINTS = {
   DIGITAL_ASSISTANT_DEPLOY_OPTIONS: "/deploy-options",
   PROVIDER_PARAMS: (componentType: string, providerId: string) =>
     `/components/${componentType}/providers/${providerId}/params`,
-  SERVICE_PARAMS: (serviceId: string) => `/services/${serviceId}/params`,
   RESOURCES: "/resources",
 };
 
@@ -64,7 +63,10 @@ export const MODEL_MANAGEMENT_ENDPOINTS = {
   GET_CATALOG_MODELS: "/catalog/models",
   GET_CATALOG_MODEL_DETAILS: (id: string) =>
     `/catalog/models/${encodeURIComponent(id)}`,
+  GET_CATALOG_MODEL_DEPLOY_OPTIONS: (id: string) =>
+    `/catalog/models/${encodeURIComponent(id)}/deploy-options`,
   LIST_MODELS: "/models",
+  CREATE_MODEL: "/models",
   GET_MODEL: (id: string) => `/models/${id}`,
   DELETE_MODEL: (id: string) => `/models/${id}`,
   GENERATE_MODEL_KEY: (id: string) => `/models/${id}/keys`,

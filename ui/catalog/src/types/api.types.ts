@@ -68,6 +68,29 @@ export interface ServiceSummary {
   architectures: string[];
 }
 
+/** Link to a model-management API, as returned on a model provider in deploy-options. */
+export interface DeployOptionsLink {
+  name: string;
+  url: string;
+}
+
+/**
+ * A service's recommended model for a provider, with the hardware profile to deploy it
+ * with. `profile` is absent for remote providers. The first entry is the primary.
+ */
+export interface ModelRecommendation {
+  model: string;
+  profile?: string;
+}
+
+/** Resource requirements as deploy-options and model profiles report them (bytes for memory/storage). */
+export interface ResourcesLike {
+  cpu?: number;
+  memory?: number;
+  storage?: number;
+  accelerators?: Record<string, number> | null;
+}
+
 export interface Provider {
   id: string;
   name: string;
@@ -81,11 +104,19 @@ export interface Provider {
     storage?: number;
     accelerators?: Record<string, number>;
   };
+  /** Present only on providers of model-category components. */
+  models?: DeployOptionsLink;
+  /** Present only on providers of model-category components. */
+  instances?: DeployOptionsLink;
+  /** Present only on model providers of a service that declares recommendations. */
+  recommendations?: ModelRecommendation[];
 }
 
 export interface DeployOptionsComponent {
   type: string;
   name: string;
+  /** "models" for components that serve a model. Absent for all other components. */
+  category?: string;
   providers: Provider[];
 }
 
@@ -305,6 +336,8 @@ export interface DeployComponent {
   type: string;
   name?: string;
   description?: string;
+  /** "models" for components that serve a model. Absent for all other components. */
+  category?: string;
   providers: Array<{
     id: string;
     name: string;
@@ -318,6 +351,12 @@ export interface DeployComponent {
       storage?: number;
       accelerators?: Record<string, number>;
     };
+    /** Present only on providers of model-category components. */
+    models?: DeployOptionsLink;
+    /** Present only on providers of model-category components. */
+    instances?: DeployOptionsLink;
+    /** Present only on model providers of a service that declares recommendations. */
+    recommendations?: ModelRecommendation[];
     [key: string]: unknown;
   }>;
 }
@@ -383,17 +422,28 @@ export interface ProviderSchema extends JSONSchema {
   };
 }
 
-export interface LLMOption {
+export interface ModelOption {
   id: string;
   text: string;
   providerId: string;
   providerName: string;
+  /** Model description from the catalog (model providers only). */
+  description?: string;
+  /** True when the provider reports this as the model it deploys by default. */
+  isDefault?: boolean;
 }
 
+/**
+ * A component of a deployment request. Model components take one of two shapes:
+ * a new deployment (provider_id, version, model, params) or an existing instance
+ * (instance_id alone). Other components always send provider_id and version.
+ */
 export interface DeploymentComponent {
   component_type: string;
-  provider_id: string;
-  version: string;
+  provider_id?: string;
+  version?: string;
+  model?: string;
+  instance_id?: string;
   params?: Record<string, unknown>;
 }
 
@@ -510,8 +560,17 @@ export interface ParamProperty {
   };
   minItems?: number;
   uniqueItems?: boolean;
+  /** Bounds for integer/number fields */
+  minimum?: number;
+  maximum?: number;
   /** Carbon UI extension — the section heading this field belongs to */
   "ui:section"?: string;
+  "x-ui-controlled-by"?: string;
+  "x-ui-hide-when-checked"?: boolean;
+  /** Field is mandatory whenever it is visible, even if not in `required` */
+  "x-ui-required-when-visible"?: boolean;
+  /** Optional field is always rendered inline instead of behind "Add prefix +" */
+  "x-ui-always-visible"?: boolean;
 }
 
 /** Full response from GET /api/v1/connectors/datasource/providers/:id/params */
@@ -527,7 +586,7 @@ export interface ConnectorParamsSchema {
 export interface CreateDatasourceRequest {
   name: string;
   provider_id: string;
-  params: Record<string, string | string[]>;
+  params: Record<string, string | string[] | boolean | number>;
 }
 
 /** POST /datasources — response body */
@@ -597,7 +656,7 @@ export interface DataSourceDetailResponse {
 
 /** PATCH /datasources/:id — update authentication key request */
 export interface UpdateDataSourceAuthRequest {
-  params: Record<string, string | string[]>;
+  params: Record<string, string | string[] | boolean>;
 }
 
 // Matches backend ConnectDatasourcesResponse (PUT /applications/:id/datasources → 207).
@@ -639,6 +698,8 @@ export interface CatalogModelProvider {
   id: string;
   name: string;
   deployment_type: "local" | "remote";
+  /** True when the model is the one this provider deploys when none is chosen. */
+  default_model?: boolean;
 }
 
 export interface CatalogModel {
@@ -682,6 +743,49 @@ export interface ModelDeploymentsListResponse {
   pagination: PaginationMetadata;
 }
 
+export interface CreateModelRequest {
+  deployment_type: "local" | "remote";
+  component_type: string;
+  name: string;
+  provider_id: string;
+  model: string;
+  profile?: string;
+  worker_name?: string;
+  params?: Record<string, unknown>;
+}
+
+export interface CreateModelResponse {
+  id: string;
+}
+
+export interface ModelDeployProfile {
+  id: string;
+  name: string;
+  description?: string;
+  default: boolean;
+  resources: {
+    cpu?: number;
+    memory?: number;
+    storage?: number;
+    accelerators?: Record<string, number> | null;
+  };
+}
+
+export interface ModelDeployProvider {
+  id: string;
+  name: string;
+  deployment_type: "local" | "remote";
+  default: boolean;
+  profiles?: ModelDeployProfile[];
+  schema?: string;
+}
+
+export interface ModelDeployOptions {
+  id: string;
+  name: string;
+  component_type: ModelComponentType;
+  providers: ModelDeployProvider[];
+}
 export interface FetchModelsPageParams {
   page: number;
   pageSize: number;
@@ -689,6 +793,13 @@ export interface FetchModelsPageParams {
   providerIds?: string[];
   /** Model identifiers (Model filter) — matches any of the given values. */
   models?: string[];
+}
+
+export interface FetchModelInstancesParams extends FetchModelsPageParams {
+  /** Component type whose deployed instances are listed. */
+  componentType: string;
+  /** Case-insensitive substring match on the instance name. */
+  search?: string;
 }
 
 export interface ModelApplication {

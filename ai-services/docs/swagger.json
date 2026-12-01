@@ -1642,6 +1642,12 @@
                 "parameters": [
                     {
                         "type": "string",
+                        "description": "Only models served by providers of this deployment type: 'local' or 'remote'. The providers of each model are narrowed to that type. Omit for all.",
+                        "name": "deployment_type",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
                         "description": "Only models of this role: 'llm', 'embedding' or 'reranker'. Omit for all.",
                         "name": "component_type",
                         "in": "query"
@@ -1658,7 +1664,7 @@
                         }
                     },
                     "400": {
-                        "description": "Invalid component_type",
+                        "description": "Invalid deployment_type or component_type",
                         "schema": {
                             "$ref": "#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse"
                         }
@@ -1879,7 +1885,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns registered providers. When type is supplied only that type is returned; omitting it returns all providers across all connector types.",
+                "description": "Returns registered providers. When type is supplied only that type is returned; omitting it returns all providers across all connector types. When service_type is supplied, filters providers compatible with the specified service.",
                 "produces": [
                     "application/json"
                 ],
@@ -1892,6 +1898,12 @@
                         "type": "string",
                         "description": "Filter by connector type (e.g. 'datasource'). Omit to return all types.",
                         "name": "type",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by service catalog ID (e.g. 'digitize')",
+                        "name": "service_type",
                         "in": "query"
                     }
                 ],
@@ -1912,7 +1924,7 @@
                         }
                     },
                     "404": {
-                        "description": "Connector type not found",
+                        "description": "Connector type or service not found",
                         "schema": {
                             "$ref": "#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse"
                         }
@@ -1981,7 +1993,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns a paginated list of datasource connectors with optional filters by status and provider.",
+                "description": "Returns a paginated list of datasource connectors with optional filters by status, provider, and service compatibility.",
                 "produces": [
                     "application/json"
                 ],
@@ -2014,6 +2026,12 @@
                         "type": "string",
                         "description": "Filter by provider ID (e.g. 'object_storage', 'file_system')",
                         "name": "provider",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by service catalog ID (e.g. 'digitize')",
+                        "name": "service_type",
                         "in": "query"
                     },
                     {
@@ -2422,8 +2440,12 @@
                         "in": "query"
                     },
                     {
-                        "type": "string",
-                        "description": "Filter by status: Downloading, Deploying, Running, Error (local) or connected, offline (remote)",
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        },
+                        "collectionFormat": "multi",
+                        "description": "Filter by status: Downloading, Deploying, Running, Error (local) or connected, offline (remote); repeat the parameter to match any of several",
                         "name": "status",
                         "in": "query"
                     },
@@ -2759,6 +2781,76 @@
                     },
                     "502": {
                         "description": "LiteLLM failed; the old key may already be revoked, so retry",
+                        "schema": {
+                            "$ref": "#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/models/{id}/ps": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Retrieves the runtime process and pod status of a model. For deployment_type=local, the pods of the model are returned. For deployment_type=remote, the model exists only as a connector in the Connector DB and has no pods, so only the model details are returned with an empty pods list (no worker is contacted). Accessing a model created by another user returns 403 Forbidden.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Models"
+                ],
+                "summary": "Get process and pod status for a model",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Model ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_models.ModelPSResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid model ID format",
+                        "schema": {
+                            "$ref": "#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "User does not own the model",
+                        "schema": {
+                            "$ref": "#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Model not found",
+                        "schema": {
+                            "$ref": "#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Worker unreachable (local models only)",
+                        "schema": {
+                            "$ref": "#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse"
                         }
@@ -3523,12 +3615,18 @@
         "github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_models.Component": {
             "type": "object",
             "required": [
-                "component_type",
-                "provider_id",
-                "version"
+                "component_type"
             ],
             "properties": {
                 "component_type": {
+                    "type": "string"
+                },
+                "instance_id": {
+                    "description": "InstanceID is the ID of an existing, running model instance (components.id) to attach to\ninstead of deploying a new one.",
+                    "type": "string"
+                },
+                "model": {
+                    "description": "Model is the catalog model to deploy, for components of a model provider. It is a top-level\nfield, not a param.",
                     "type": "string"
                 },
                 "params": {
@@ -3976,7 +4074,7 @@
                     "$ref": "#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_types.ComponentType"
                 },
                 "connected_services": {
-                    "description": "ConnectedServices is the number of services using the model.",
+                    "description": "ConnectedServices is the number of distinct applications using the model.",
                     "type": "integer"
                 },
                 "created_at": {
@@ -4008,6 +4106,14 @@
                     "description": "Params are the non-sensitive provider params the model was created with.",
                     "type": "object",
                     "additionalProperties": {}
+                },
+                "profile": {
+                    "description": "Profile is the hardware profile of a local model; null for remote models.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_models.ModelProfile"
+                        }
+                    ]
                 },
                 "provider": {
                     "$ref": "#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_types.ProviderInfo"
@@ -4047,7 +4153,7 @@
                     "$ref": "#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_types.ComponentType"
                 },
                 "connected_services": {
-                    "description": "ConnectedServices is the number of services using the model.",
+                    "description": "ConnectedServices is the number of distinct applications using the model.",
                     "type": "integer"
                 },
                 "created_at": {
@@ -4072,6 +4178,14 @@
                     "description": "Params are the non-sensitive provider params the model was created with.",
                     "type": "object",
                     "additionalProperties": {}
+                },
+                "profile": {
+                    "description": "Profile is the hardware profile of a local model; null for remote models.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_models.ModelProfile"
+                        }
+                    ]
                 },
                 "provider": {
                     "$ref": "#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_types.ProviderInfo"
@@ -4103,6 +4217,64 @@
                 },
                 "pagination": {
                     "$ref": "#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_types.PaginationMetadata"
+                }
+            }
+        },
+        "github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_models.ModelPSResponse": {
+            "type": "object",
+            "properties": {
+                "component_type": {
+                    "type": "string"
+                },
+                "deployment_type": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "model": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "namespace": {
+                    "type": "string"
+                },
+                "pods": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_types.Pod"
+                    }
+                },
+                "provider_id": {
+                    "type": "string"
+                },
+                "runtime_type": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "worker_name": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_models.ModelProfile": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
                 }
             }
         },
@@ -4669,14 +4841,24 @@
         "github_com_project-ai-services_ai-services_internal_pkg_catalog_types.DatasourceSettings": {
             "type": "object",
             "properties": {
+                "allow_connect": {
+                    "description": "AllowConnect controls whether datasources may be connected after application creation via the connect API.\nDefaults to true when unset.",
+                    "type": "boolean"
+                },
+                "allow_disconnect": {
+                    "description": "AllowDisconnect controls whether datasources may be disconnected after application creation via the disconnect API.\nDefaults to false when required is true, and true otherwise.",
+                    "type": "boolean"
+                },
                 "max_connections": {
                     "description": "MaxConnections is the maximum number of datasources that may be attached to the service at any\none time (creation-time and post-creation connections combined). nil means unlimited.\nMust be \u003e= 1 when set.",
                     "type": "integer"
                 },
                 "required": {
+                    "description": "Required indicates that at least one datasource must be connected before the application can be used.",
                     "type": "boolean"
                 },
                 "supported_providers": {
+                    "description": "SupportedProviders is the list of datasource provider IDs that this service accepts (e.g. \"s3\", \"filesystem\").\nWhen empty, all providers are accepted.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -4721,6 +4903,10 @@
         "github_com_project-ai-services_ai-services_internal_pkg_catalog_types.DeployOptionsComponent": {
             "type": "object",
             "properties": {
+                "category": {
+                    "description": "Category is the category the component's providers declare in their metadata.yaml (e.g.\n\"models\"); the UI renders a model and instance selector for the \"models\" category.",
+                    "type": "string"
+                },
                 "name": {
                     "type": "string"
                 },
@@ -4731,6 +4917,17 @@
                     }
                 },
                 "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_project-ai-services_ai-services_internal_pkg_catalog_types.DeployOptionsLink": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "url": {
                     "type": "string"
                 }
             }
@@ -4747,8 +4944,31 @@
                 "id": {
                     "type": "string"
                 },
+                "instances": {
+                    "description": "Instances is the models endpoint listing existing instances to attach to; the UI appends\nthe provider_id and model query parameters of its selection.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_types.DeployOptionsLink"
+                        }
+                    ]
+                },
+                "models": {
+                    "description": "Models is the catalog endpoint listing the models to pick from.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_types.DeployOptionsLink"
+                        }
+                    ]
+                },
                 "name": {
                     "type": "string"
+                },
+                "recommendations": {
+                    "description": "Recommendations are the service's recommended models for this provider; the first is the primary.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_types.ModelRecommendation"
+                    }
                 },
                 "resources": {
                     "$ref": "#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_types.Resources"
@@ -4822,6 +5042,10 @@
         "github_com_project-ai-services_ai-services_internal_pkg_catalog_types.ModelCatalogProvider": {
             "type": "object",
             "properties": {
+                "default_model": {
+                    "description": "DefaultModel reports whether the model is the one this provider deploys when none is chosen\n(default: true in the provider's models.yaml).",
+                    "type": "boolean"
+                },
                 "deployment_type": {
                     "description": "\"local\" or \"remote\"",
                     "allOf": [
@@ -4936,6 +5160,17 @@
                     "items": {
                         "$ref": "#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_types.ModelCatalogProvider"
                     }
+                }
+            }
+        },
+        "github_com_project-ai-services_ai-services_internal_pkg_catalog_types.ModelRecommendation": {
+            "type": "object",
+            "properties": {
+                "model": {
+                    "type": "string"
+                },
+                "profile": {
+                    "type": "string"
                 }
             }
         },

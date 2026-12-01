@@ -1,5 +1,5 @@
 ui:
-  image: icr.io/ai-services-cicd/catalog-ui:v0.0.130
+  image: icr.io/ai-services-cicd/catalog-ui:v0.0.133
   resources:
     requests:
       memory: "512Mi"
@@ -9,7 +9,7 @@ ui:
       cpu: "500m"
 
 backend:
-  image: icr.io/ai-services-cicd/ai-services:v0.0.522
+  image: icr.io/ai-services-cicd/ai-services:v0.0.534
   runtime: "openshift"
   adminPasswordHash: ""
   # @generate:password length=32, special=false
@@ -46,7 +46,7 @@ db:
       cpu: "500m"
 
 litellm:
-  image: "icr.io/ai-services-cicd/litellm:v1.106.4-1"
+  image: "icr.io/ai-services-cicd/litellm:v1.108.17-0"
   # port: port the LiteLLM proxy listens on. The catalog backend reaches it as
   # http://litellm:<port> through the LITELLM_ENDPOINT env var.
   port: "4000"

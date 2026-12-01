@@ -88,9 +88,9 @@ func (h *ModelHandler) CreateModel(c *gin.Context) {
 //	@Security		BearerAuth
 //	@Param			component_type	query		string		false	"Filter by model role (e.g. llm, embedding, reranker)"
 //	@Param			deployment_type	query		string		false	"Filter by kind: 'local' or 'remote'"
-//	@Param			provider_id		query		[]string	false	"Filter by provider (e.g. vllm-spyre, watsonx); repeat the parameter to match any of several"	collectionFormat(multi)
-//	@Param			model			query		[]string	false	"Filter by model identifier; repeat the parameter to match any of several"						collectionFormat(multi)
-//	@Param			status			query		string		false	"Filter by status: Downloading, Deploying, Running, Error (local) or connected, offline (remote)"
+//	@Param			provider_id		query		[]string	false	"Filter by provider (e.g. vllm-spyre, watsonx); repeat the parameter to match any of several"													collectionFormat(multi)
+//	@Param			model			query		[]string	false	"Filter by model identifier; repeat the parameter to match any of several"																		collectionFormat(multi)
+//	@Param			status			query		[]string	false	"Filter by status: Downloading, Deploying, Running, Error (local) or connected, offline (remote); repeat the parameter to match any of several"	collectionFormat(multi)
 //	@Param			q				query		string		false	"Case-insensitive substring search on model name"
 //	@Param			page			query		int			false	"Page number (1-indexed)"				default(1)
 //	@Param			page_size		query		int			false	"Number of items per page (max: 100)"	default(20)
@@ -119,7 +119,7 @@ func (h *ModelHandler) ListModels(c *gin.Context) {
 		DeploymentType: constants.DeploymentType(c.Query("deployment_type")),
 		ProviderIDs:    queryValues(c, "provider_id"),
 		Models:         queryValues(c, "model"),
-		Status:         c.Query("status"),
+		Statuses:       queryValues(c, "status"),
 		Search:         c.Query("q"),
 		CreatedBy:      userID,
 	})
@@ -176,6 +176,50 @@ func (h *ModelHandler) GetModelByID(c *gin.Context) {
 
 		logger.ErrorfCtx(ctx, "failed to get model %s: %v", id, err)
 		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to get model"})
+
+		return
+	}
+
+	c.JSON(http.StatusOK, resp)
+}
+
+// ModelPS godoc
+//
+//	@Summary		Get process and pod status for a model
+//	@Description	Retrieves the runtime process and pod status of a model. For deployment_type=local, the pods of the model are returned. For deployment_type=remote, the model exists only as a connector in the Connector DB and has no pods, so only the model details are returned with an empty pods list (no worker is contacted). Accessing a model created by another user returns 403 Forbidden.
+//	@Tags			Models
+//	@Produce		json
+//	@Security		BearerAuth
+//	@Param			id	path		string	true	"Model ID"
+//	@Success		200	{object}	models.ModelPSResponse
+//	@Failure		400	{object}	ErrorResponse	"Invalid model ID format"
+//	@Failure		401	{object}	ErrorResponse	"Unauthorized"
+//	@Failure		403	{object}	ErrorResponse	"User does not own the model"
+//	@Failure		404	{object}	ErrorResponse	"Model not found"
+//	@Failure		422	{object}	ErrorResponse	"Worker unreachable (local models only)"
+//	@Failure		500	{object}	ErrorResponse	"Internal Server Error"
+//	@Router			/models/{id}/ps [get]
+func (h *ModelHandler) ModelPS(c *gin.Context) {
+	ctx := c.Request.Context()
+
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "Invalid model ID format"})
+
+		return
+	}
+
+	resp, err := h.modelService.GetModelPS(ctx, id, c.GetString(middleware.CtxUserIDKey))
+	if err != nil {
+		var valErr *validators.ValidationError
+		if errors.As(err, &valErr) {
+			c.JSON(valErr.Code, ErrorResponse{Error: valErr.Message})
+
+			return
+		}
+
+		logger.ErrorfCtx(ctx, "failed to get model ps for %s: %v", id, err)
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to get model process status"})
 
 		return
 	}

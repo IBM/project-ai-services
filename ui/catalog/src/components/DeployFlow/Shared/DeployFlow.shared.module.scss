@@ -458,51 +458,6 @@
   margin-bottom: $spacing-05;
 }
 
-// Model description accordion
-.modelDescriptionSection {
-  margin-top: $spacing-03;
-  margin-bottom: $spacing-05;
-}
-
-.modelDescriptionTitle {
-  @include type-style("heading-compact-01");
-}
-
-.modelDescriptionContent {
-  display: flex;
-  flex-direction: column;
-  gap: $spacing-06;
-}
-
-.modelDescriptionFullWidth {
-  width: 100%;
-}
-
-.modelDescriptionRow {
-  display: flex;
-  gap: $spacing-05;
-  width: 100%;
-
-  @include breakpoint-down(md) {
-    flex-direction: column;
-  }
-}
-
-.modelDescriptionHalf {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: $spacing-03;
-}
-
-.modelDescriptionText {
-  @include type-style("body-01");
-  margin: 0;
-  color: $text-secondary;
-  white-space: pre-line;
-}
-
 .loadingContainer {
   display: flex;
   justify-content: center;

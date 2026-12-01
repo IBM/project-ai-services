@@ -57,16 +57,6 @@ spec:
                 secretKeyRef:
                   name: "forecast-db-secret"
                   key: password
-            - name: WORKER_POSTGRES_USER
-              valueFrom:
-                secretKeyRef:
-                  name: "forecast-db-secret"
-                  key: worker_username
-            - name: WORKER_POSTGRES_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: "forecast-db-secret"
-                  key: worker_password
       containers:
         - name: forecast-api
           image: "{{ .Values.forecast.image }}"
@@ -95,16 +85,6 @@ spec:
                 secretKeyRef:
                   name: "forecast-db-secret"
                   key: password
-            - name: WORKER_POSTGRES_USER
-              valueFrom:
-                secretKeyRef:
-                  name: "forecast-db-secret"
-                  key: worker_username
-            - name: WORKER_POSTGRES_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: "forecast-db-secret"
-                  key: worker_password
             - name: DB_POOL_SIZE
               value: "5"
             - name: DB_MAX_OVERFLOW

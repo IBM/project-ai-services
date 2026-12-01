@@ -90,13 +90,109 @@ type Resources struct {
 }
 
 // DatasourceSettings defines compatibility and lifecycle settings for datasources attached to a service.
+// AllowConnect and AllowDisconnect are pointers so an unset value (nil, default applies) can be told
+// apart from an explicit false.
 type DatasourceSettings struct {
-	Required           bool     `yaml:"required,omitempty" json:"required"`
+	// Required indicates that at least one datasource must be connected before the application can be used.
+	Required bool `yaml:"required,omitempty" json:"required"`
+	// AllowConnect controls whether datasources may be connected after application creation via the connect API.
+	// Defaults to true when unset.
+	AllowConnect *bool `yaml:"allow_connect,omitempty" json:"allow_connect,omitempty"`
+	// AllowDisconnect controls whether datasources may be disconnected after application creation via the disconnect API.
+	// Defaults to false when required is true, and true otherwise.
+	AllowDisconnect *bool `yaml:"allow_disconnect,omitempty" json:"allow_disconnect,omitempty"`
+	// SupportedProviders is the list of datasource provider IDs that this service accepts (e.g. "s3", "filesystem").
+	// When empty, all providers are accepted.
 	SupportedProviders []string `yaml:"supported_providers,omitempty" json:"supported_providers,omitempty"`
 	// MaxConnections is the maximum number of datasources that may be attached to the service at any
 	// one time (creation-time and post-creation connections combined). nil means unlimited.
 	// Must be >= 1 when set.
 	MaxConnections *int `yaml:"max_connections,omitempty" json:"max_connections,omitempty"`
+}
+
+// CanConnect reports whether datasources may be connected post-application creation.
+// allow_connect defaults to true when unset.
+func (s *DatasourceSettings) CanConnect() bool {
+	return s.AllowConnect == nil || *s.AllowConnect
+}
+
+// CanDisconnect reports whether datasources may be disconnected post-application creation.
+// allow_disconnect defaults to false when the datasource is required and to true otherwise.
+func (s *DatasourceSettings) CanDisconnect() bool {
+	if s.AllowDisconnect == nil {
+		return !s.Required
+	}
+
+	return *s.AllowDisconnect
+}
+
+// ResolveDefaults returns a copy of the settings with allow_connect and allow_disconnect
+// set to their effective values so API consumers never see an unset flag.
+// It returns nil when the service declares no datasource block (s == nil).
+func (s *DatasourceSettings) ResolveDefaults() *DatasourceSettings {
+	if s == nil {
+		return nil
+	}
+
+	allowConnect := s.CanConnect()
+	allowDisconnect := s.CanDisconnect()
+	resolved := *s
+	resolved.AllowConnect = &allowConnect
+	resolved.AllowDisconnect = &allowDisconnect
+
+	return &resolved
+}
+
+// ConnectPolicy controls whether the allow_connect catalog flag is checked when
+// linking datasources to an application.
+type ConnectPolicy bool
+
+// Datasource connect policy constants.
+const (
+	// EnforceAllowConnect rejects the connect request with a 422 if any eligible
+	// service has allow_connect == false in its catalog settings. Use for the
+	// PUT /applications/:id/datasources HTTP endpoint.
+	EnforceAllowConnect ConnectPolicy = true
+	// SkipAllowConnect bypasses the allow_connect check. Use for the
+	// application-creation deploy path where datasources are always attached.
+	SkipAllowConnect ConnectPolicy = false
+)
+
+// ModelRecommendation is a service's recommended model, with the hardware profile to deploy it with.
+// Profile is empty for remote providers, which have no profiles.
+// It is also the shape the deploy-options responses carry under a provider's "recommendations".
+type ModelRecommendation struct {
+	Model   string `yaml:"model" json:"model"`
+	Profile string `yaml:"profile,omitempty" json:"profile,omitempty"`
+}
+
+// ServiceProviderContract is a service's model recommendations for one provider.
+type ServiceProviderContract struct {
+	ProviderID      string                `yaml:"id" json:"id"`
+	Recommendations []ModelRecommendation `yaml:"recommendations,omitempty" json:"recommendations,omitempty"`
+}
+
+// ServiceModelContract is a service's model recommendations for one component type.
+type ServiceModelContract struct {
+	ComponentType string                    `yaml:"componentType" json:"componentType"`
+	Providers     []ServiceProviderContract `yaml:"providers" json:"providers"`
+}
+
+// recommendedProfile returns the profile recommended for modelID under providerID, or "".
+func (c ServiceModelContract) recommendedProfile(providerID, modelID string) string {
+	for _, p := range c.Providers {
+		if p.ProviderID != providerID {
+			continue
+		}
+
+		for _, r := range p.Recommendations {
+			if r.Model == modelID {
+				return r.Profile
+			}
+		}
+	}
+
+	return ""
 }
 
 // Service represents a deployable AI service.
@@ -111,7 +207,45 @@ type Service struct {
 	Standalone        bool                  `yaml:"standalone,omitempty" json:"standalone,omitempty"`
 	AcceptsDatasource bool                  `yaml:"-" json:"accepts_datasource,omitempty"`
 	Datasource        *DatasourceSettings   `yaml:"datasource,omitempty" json:"datasource,omitempty"`
-	About             *yaml.Node            `yaml:"-" json:"-"`
+	// Models holds the service's optional model recommendations (see service-model-contracts.md).
+	// They only guide which profile a model is deployed with; they never restrict the models offered.
+	Models []ServiceModelContract `yaml:"models,omitempty" json:"-"`
+	About  *yaml.Node             `yaml:"-" json:"-"`
+}
+
+// ModelRecommendations returns the models this service recommends for the given component type and
+// provider, in declared order (the first is the primary), or nil when it declares none.
+func (s *Service) ModelRecommendations(componentType, providerID string) []ModelRecommendation {
+	for _, c := range s.Models {
+		if c.ComponentType != componentType {
+			continue
+		}
+
+		for _, p := range c.Providers {
+			if p.ProviderID == providerID {
+				return p.Recommendations
+			}
+		}
+	}
+
+	return nil
+}
+
+// RecommendedProfile returns the profile this service recommends for modelID of the given component
+// type and provider, or "" when it makes no recommendation. The caller falls back to the model's
+// default profile in that case.
+func (s *Service) RecommendedProfile(componentType, providerID, modelID string) string {
+	for _, c := range s.Models {
+		if c.ComponentType != componentType {
+			continue
+		}
+
+		if profile := c.recommendedProfile(providerID, modelID); profile != "" {
+			return profile
+		}
+	}
+
+	return ""
 }
 
 // UnmarshalYAML extracts the 'about' node manually, insulating it from reflection errors,
@@ -207,6 +341,9 @@ type ModelCatalogProvider struct {
 	ID             string                   `json:"id"`
 	Name           string                   `json:"name"`
 	DeploymentType constants.DeploymentType `json:"deployment_type"` // "local" or "remote"
+	// DefaultModel reports whether the model is the one this provider deploys when none is chosen
+	// (default: true in the provider's models.yaml).
+	DefaultModel bool `json:"default_model"`
 }
 
 // ModelDetail is a model as GET /catalog/models/:id returns it: the list entry plus license and about.
@@ -302,7 +439,14 @@ type RuntimeMetadata struct {
 	Version string `yaml:"version" json:"version"`
 }
 
+// DeployOptionsLink is a named URL the UI calls to populate a selector.
+type DeployOptionsLink struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
+}
+
 // DeployOptionsProvider represents a provider for a component type.
+// The Models, Instances and Recommendations fields are set for model providers only.
 type DeployOptionsProvider struct {
 	ID          string     `json:"id"`
 	Name        string     `json:"name"`
@@ -311,12 +455,22 @@ type DeployOptionsProvider struct {
 	Default     bool       `json:"default,omitempty"`
 	Schema      string     `json:"schema,omitempty"`
 	Resources   *Resources `json:"resources,omitempty"`
+	// Models is the catalog endpoint listing the models to pick from.
+	Models *DeployOptionsLink `json:"models,omitempty"`
+	// Instances is the models endpoint listing existing instances to attach to; the UI appends
+	// the provider_id and model query parameters of its selection.
+	Instances *DeployOptionsLink `json:"instances,omitempty"`
+	// Recommendations are the service's recommended models for this provider; the first is the primary.
+	Recommendations []ModelRecommendation `json:"recommendations,omitempty"`
 }
 
 // DeployOptionsComponent represents a component type with its providers.
 type DeployOptionsComponent struct {
-	Type      string                  `json:"type"`
-	Name      string                  `json:"name"`
+	Type string `json:"type"`
+	Name string `json:"name"`
+	// Category is the category the component's providers declare in their metadata.yaml (e.g.
+	// "models"); the UI renders a model and instance selector for the "models" category.
+	Category  string                  `json:"category,omitempty"`
 	Providers []DeployOptionsProvider `json:"providers"`
 }
 

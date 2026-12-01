@@ -1,11 +1,39 @@
+import type { DeployOptionsLink, ModelOption } from "@/types/api.types";
+
 export interface DropdownItem {
   id: string;
   label: string;
 }
 
+/** What the read-only view shows for a selected model instance. */
+export interface ModelInstanceSummary {
+  name: string;
+  model: string;
+  backend: string;
+}
+
+/** The part of a deploy-options component the Model Management UI reads. */
+export interface ModelComponentSource {
+  category?: string;
+  providers: Array<{
+    id: string;
+    models?: DeployOptionsLink;
+    instances?: DeployOptionsLink;
+  }>;
+}
+
 export interface ComponentConfig {
   providerId: string;
   params: Record<string, unknown>;
+  /**
+   * Model components only. "new" (default when absent) deploys a model with the
+   * existing flow; "existing" uses an already-deployed instance (`instanceId`).
+   */
+  mode?: "new" | "existing";
+  /** Id of the already-deployed model instance when `mode` is "existing". */
+  instanceId?: string;
+  /** Display data of the selected instance, for the collapsed card. */
+  instance?: ModelInstanceSummary;
 }
 
 export interface ServiceConfig {
@@ -15,7 +43,7 @@ export interface ServiceConfig {
   params: Record<string, unknown>; // Service-level params from schema
 }
 
-export type DeploymentRuntimeType = "podman" | "openshift";
+export type DeploymentRuntimeType = "podman" | "openshift" | "remote";
 
 export interface DeployFormData {
   name: string;
@@ -61,6 +89,16 @@ export interface ServiceConfigField {
   isCustomComponent?: boolean;
   /** Provider options for the backend dropdown of a custom component. */
   providerOptions?: Array<{ id: string; text: string }>;
+  /**
+   * Custom component only: every model with the provider that offers it (not
+   * de-duplicated), to find which backends support the selected model.
+   */
+  modelsWithProviders?: ModelOption[];
+  /**
+   * The deploy-options component behind a model field. Lets the card offer the
+   * "register new / use existing instance" choice for Model Management providers.
+   */
+  deployComponent?: ModelComponentSource;
 }
 
 export interface ResourceItem {

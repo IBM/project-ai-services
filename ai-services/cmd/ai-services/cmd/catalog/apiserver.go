@@ -80,10 +80,7 @@ func newConnectorSyncJob(ctx context.Context, connectorRepo repository.Connector
 		ctx,
 		connectorRepo,
 		catalogProvider,
-		map[string]datasourceservice.ConnectionTester{
-			constants.DatasourceProviderObjectStorage: datasourceservice.NewObjectStorageTester(),
-			constants.DatasourceProviderFileSystem:    datasourceservice.NewFileSystemTester(),
-		},
+		datasourceservice.DefaultTesters(),
 		encryptionKey,
 		connectorsync.DefaultConnectorSyncInterval,
 	)
@@ -165,7 +162,7 @@ func buildAPIServerOptions(ctx context.Context, pool *pgxpool.Pool, secretKey, a
 		AuthService:        newAuthService(userRepo, tokenMgr, blacklist, manageiqURL, manageiqInsecure),
 		TokenManager:       tokenMgr,
 		Blacklist:          blacklist,
-		ApplicationService: apirepository.NewApplicationService(appRepo, svcRepo, compRepo, svcDepRepo, catalogProvider, vars.RuntimeFactory.GetRuntimeType(), workerReg, connectorRepo, datasourceSvc),
+		ApplicationService: apirepository.NewApplicationService(appRepo, svcRepo, compRepo, svcDepRepo, catalogProvider, vars.RuntimeFactory.GetRuntimeType(), workerReg, connectorRepo, datasourceSvc, modelSvc),
 		DatasourceService:  datasourceSvc,
 		ModelService:       modelSvc,
 		BundleService:      bundlesvc.NewBundleService(bundleRepo, svcRepo, compRepo, catalogProvider),
@@ -274,7 +271,7 @@ Note:
   - Requires database connection via environment variables (DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME)
   - AUTH_JWT_SECRET environment variable is recommended for production use`,
 		PreRunE: func(cmd *cobra.Command, args []string) error {
-			return common.InitAndValidateRuntimeFlag(runtimeType)
+			return common.InitAndValidateRuntimeWithPlatformCheck(runtimeType)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runAPIServer(port, defaultAccessTokenTTL, defaultRefreshTokenTTL, adminUserName, adminPasswordHash, workerGatewayPort, manageiqURL, manageiqInsecure)

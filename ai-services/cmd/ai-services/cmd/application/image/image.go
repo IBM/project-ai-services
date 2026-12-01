@@ -17,7 +17,6 @@ import (
 
 var (
 	templateName string
-	legacyImage  bool
 	runtimeType  string
 )
 
@@ -31,7 +30,7 @@ var ImageCmd = &cobra.Command{
 			return fmt.Errorf("required flag(s) \"runtime\" not set")
 		}
 
-		return cmdcommon.InitAndValidateRuntimeFlag(runtimeType)
+		return cmdcommon.InitAndValidateRuntime(runtimeType)
 	},
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return nil
@@ -115,6 +114,5 @@ func init() {
 	ImageCmd.AddCommand(pullCmd)
 	ImageCmd.PersistentFlags().StringVarP(&templateName, "template", "t", "", "Application template name (Required)")
 	_ = ImageCmd.MarkPersistentFlagRequired("template")
-	ImageCmd.PersistentFlags().BoolVar(&legacyImage, "legacy", false, "Use legacy application image implementation")
 	cmdcommon.ConfigurePersistentRuntimeFlag(ImageCmd, &runtimeType)
 }

@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import type {
   ServiceDeployOptions,
-  LLMOption,
+  ModelOption,
   Service,
   ProviderSchema,
   JSONSchema,
@@ -21,7 +21,7 @@ interface ServiceDeployState {
   serviceSchemasError: Record<string, string | null>;
 
   // Component models cache - keyed by "serviceId:componentType:runtime"
-  componentModels: Record<string, LLMOption[]>;
+  componentModels: Record<string, ModelOption[]>;
   componentModelsLoading: Record<string, boolean>;
   componentModelsError: Record<string, string | null>;
 
@@ -71,7 +71,7 @@ interface ServiceDeployState {
     serviceId: string,
     componentType: string,
     runtime: string,
-    data: LLMOption[],
+    data: ModelOption[],
   ) => void;
   setComponentModelsLoading: (
     serviceId: string,
@@ -89,7 +89,7 @@ interface ServiceDeployState {
     serviceId: string,
     componentType: string,
     runtime: string,
-  ) => LLMOption[];
+  ) => ModelOption[];
   clearComponentModels: (
     serviceId: string,
     componentType: string,
@@ -486,6 +486,21 @@ export const useServiceDeployStore = create<ServiceDeployState>()(
     {
       name: "service-deploy-storage",
       storage: createJSONStorage(() => localStorage),
+      // v1: model lists are no longer converted to a provider schema. Drop what older
+      // versions persisted (schema-shaped model data) so it is fetched again.
+      version: 1,
+      migrate: (persistedState, version) => {
+        if (version >= 1) {
+          return persistedState as ServiceDeployState;
+        }
+        const {
+          serviceDeployOptions: _options,
+          componentModels: _models,
+          providerSchemas: _schemas,
+          ...rest
+        } = (persistedState ?? {}) as Record<string, unknown>;
+        return rest as unknown as ServiceDeployState;
+      },
       partialize: (state) => ({
         // Only persist static/configuration data (no refetch needed)
         serviceDeployOptions: state.serviceDeployOptions,

@@ -40,7 +40,7 @@ func NewParametersCmd() *cobra.Command {
 				return fmt.Errorf("required flag(s) \"runtime\" not set")
 			}
 
-			return cmdcommon.InitAndValidateRuntimeFlag(runtimeType)
+			return cmdcommon.InitAndValidateRuntime(runtimeType)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmd.SilenceUsage = true
@@ -147,8 +147,6 @@ func displayDeployOptionsParameters(ctx context.Context, source catalogClient.Ca
 		}
 	}
 }
-
-// Made with Bob
 
 // displaySchemaParameters displays parameters from a schema with the given prefix.
 func displaySchemaParameters(schema map[string]any, prefix string) {

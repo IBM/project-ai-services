@@ -93,7 +93,7 @@ Obtain a token first by running on the catalog node:
 func joinPreRunE(cmd *cobra.Command, _ []string) error {
 	cmd.SilenceUsage = true
 
-	if err := cmdcommon.InitAndValidateRuntimeFlag(runtimeType); err != nil {
+	if err := cmdcommon.InitAndValidateRuntimeWithPlatformCheck(runtimeType); err != nil {
 		return err
 	}
 
@@ -289,7 +289,7 @@ var grpcStreamCmd = &cobra.Command{
 	PreRunE: func(cmd *cobra.Command, _ []string) error {
 		cmd.SilenceUsage = true
 
-		return cmdcommon.InitAndValidateRuntimeFlag(runtimeType)
+		return cmdcommon.InitAndValidateRuntimeWithPlatformCheck(runtimeType)
 	},
 	RunE: grpcStreamRunE,
 }
