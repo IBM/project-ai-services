@@ -45,6 +45,14 @@ class JobStatus(StrEnum):
     FAILED = "FAILED"
 
 
+class ForecasterStatus(StrEnum):
+    """The values that chk_forecasters_status allows. The column stays TEXT; a member is equal to its string."""
+
+    READY = "ready"
+    RETIRING = "retiring"
+    DELETED = "deleted"
+
+
 class Base(DeclarativeBase):
     """Base class for all ORM models."""
 
@@ -176,11 +184,21 @@ class Forecaster(Base):
     version: Mapped[int] = mapped_column(BigInteger, nullable=False)
     # {metric, validation_score, training_seconds}, copied from the job's result (metric is its validation_metric).
     metrics: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
+    # ready: served. retiring: retention has started. deleted: unloaded and its directory removed (the row is kept).
+    status: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default=text(f"'{ForecasterStatus.READY.value}'")
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.current_timestamp()
     )
 
-    __table_args__ = (PrimaryKeyConstraint("connector_id", "version"),)
+    __table_args__ = (
+        PrimaryKeyConstraint("connector_id", "version"),
+        CheckConstraint(
+            "status IN (" + ", ".join(f"'{status.value}'" for status in ForecasterStatus) + ")",
+            name="chk_forecasters_status",
+        ),
+    )
 
     def __repr__(self) -> str:
         return f"<Forecaster(connector_id='{self.connector_id}', version={self.version})>"

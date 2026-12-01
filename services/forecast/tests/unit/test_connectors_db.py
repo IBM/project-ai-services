@@ -266,6 +266,7 @@ def test_list_ready_versions_queries_forecasters():
     session.scalars.assert_called_once()
     stmt_str = str(session.scalars.call_args[0][0])
     assert "forecasters.version" in stmt_str
+    assert "forecasters.status" in stmt_str  # Only ready forecasters.
 
 
 @pytest.mark.unit

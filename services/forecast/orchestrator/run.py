@@ -40,7 +40,7 @@ from forecast.errors import EXIT_PERMANENT, PermanentFailure
 from forecast.orchestrator.process import ProcessResult, run_process
 from forecast.orchestrator.publish import publish
 from forecast.settings import settings
-from forecast.triton_client.triton import TritonLoadError, load_model, unload_model
+from forecast.triton_client.triton import TritonLoadError, load_model, unload_and_wait, unload_model
 from forecast.utils import job_files
 from forecast.utils.names import forecaster_name
 
@@ -259,7 +259,32 @@ async def _publish_and_load(connector_id: str, job_id: int, attempts: int) -> No
         finally:  # Also when this wait is cancelled in turn, as at shutdown: the directory must go.
             shutil.rmtree(published, ignore_errors=True)
         raise
-    # Retention (Story 10) is applied here, after the forecaster is loaded and recorded.
+    await _apply_retention(connector_id)
+
+
+async def _apply_retention(connector_id: str) -> None:
+    """Retire the connector's forecasters beyond the newest FORECASTER_RETENTION_COUNT.
+
+    Per forecaster, oldest first: its row becomes ``retiring``, Triton unloads it and reports it
+    UNAVAILABLE, its directory is deleted, and its row becomes ``deleted``. Then the ``deleted`` rows
+    beyond the newest twice FORECASTER_RETENTION_COUNT are removed from the database. The new forecaster
+    is already loaded and recorded, so a failure here never fails the job: the forecaster stays
+    ``retiring`` with its directory, and the next retention (or the boot reconciliation) finishes it.
+    """
+    keep = settings.forecast.forecaster_retention_count
+    try:
+        versions = runs.mark_retiring(connector_id, keep)
+        for version in versions:
+            name = forecaster_name(connector_id, version)
+            await unload_and_wait(name)
+            await asyncio.to_thread(shutil.rmtree, settings.forecast.model_repo_path / name, ignore_errors=True)
+            runs.mark_deleted(connector_id, version)
+            logger.info("Forecaster %s retired", name)
+        evicted = runs.evict_deleted(connector_id, 2 * keep)
+        if evicted:
+            logger.info("Evicted %s deleted forecaster row(s) of connector %s", evicted, connector_id)
+    except Exception:
+        logger.exception("Retention of connector %s did not finish", connector_id)
 
 
 def _fail(job_id: int, message: str, attempts: int) -> None:

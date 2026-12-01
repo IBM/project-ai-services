@@ -626,7 +626,10 @@ The Postgres database `forecast_metadata` has four tables. Only the main columns
 | `job_id`       | Foreign key to `jobs.seq`: the job that trained the forecaster. Set to `NULL` when run history deletes that job.     |
 | `version`      | Part of the primary key. The `seq` of that job.                                                                      |
 | `metrics`      | JSON object `{metric, validation_score, test_score, training_seconds}`: the validation metric, its score on the validation rows and on the held-out test rows, and the training time. Copied from the job's `result` (`metric` is its `validation_metric`). |
+| `status`       | `ready` (loaded and served), `retiring` (retention has started: being unloaded and removed) or `deleted` (unloaded and its directory removed; the row is kept). CHECK constraint `chk_forecasters_status`. Only `ready` forecasters are listed or served. |
 | `created_at`   | UTC time at which the forecaster was loaded and recorded.                                                            |
+
+**Eviction.** After each retention the API deletes the `deleted` rows of the connector beyond the newest `2 × FORECASTER_RETENTION_COUNT`, so the table does not grow without bound. `ready` and `retiring` rows are never evicted.
 
 **Constraints.**
 

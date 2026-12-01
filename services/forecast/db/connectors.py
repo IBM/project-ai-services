@@ -14,7 +14,7 @@ from sqlalchemy import Select, exists, func, select, text, update
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
-from forecast.db.models import Connector, ConnectorStatus, Forecaster, Job, TrainingConfig
+from forecast.db.models import Connector, ConnectorStatus, Forecaster, ForecasterStatus, Job, TrainingConfig
 
 
 @dataclass(frozen=True)
@@ -244,7 +244,7 @@ def list_ready_versions(session: Session, connector_id: str) -> list[int]:
     cid_uuid = _as_uuid(connector_id)
     stmt = (
         select(Forecaster.version)
-        .where(Forecaster.connector_id == cid_uuid)
+        .where(Forecaster.connector_id == cid_uuid, Forecaster.status == ForecasterStatus.READY)
         .order_by(Forecaster.version.desc())
     )
     return list(session.scalars(stmt).all())
@@ -260,7 +260,7 @@ def list_forecasters(session: Session, connector_id: str) -> list[ForecasterRow]
     cid_uuid = _as_uuid(connector_id)
     stmt = (
         _forecaster_select()
-        .where(Forecaster.connector_id == cid_uuid)
+        .where(Forecaster.connector_id == cid_uuid, Forecaster.status == ForecasterStatus.READY)
         .order_by(Forecaster.version.desc())
     )
     rows = session.execute(stmt).mappings().all()
@@ -271,7 +271,9 @@ def get_forecaster(session: Session, connector_id: str, version: int) -> Optiona
     """Return one forecaster of a connector by version."""
     cid_uuid = _as_uuid(connector_id)
     stmt = _forecaster_select().where(
-        Forecaster.connector_id == cid_uuid, Forecaster.version == version
+        Forecaster.connector_id == cid_uuid,
+        Forecaster.version == version,
+        Forecaster.status == ForecasterStatus.READY,
     )
     row = session.execute(stmt).mappings().first()
     return ForecasterRow(**row) if row is not None else None
@@ -282,7 +284,7 @@ def get_newest_forecaster(session: Session, connector_id: str) -> Optional[Forec
     cid_uuid = _as_uuid(connector_id)
     stmt = (
         _forecaster_select()
-        .where(Forecaster.connector_id == cid_uuid)
+        .where(Forecaster.connector_id == cid_uuid, Forecaster.status == ForecasterStatus.READY)
         .order_by(Forecaster.version.desc())
         .limit(1)
     )

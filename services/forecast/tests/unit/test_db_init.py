@@ -46,7 +46,7 @@ class TestSchemaFile:
             "seq", "connector_id", "status", "message", "result",
             "created_at", "started_at", "finished_at",
         },
-        "forecasters": {"connector_id", "job_id", "version", "metrics", "created_at"},
+        "forecasters": {"connector_id", "job_id", "version", "metrics", "status", "created_at"},
     }
 
     @pytest.mark.parametrize("table", sorted(EXPECTED_COLUMNS))
@@ -110,6 +110,11 @@ class TestSchemaFile:
             r"chk_training_configs_schedule CHECK \(\s*schedule IS NULL OR lower\(schedule\) IN "
             r"\('hourly', 'daily', 'weekly', 'monthly', 'yearly'\)\s*\)",
             SCHEMA,
+        )
+
+    def test_forecaster_status_is_limited_to_the_lowercase_values(self):
+        assert re.search(
+            r"chk_forecasters_status CHECK \(status IN \('ready', 'retiring', 'deleted'\)\)", SCHEMA
         )
 
     def test_forecasters_are_keyed_by_connector_and_version(self):

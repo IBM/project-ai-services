@@ -219,6 +219,54 @@ def test_mark_completed_records_the_forecaster_and_completes_the_job_and_the_con
     assert connector.last_trained_at == job.finished_at
 
 
+def test_mark_completed_records_the_forecaster_as_ready(database):
+    job = Job(seq=7, connector_id=CONNECTOR_ID, status="RUNNING", result=None)
+    session = make_session(database, job, Connector(id=CONNECTOR_ID, status="TRAINING"))
+
+    runs.mark_completed(7, attempts=1)
+
+    assert session.add.call_args.args[0].status == "ready"
+
+
+def test_mark_retiring_marks_the_ready_forecasters_beyond_the_newest_and_returns_the_retiring_ones(database):
+    session = database()
+    session.scalars.return_value.all.return_value = [3, 5]
+
+    assert runs.mark_retiring(CONNECTOR_ID, 2) == [3, 5]
+
+    update_sql = sql(session.execute.call_args.args[0])
+    assert "UPDATE forecasters SET status='retiring'" in update_sql
+    assert "status = 'ready'" in update_sql and "ORDER BY forecasters.version DESC" in update_sql
+    assert "OFFSET 2" in update_sql and str(CONNECTOR_ID) in update_sql
+    select_sql = sql(session.scalars.call_args.args[0])
+    assert "status = 'retiring'" in select_sql and "ORDER BY forecasters.version ASC" in select_sql
+    assert len(database.opened) == 1  # One transaction.
+
+
+def test_mark_deleted_sets_the_status_and_keeps_the_row(database):
+    session = database()
+
+    runs.mark_deleted(CONNECTOR_ID, 5)
+
+    statement = sql(session.execute.call_args.args[0])
+    assert statement.startswith("UPDATE forecasters SET status='deleted'")
+    assert "version = 5" in statement and str(CONNECTOR_ID) in statement
+
+
+def test_evict_deleted_removes_only_the_deleted_rows_beyond_the_newest_keep(database):
+    session = database()
+    session.execute.return_value.rowcount = 3
+
+    assert runs.evict_deleted(CONNECTOR_ID, 10) == 3
+
+    statement = sql(session.execute.call_args.args[0])
+    assert statement.startswith("DELETE FROM forecasters")
+    assert str(CONNECTOR_ID) in statement
+    assert "status = 'deleted'" in statement and "ORDER BY forecasters.version DESC" in statement
+    assert "OFFSET 10" in statement
+    assert "status = 'ready'" not in statement and "status = 'retiring'" not in statement
+
+
 def test_mark_completed_tolerates_a_result_with_missing_keys(database):
     job = Job(seq=7, connector_id=CONNECTOR_ID, status="RUNNING", result=None)
     session = make_session(database, job, Connector(id=CONNECTOR_ID, status="TRAINING"))

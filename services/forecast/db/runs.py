@@ -15,11 +15,11 @@ from datetime import datetime, timezone
 from typing import Optional
 from uuid import UUID
 
-from sqlalchemy import insert, null, select, update
+from sqlalchemy import delete, insert, null, select, update
 from sqlalchemy.orm import Session
 
 from forecast.db.connection import get_db_session
-from forecast.db.models import Connector, ConnectorStatus, Forecaster, Job, JobStatus, TrainingConfig
+from forecast.db.models import Connector, ConnectorStatus, Forecaster, ForecasterStatus, Job, JobStatus, TrainingConfig
 from forecast.errors import PermanentFailure
 from forecast.utils.job_files import LoadJob, TrainingJob
 from forecast.utils.names import forecaster_name
@@ -160,6 +160,7 @@ def mark_completed(job_id: int, attempts: int) -> None:
                 connector_id=job.connector_id,
                 job_id=job_id,
                 version=job_id,
+                status=ForecasterStatus.READY,
                 metrics={name: result[key] for name, key in wanted.items() if key in result},
             )
         )
@@ -168,6 +169,63 @@ def mark_completed(job_id: int, attempts: int) -> None:
             connector.status = ConnectorStatus.TRAINED
             connector.message = None
             connector.last_trained_at = job.finished_at
+
+
+def mark_retiring(connector_id: UUID | str, keep: int) -> list[int]:
+    """Mark the ``ready`` forecasters of the connector beyond the newest ``keep`` as ``retiring``.
+
+    Returns the versions of every ``retiring`` forecaster of the connector, oldest first: the ones just
+    marked and any that an earlier retention left behind. The version is the job's ``seq``, so the oldest
+    forecaster has the lowest version.
+    """
+    with get_db_session() as session:
+        excess = (
+            select(Forecaster.version)
+            .where(Forecaster.connector_id == connector_id, Forecaster.status == ForecasterStatus.READY)
+            .order_by(Forecaster.version.desc())
+            .offset(keep)
+        )
+        session.execute(
+            update(Forecaster)
+            .where(Forecaster.connector_id == connector_id, Forecaster.version.in_(excess))
+            .values(status=ForecasterStatus.RETIRING)
+        )
+        return list(
+            session.scalars(
+                select(Forecaster.version)
+                .where(Forecaster.connector_id == connector_id, Forecaster.status == ForecasterStatus.RETIRING)
+                .order_by(Forecaster.version.asc())
+            ).all()
+        )
+
+
+def mark_deleted(connector_id: UUID | str, version: int) -> None:
+    """Set a forecaster ``deleted``: it is unloaded from Triton and its directory is removed. The row is kept."""
+    with get_db_session() as session:
+        session.execute(
+            update(Forecaster)
+            .where(Forecaster.connector_id == connector_id, Forecaster.version == version)
+            .values(status=ForecasterStatus.DELETED)
+        )
+
+
+def evict_deleted(connector_id: UUID | str, keep: int) -> int:
+    """Delete the ``deleted`` rows of the connector beyond the newest ``keep``, and return how many went.
+
+    Only ``deleted`` rows are evicted: a ``ready`` or ``retiring`` row still has a model in Triton or a
+    directory. A ``deleted`` row has neither, so its removal frees nothing but the row.
+    """
+    with get_db_session() as session:
+        excess = (
+            select(Forecaster.version)
+            .where(Forecaster.connector_id == connector_id, Forecaster.status == ForecasterStatus.DELETED)
+            .order_by(Forecaster.version.desc())
+            .offset(keep)
+        )
+        result = session.execute(
+            delete(Forecaster).where(Forecaster.connector_id == connector_id, Forecaster.version.in_(excess))
+        )
+        return result.rowcount
 
 
 def mark_failed(job_id: int, message: str, attempts: int) -> None:

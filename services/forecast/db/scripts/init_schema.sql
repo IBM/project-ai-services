@@ -71,16 +71,19 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_jobs_single_running
 CREATE INDEX IF NOT EXISTS idx_jobs_connector_created
     ON jobs (connector_id, created_at DESC);
 
--- Forecasters: one row per forecaster loaded into Triton.
+-- Forecasters: one row per forecaster the API has loaded into Triton.
 -- The row outlives its job: deleting an old job only clears job_id.
--- A row's presence means the forecaster is loaded and ready; delete the row to retire it.
+-- status: 'ready' (loaded and served), 'retiring' (retention has started: being unloaded and removed)
+-- or 'deleted' (unloaded and its directory removed). Retention keeps the row.
 CREATE TABLE IF NOT EXISTS forecasters (
     connector_id  UUID        NOT NULL REFERENCES connectors(id) ON DELETE CASCADE,
     job_id        BIGINT      REFERENCES jobs(seq) ON DELETE SET NULL,
     version       BIGINT      NOT NULL,
     metrics       JSONB,                                   -- metric, validation_score, test_score and training_seconds, copied from the job's result
+    status        TEXT        NOT NULL DEFAULT 'ready',
     created_at    TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (connector_id, version)
+    PRIMARY KEY (connector_id, version),
+    CONSTRAINT chk_forecasters_status CHECK (status IN ('ready', 'retiring', 'deleted'))
 );
 
 -- Trigger function to keep connectors.updated_at current on every UPDATE

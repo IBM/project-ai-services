@@ -74,6 +74,24 @@ class FakeRuns:
         self.start_error = None
         self.started = []  # The connectors whose job was started.
         self.complete_error = None
+        self.retiring = []  # What mark_retiring returns: the versions that retention has to finish.
+        self.retiring_error = None
+        self.retention_calls = []  # (connector_id, keep)
+        self.deleted = []  # The versions marked deleted.
+        self.evictions = []  # (connector_id, keep) of each eviction of deleted rows.
+
+    def evict_deleted(self, connector_id, keep):
+        self.evictions.append((connector_id, keep))
+        return 0
+
+    def mark_retiring(self, connector_id, keep):
+        self.retention_calls.append((connector_id, keep))
+        if self.retiring_error:
+            raise self.retiring_error
+        return list(self.retiring)
+
+    def mark_deleted(self, connector_id, version):
+        self.deleted.append(version)
 
     def start_job(self, connector_id):
         if self.start_error:
@@ -217,11 +235,24 @@ def env(tmp_path, monkeypatch):
 
     monkeypatch.setattr(orchestrator, "unload_model", unload_model)
 
+    retired = []
+
+    async def unload_and_wait(name):
+        # Recorded with the state of the repository at that moment: the directory is removed afterwards.
+        if unload_and_wait.error:
+            raise unload_and_wait.error
+        retired.append((name, (tmp_path / "models" / name).exists()))
+
+    unload_and_wait.error = None
+    monkeypatch.setattr(orchestrator, "unload_and_wait", unload_and_wait)
+
     state = SimpleNamespace(
         runs=fake_runs,
         sleeps=sleeps,
         loaded=loaded,
         unloaded=unloaded,
+        retired=retired,
+        unload_and_wait=unload_and_wait,
         load_model=load_model,
         repository=tmp_path / "models",
         scratch=tmp_path / "scratch" / f"run-{JOB_ID}",
@@ -250,7 +281,10 @@ def test_the_fake_database_has_the_signatures_of_the_real_module():
     for name in fakes:
         real = getattr(real_runs, name)  # AttributeError: the fake has a function that the module lacks.
         assert list(inspect.signature(real).parameters) == list(inspect.signature(getattr(FakeRuns, name)).parameters)[1:], name
-    used = {"start_job", "start_attempt", "read_load_job", "read_training_job", "set_result", "set_message", "mark_completed", "mark_failed"}
+    used = {
+        "start_job", "start_attempt", "read_load_job", "read_training_job", "set_result", "set_message",
+        "mark_completed", "mark_failed", "mark_retiring", "mark_deleted", "evict_deleted",
+    }
     assert used <= set(fakes)
 
 
@@ -863,6 +897,94 @@ def test_a_forecaster_that_cannot_be_recorded_is_removed_again(env):
     assert env.runs.failed == (
         JOB_ID, "The training run failed with an unexpected RuntimeError. The details are in the log.", 1
     )
+
+
+# ---------------------------------------------------------------------------
+# Retention, after the forecaster is loaded and recorded
+# ---------------------------------------------------------------------------
+
+OLD_VERSIONS = [3, 5]
+OLD_NAMES = [f"fc_{CONNECTOR_ID}_{version}" for version in OLD_VERSIONS]
+
+
+def _publish_old(env):
+    for name in OLD_NAMES:
+        (env.repository / name / "1").mkdir(parents=True)
+        (env.repository / name / "1" / "model.onnx").write_bytes(b"old")
+
+
+def test_retention_runs_after_the_load_with_the_configured_count(env, monkeypatch):
+    monkeypatch.setattr(settings.forecast, "forecaster_retention_count", 3)
+
+    run_training()
+
+    assert env.runs.retention_calls == [(CONNECTOR_ID, 3)]
+    assert env.retired == [] and env.runs.deleted == []  # Nothing is beyond the count.
+    assert env.runs.completed == (JOB_ID, 1)
+
+
+def test_retention_retires_the_oldest_first_in_the_order_of_the_design(env):
+    _publish_old(env)
+    env.runs.retiring = OLD_VERSIONS
+
+    run_training()
+
+    # Unloaded, with the directory still there, and only then removed and marked deleted.
+    assert env.retired == [(name, True) for name in OLD_NAMES]
+    assert env.runs.deleted == OLD_VERSIONS
+    assert all(not (env.repository / name).exists() for name in OLD_NAMES)
+    assert (env.repository / NAME / "1" / "model.onnx").is_file()  # The new forecaster stays.
+    assert env.runs.completed == (JOB_ID, 1) and env.runs.failed is None
+
+
+def test_a_forecaster_that_triton_does_not_unload_keeps_its_directory_and_stays_retiring(env):
+    _publish_old(env)
+    env.runs.retiring = OLD_VERSIONS
+    env.unload_and_wait.error = TritonLoadError("not UNAVAILABLE")
+
+    run_training()
+
+    assert env.runs.deleted == []
+    assert all((env.repository / name).exists() for name in OLD_NAMES)
+    assert env.runs.completed == (JOB_ID, 1) and env.runs.failed is None  # The new forecaster is served.
+    assert env.unloaded == []  # The new forecaster is not unloaded.
+    assert (env.repository / NAME).exists()
+
+
+def test_a_failure_of_the_retention_does_not_fail_the_job(env, caplog):
+    env.runs.retiring_error = RuntimeError("database down")
+
+    run_training()
+
+    assert env.runs.completed == (JOB_ID, 1) and env.runs.failed is None
+    assert (env.repository / NAME).exists()
+    assert any("Retention of connector" in r.getMessage() for r in caplog.records)
+
+
+def test_deleted_rows_beyond_twice_the_retention_count_are_evicted_after_the_retirements(env, monkeypatch):
+    monkeypatch.setattr(settings.forecast, "forecaster_retention_count", 3)
+
+    run_training()
+
+    assert env.runs.evictions == [(CONNECTOR_ID, 6)]
+
+
+def test_no_row_is_evicted_while_a_forecaster_is_still_retiring(env):
+    _publish_old(env)
+    env.runs.retiring = OLD_VERSIONS
+    env.unload_and_wait.error = TritonLoadError("not UNAVAILABLE")
+
+    run_training()
+
+    assert env.runs.evictions == []
+
+
+def test_retention_does_not_run_when_the_load_fails(env):
+    env.load_model.outcome = TritonLoadError("bad model")
+
+    run_training()
+
+    assert env.runs.retention_calls == [] and env.runs.evictions == []
 
 
 async def _cancel_during_the_load(env, monkeypatch, cancel_the_unload_too):
