@@ -3,11 +3,20 @@ package handlers
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
-	"errors"
+	"encoding/pem"
 	"fmt"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -135,15 +144,36 @@ func setupWorkerRouter(handler *WorkerHandler) *gin.Engine {
 	return router
 }
 
-const testGatewayFingerprint = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+// setupGatewayPKI writes a gateway server certificate where the gateway keeps it and points the
+// handler at it, returning the SHA-256 fingerprint a worker would pin.
+func setupGatewayPKI(t *testing.T) string {
+	t.Helper()
+
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), NotAfter: time.Now().Add(time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	require.NoError(t, err)
+
+	dir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "public"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "public", "server.crt"),
+		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600))
+	t.Setenv("GATEWAY_PKI_DIR", dir)
+
+	sum := sha256.Sum256(der)
+
+	return hex.EncodeToString(sum[:])
+}
 
 func TestWorkerHandler_CreateWorker_FingerprintUnavailable(t *testing.T) {
 	t.Setenv("DOMAIN_SUFFIX", "example.com")
 
 	repo := newMockWorkerRepo()
 	reg := registry.New(repo)
+	t.Setenv("GATEWAY_PKI_DIR", t.TempDir()) // no PKI generated
 	handler := NewWorkerHandler(reg, repo, types.RuntimeTypePodman, 9191)
-	handler.gatewayFingerprint = func() (string, error) { return "", errors.New("pki unavailable") }
 
 	req, err := http.NewRequest(http.MethodPost, "/api/v1/workers", bytes.NewBufferString(`{"worker_name": "worker-1"}`))
 	require.NoError(t, err)
@@ -161,6 +191,7 @@ func TestWorkerHandler_CreateWorker_FingerprintUnavailable(t *testing.T) {
 
 func TestWorkerHandler_CreateWorker(t *testing.T) {
 	t.Setenv("DOMAIN_SUFFIX", "example.com")
+	wantFingerprint := setupGatewayPKI(t)
 
 	tests := []struct {
 		name           string
@@ -179,7 +210,7 @@ func TestWorkerHandler_CreateWorker(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, "worker-1", resp.WorkerName)
 				assert.NotEmpty(t, resp.Token)
-				assert.Equal(t, testGatewayFingerprint, resp.GatewayFingerprint)
+				assert.Equal(t, wantFingerprint, resp.GatewayFingerprint)
 			},
 		},
 		{
@@ -288,7 +319,6 @@ func TestWorkerHandler_CreateWorker(t *testing.T) {
 				tt.setup(reg, repo)
 			}
 			handler := NewWorkerHandler(reg, repo, types.RuntimeTypePodman, 9191)
-			handler.gatewayFingerprint = func() (string, error) { return testGatewayFingerprint, nil }
 			router := setupWorkerRouter(handler)
 
 			req, err := http.NewRequest(http.MethodPost, "/api/v1/workers", bytes.NewBufferString(tt.body))

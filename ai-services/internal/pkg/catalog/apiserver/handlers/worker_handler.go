@@ -39,21 +39,11 @@ type WorkerHandler struct {
 	repo        repository.WorkerRepository
 	runtimeType types.RuntimeType
 	gatewayPort int
-
-	// gatewayFingerprint returns the SHA-256 fingerprint of the gateway's
-	// server certificate; overridable in tests.
-	gatewayFingerprint func() (string, error)
 }
 
 // NewWorkerHandler creates a new WorkerHandler.
 func NewWorkerHandler(reg *registry.Registry, repo repository.WorkerRepository, runtimeType types.RuntimeType, gatewayPort int) *WorkerHandler {
-	return &WorkerHandler{
-		reg:                reg,
-		repo:               repo,
-		runtimeType:        runtimeType,
-		gatewayPort:        gatewayPort,
-		gatewayFingerprint: gateway.ServerCertFingerprint,
-	}
+	return &WorkerHandler{reg: reg, repo: repo, runtimeType: runtimeType, gatewayPort: gatewayPort}
 }
 
 // createWorkerReq is the request body for registering a new worker.
@@ -172,7 +162,7 @@ func (h *WorkerHandler) gatewayConnectionInfo(ctx context.Context) (address, fin
 		return "", "", fmt.Errorf("gateway address: %w", err)
 	}
 
-	fingerprint, err = h.gatewayFingerprint()
+	fingerprint, err = gateway.ServerCertFingerprint()
 	if err != nil {
 		return "", "", fmt.Errorf("gateway certificate fingerprint: %w", err)
 	}
