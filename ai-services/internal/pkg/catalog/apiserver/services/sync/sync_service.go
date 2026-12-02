@@ -206,11 +206,12 @@ func (s *SyncService) performSync(ctx context.Context) {
 
 	logger.DebuglnCtx(ctx, "Starting DB-Pod sync cycle")
 
-	s.syncApplications(ctx)
-
+	// Models first, so applications report the model status of this cycle, not the previous one.
 	if s.modelSyncer != nil {
 		s.modelSyncer.Sync(ctx)
 	}
+
+	s.syncApplications(ctx)
 
 	logger.DebuglnCtx(ctx, "Completed DB-Pod sync cycle")
 }
@@ -379,6 +380,16 @@ func (s *SyncService) getRuntimeSync(rt runtimeTypes.RuntimeType) (RuntimeSync, 
 	return runtimeSync, nil
 }
 
+// storedModelError returns the application error message for a model component that the model
+// syncer has marked as Error, or nil when the model is not in error.
+func storedModelError(component *models.Component) []string {
+	if component.Status != models.ComponentStatusError {
+		return nil
+	}
+
+	return []string{fmt.Sprintf("Component %s/%s: %s", component.Type, component.Provider, component.Message)}
+}
+
 // syncAllComponents syncs all components for an application.
 // Returns error messages and a pending flag — pending is true if any component was
 // skipped because it has not yet reached a stable (Running/Error) state.
@@ -415,8 +426,10 @@ func (s *SyncService) syncAllComponents(ctx context.Context, runtimeSync Runtime
 				continue
 			}
 
-			// Model-category components are reported by the model syncer
+			// Model-category components are checked by the model syncer; the application only
+			// reports the status it stored.
 			if s.modelSyncer != nil && s.modelSyncer.OwnsComponent(component) {
+				errorMessages = append(errorMessages, storedModelError(component)...)
 				processedComponents[dep.DependencyID] = true
 
 				continue
