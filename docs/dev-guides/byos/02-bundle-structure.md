@@ -12,11 +12,12 @@ This guide covers how to structure and package a custom catalog bundle. For back
    - 1.3 [OpenShift Bundle Structure](#13-openshift-bundle-structure)
    - 1.4 [Steps Folder (Optional)](#14-steps-folder-optional)
    - 1.5 [Packaging as `.tar.gz`](#15-packaging-as-targz)
+   - 1.6 [Model Components (`category: models`)](#16-model-components-category-models)
 2. [Template Reference (Podman)](#2-template-reference-podman)
    - 2.1 [Built-in Template Context Variables](#21-built-in-template-context-variables)
    - 2.2 [Lifecycle Labels](#22-lifecycle-labels)
    - 2.3 [Routing Annotations (Services)](#23-routing-annotations-services)
-   - 2.4 [Injected Dependency Values (Services)](#24-injected-dependency-values-services)
+   - 2.4 [Injected Dependency Values & Hardware Profile Mapping (Services)](#24-injected-dependency-values--hardware-profile-mapping-services)
    - 2.5 [`podTemplateExecutions` Execution Order](#25-podtemplateexecutions-execution-order)
    - 2.6 [`@generate` Directive](#26-generate-directive)
    - 2.7 [`values.schema.json` — User-Configurable Parameters](#27-valuesschemajson--user-configurable-parameters)
@@ -78,7 +79,7 @@ models:
 id: my-provider
 name: "My Custom LLM Provider"
 type: component
-component_type: llm               # required: component type (llm | embedding | reranker | vector_db | ...)
+component_type: llm               # required: component type id (llm | embedding | reranker | vector_store | ...)
 version: "1.0.0"
 
 # Required for model inference providers (category: models):
@@ -87,10 +88,11 @@ litellm:
   provider: hosted_vllm
   model_mode: chat
   api_base_path: "/v1"
-default: false
 ```
 
-> The `component_type` field is required for components. Missing or unrecognised values are rejected with `422`.
+> The `component_type` field is required for components, and must be the bare type id (not the `id`/`name`/`short_name` block the built-in catalog uses). Missing values are rejected with `422`.
+>
+> `category` is optional. `category: models` is a **special category**: it marks a component as a model provider and enables the extra requirements described in [§1.6](#16-model-components-category-models). Components of any other type — e.g. a vector store or a new type of your own — omit `category`, and none of those requirements apply. The `default` field is reserved for built-in providers: an uploaded component must not set `default: true`.
 
 **Component — on-disk storage mapping:**
 
@@ -355,7 +357,7 @@ pods:
     alias: MY_SERVICE_PORT                   # becomes {{ .MY_SERVICE_PORT }} in templates
 ```
 
-> See [`ai-services/assets/services/translate/podman/steps/vars_file.yaml`](ai-services/assets/services/translate/podman/steps/vars_file.yaml) for a real service example.
+> See [`ai-services/assets/services/translate/podman/steps/vars_file.yaml`](../../../ai-services/assets/services/translate/podman/steps/vars_file.yaml) for a real service example.
 
 **`containers` — expose container status:**
 
@@ -436,8 +438,8 @@ hosts:
 ```
 
 > **Reference — full steps trees:**
-> Podman: [`ai-services/assets/services/translate/podman/steps/`](ai-services/assets/services/translate/podman/steps/) · [`ai-services/assets/services/similarity/podman/steps/`](ai-services/assets/services/similarity/podman/steps/)
-> OpenShift: [`ai-services/assets/services/translate/openshift/steps/`](ai-services/assets/services/translate/openshift/steps/) · [`ai-services/assets/services/summarize/openshift/steps/`](ai-services/assets/services/summarize/openshift/steps/)
+> Podman: [`ai-services/assets/services/translate/podman/steps/`](../../../ai-services/assets/services/translate/podman/steps/) · [`ai-services/assets/services/similarity/podman/steps/`](../../../ai-services/assets/services/similarity/podman/steps/)
+> OpenShift: [`ai-services/assets/services/translate/openshift/steps/`](../../../ai-services/assets/services/translate/openshift/steps/) · [`ai-services/assets/services/summarize/openshift/steps/`](../../../ai-services/assets/services/summarize/openshift/steps/)
 
 ---
 
@@ -452,6 +454,59 @@ tar -czf my-bundle.tar.gz my-service/
 **Size limits:**
 - Maximum compressed archive: **20 MB**
 - Maximum uncompressed per-file size: **50 MB**
+
+---
+
+### 1.6 Model Components (`category: models`)
+
+`category: models` is the one special value of the optional `category` field in a component's root `metadata.yaml`. It declares that the component **serves a model** (an LLM, an embedding model, a reranker, or any new model type you introduce). The platform then treats it as a model provider: it lists its models in the model catalog, lets users deploy them standalone with `ai-services model deploy`, offers them as a choice when a service depends on that component type, and registers them with the LiteLLM gateway.
+
+Because of this, a bundle that declares `category: models` must meet the extra requirements below. **They apply only to `category: models`.** Components with no `category`, or any other value, are validated like any other component and may ship none of these files.
+
+| Requirement | Where | Rule |
+|---|---|---|
+| `litellm` block | root `metadata.yaml` | `provider`, `model_mode` and `api_base_path` are all required. `api_base_path` must start with `/`. |
+| `models.yaml` | bundle root | At least one model. Each needs `id` (unique), `name`, `default_profile`, and a non-empty `profiles` list. |
+| `profiles.yaml` | bundle root | At least one profile. Each needs `id` (unique), `name` and `params`. |
+| Cross-references | both files | `default_profile` must be listed in the model's `profiles`, and every listed profile must be defined in `profiles.yaml`. |
+| Resource values | `profiles.yaml` | `params.resources.memory` must be an integer number of bytes; `params.resources.accelerators` must map names to integer counts. |
+
+```yaml
+# models.yaml
+- id: ibm-granite/granite-4.1-8b-fp8     # full model id, unique within the provider
+  name: Granite 4.1 8B FP8
+  title: granite-4.1-8b-fp8
+  description: Short markdown description
+  default_profile: standard
+  profiles: [standard, compact-4k]
+
+# profiles.yaml
+- id: standard
+  name: Standard
+  description: "4 cards, 200 GiB RAM, 32k context"
+  params:
+    resources:
+      memory: 214748364800               # bytes (200Gi)
+      accelerators:
+        ibm.com/spyre_pf: 4
+    maxModelLen: 32768
+    maxBatchSize: 32
+- id: compact-4k
+  name: Compact
+  params:
+    resources:
+      memory: 107374182400
+```
+
+**Service recommendations.** A service can recommend models and profiles through the optional `models:` block of its root `metadata.yaml` (see §1.1). Recommendations are checked against the catalog when the service is uploaded, so:
+- the `componentType` must be listed in the service's `dependencies` and must be a model type, meaning at least one loaded provider of that type declares `category: models`;
+- the provider, model and profile must already exist in the catalog.
+
+This works for component types you add yourself. Upload the model component bundle **before** any service that recommends it.
+
+**Keeping them consistent.** While an installed service recommends a model component, that component cannot be deleted. It cannot be replaced by a bundle that drops a model or profile the service recommends. Both return `409 Conflict`.
+
+> For real examples see [`ai-services/assets/components/llm/vllm-spyre/`](../../../ai-services/assets/components/llm/vllm-spyre/) (`metadata.yaml`, `models.yaml`, `profiles.yaml`).
 
 ---
 

@@ -18,8 +18,8 @@ A **service** is a deployable AI workload — the top-level thing a user launche
 A **component** is a reusable infrastructure provider that services depend on (e.g., an LLM inference engine, embedding model, vector database).
 
 Components fall into two categories:
-- **Model Components (`category: models`)**: Inference backends for `llm`, `embedding`, `reranker`, etc. These can be deployed **standalone** (via Model Management `ai-services model deploy`) or launched **dynamically as part of a service deployment**. Model components declare their supported models in `models.yaml`, hardware sizing in `profiles.yaml`, and route requests securely through the LiteLLM gateway.
-- **Infrastructure Components**: Infrastructure dependencies like `vector_store` (e.g. OpenSearch), databases, or object storage.
+- **Model Components (`category: models`)**: Inference backends for `llm`, `embedding`, `reranker`, etc. These can be deployed **standalone** (via Model Management `ai-services model deploy`) or launched **dynamically as part of a service deployment**. Model components declare their supported models in `models.yaml`, hardware sizing in `profiles.yaml`, and route requests securely through the LiteLLM gateway. A component opts in with the special `category: models` field in its `metadata.yaml`; see [Model Components](02-bundle-structure.md#16-model-components-category-models).
+- **Other components**: Infrastructure dependencies like `vector_store` (e.g. OpenSearch), databases, or object storage. They omit `category` and have none of the model requirements.
 
 | Type | Category | Role |
 |---|---|---|

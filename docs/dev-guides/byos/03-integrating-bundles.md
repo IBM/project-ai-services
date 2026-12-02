@@ -304,7 +304,9 @@ Common causes:
   - `litellm` section is missing or has invalid `api_base_path` (must start with `/`).
   - `models.yaml` is missing from the archive root or is empty.
   - `profiles.yaml` is missing from the archive root or is empty.
-  - A model in `models.yaml` references a profile not defined in `profiles.yaml`.
+  - A model in `models.yaml` references a profile not defined in `profiles.yaml`, or `models.yaml` / `profiles.yaml` contains duplicate ids.
+  - A profile's `params.resources` is malformed (e.g. `memory` is not an integer number of bytes).
+- `component_type` carries `name`/`short_name`, or `default: true` is set.
 - The `podman/metadata.yaml` or `values.yaml` is missing.
 - A template file has a syntax error.
 
@@ -315,6 +317,8 @@ Run `bundle validate` first to catch errors before uploading:
 ```
 
 **Bundle rejected with `409 Conflict` on `bundle update` or `bundle delete`**
+
+A model component bundle is also protected while installed services depend on it: `bundle delete` is rejected if a service lists the provider under `models:`, and `bundle update` is rejected if the new `models.yaml` / `profiles.yaml` drops a model or profile that a service recommends. Update or remove those services first.
 
 A running service, application component, or standalone model instance is currently using this bundle's `catalog_id`. Stop or delete all active workloads first:
 

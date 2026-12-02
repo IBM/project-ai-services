@@ -82,7 +82,7 @@ type podmanPaths struct {
 func collectPodmanPaths(archiveBytes []byte, topDir string) (*podmanPaths, error) {
 	found := &podmanPaths{}
 
-	err := scanEntriesWithContent(archiveBytes, func(name string, hdr *tar.Header, content []byte) (bool, error) {
+	err := scanEntriesWithContent(archiveBytes, nil, func(name string, hdr *tar.Header, content []byte) (bool, error) {
 		rel := stripTopDir(name, topDir)
 		if !strings.HasPrefix(rel, podmanRuntime+"/") {
 			return false, nil

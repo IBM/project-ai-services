@@ -3,10 +3,12 @@ package bundle
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 
@@ -15,6 +17,7 @@ import (
 	bundlemetadata "github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/bundle/validate/metadata"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/db/models"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/db/repository"
+	"github.com/project-ai-services/ai-services/internal/pkg/catalog/profiles"
 	catalogtypes "github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/validators"
 )
@@ -69,14 +72,17 @@ func metaFields(meta any) (catalogType, catalogID, version, name string) {
 //
 //  1. Read the archive into memory and parse the root metadata.yaml — all required-field
 //     checks (name, description, standalone, component_type) happen here.
-//  2. Run Podman and OpenShift validators concurrently; each skips gracefully when its
+//  2. For a service, check its model recommendations against the catalog; for a model
+//     component, check its models.yaml, profiles.yaml and litellm settings.
+//  3. Run Podman and OpenShift validators concurrently; each skips gracefully when its
 //     runtime directory is absent.
-//  3. Return a *ServiceValidationResult or *ComponentValidationResult.
+//  4. Return a *ServiceValidationResult or *ComponentValidationResult.
 //
-// No DB row is written and CatalogProvider is not reloaded. This does not check
+// No DB row is written and CatalogProvider is not reloaded. The catalog is only read to
+// validate a service's model recommendations. This does not check
 // whether the catalog_id already exists in the catalog — that check only makes sense
 // at create time and is performed separately by ProcessBundle (checkCatalogCollision).
-// Running it here too would make ReplaceBundle (which calls ValidateBundle at step 3)
+// Running it here too would make ReplaceBundle (which validates at step 3)
 // reject every legitimate PUT, since the entry it is replacing always already exists.
 func (s *bundleService) ValidateBundle(_ context.Context, file io.Reader) (any, error) {
 	archiveBytes, meta, topDir, err := peekMetadata(file)
@@ -84,15 +90,26 @@ func (s *bundleService) ValidateBundle(_ context.Context, file io.Reader) (any, 
 		return nil, err
 	}
 
-	if sm, ok := meta.(*bundlemetadata.ServiceMetadataYAML); ok {
-		if err := validateServiceModelRecommendations(s.catalog, sm); err != nil {
-			return nil, err
-		}
-	}
+	result, _, err := s.validateArchive(archiveBytes, meta, topDir)
 
-	if cm, ok := meta.(*bundlemetadata.ComponentMetadataYAML); ok {
-		if err := validate.ValidateModelComponent(archiveBytes, topDir, cm); err != nil {
-			return nil, err
+	return result, err
+}
+
+// validateArchive runs the full validation of an already-peeked archive. Besides the result it
+// returns the models a model component bundle declares (nil for any other bundle), so callers
+// need not parse models.yaml a second time.
+func (s *bundleService) validateArchive(archiveBytes []byte, meta any, topDir string) (any, []catalogtypes.Model, error) {
+	var bundleModels []catalogtypes.Model
+
+	switch m := meta.(type) {
+	case *bundlemetadata.ServiceMetadataYAML:
+		if err := validateServiceModelRecommendations(s.catalog, m); err != nil {
+			return nil, nil, err
+		}
+	case *bundlemetadata.ComponentMetadataYAML:
+		var err error
+		if bundleModels, err = validate.ValidateModelComponent(archiveBytes, topDir, m); err != nil {
+			return nil, nil, err
 		}
 	}
 
@@ -120,11 +137,16 @@ func (s *bundleService) ValidateBundle(_ context.Context, file io.Reader) (any, 
 
 	for err := range errCh {
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 
-	return buildValidationResult(meta)
+	result, err := buildValidationResult(meta)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return result, bundleModels, nil
 }
 
 // checkCatalogCollision returns a ValidationError when the metadata conflicts with a
@@ -143,9 +165,6 @@ func (s *bundleService) checkCatalogCollision(meta any) error {
 			}
 		}
 		if err := checkNameCollisionServices(s.catalog, m.Name); err != nil {
-			return err
-		}
-		if err := validateServiceModelRecommendations(s.catalog, m); err != nil {
 			return err
 		}
 	case *bundlemetadata.ComponentMetadataYAML:
@@ -318,12 +337,121 @@ func validateProviderRecommendation(catalog CatalogProvider, compType, providerI
 
 	if rec.Profile != "" {
 		if _, err := catalog.ResolveModelProfile(compType, providerID, rec.Model, rec.Profile); err != nil {
+			// Only an unsupported profile is the uploader's mistake; anything else (e.g. an
+			// unreadable profiles.yaml) is a server-side failure.
+			if !errors.Is(err, profiles.ErrNotSupported) {
+				return fmt.Errorf("failed to check profile %q for model %q under provider %q: %w", rec.Profile, rec.Model, providerID, err)
+			}
+
 			return &validators.ValidationError{
 				Code: http.StatusUnprocessableEntity,
 				Message: fmt.Sprintf(
 					"metadata.yaml: models: profile %q is not valid for model %q under provider %q: %s",
 					rec.Profile, rec.Model, providerID, err,
 				),
+			}
+		}
+	}
+
+	return nil
+}
+
+// checkServiceRecommendationsAfterReplace returns a 409 ValidationError when replacing the model
+// component identified by catalogID with newModels would leave a catalog service recommending a
+// model or profile the new bundle no longer provides. It is a no-op for non-model bundles
+// (newModels == nil) and when no catalog is available.
+func (s *bundleService) checkServiceRecommendationsAfterReplace(catalogID string, newModels []catalogtypes.Model) error {
+	if s.catalog == nil || newModels == nil {
+		return nil
+	}
+
+	compType, providerID, ok := strings.Cut(catalogID, "--")
+	if !ok {
+		return nil
+	}
+
+	profilesByModel := make(map[string][]string, len(newModels))
+	for _, m := range newModels {
+		profilesByModel[m.ID] = m.Profiles
+	}
+
+	return s.forEachServiceRecommendation(compType, providerID, func(svc catalogtypes.Service, rec catalogtypes.ModelRecommendation) error {
+		modelProfiles, found := profilesByModel[rec.Model]
+		if !found {
+			return &validators.ValidationError{
+				Code: http.StatusConflict,
+				Message: fmt.Sprintf(
+					"cannot replace bundle: service %q recommends model %q which the new bundle does not provide",
+					svc.ID, rec.Model,
+				),
+			}
+		}
+		if rec.Profile != "" && !slices.Contains(modelProfiles, rec.Profile) {
+			return &validators.ValidationError{
+				Code: http.StatusConflict,
+				Message: fmt.Sprintf(
+					"cannot replace bundle: service %q recommends profile %q for model %q which the new bundle does not provide",
+					svc.ID, rec.Profile, rec.Model,
+				),
+			}
+		}
+
+		return nil
+	})
+}
+
+// checkNoServiceRecommendations returns a 409 ValidationError when a catalog service declares the
+// provider identified by catalogID in its model recommendations, since deleting the bundle would
+// leave that declaration pointing at a provider that no longer exists.
+func (s *bundleService) checkNoServiceRecommendations(catalogType, catalogID string) error {
+	if s.catalog == nil || catalogType != bundlemetadata.CatalogTypeComponent {
+		return nil
+	}
+
+	compType, providerID, ok := strings.Cut(catalogID, "--")
+	if !ok {
+		return nil
+	}
+
+	services, err := s.catalog.ListServices()
+	if err != nil {
+		return fmt.Errorf("failed to check service model recommendations: %w", err)
+	}
+
+	for _, svc := range services {
+		for _, contract := range svc.Models {
+			if contract.ComponentType != compType {
+				continue
+			}
+			for _, p := range contract.Providers {
+				if p.ProviderID == providerID {
+					return &validators.ValidationError{
+						Code: http.StatusConflict,
+						Message: fmt.Sprintf(
+							"cannot delete bundle: service %q declares provider %q for component type %q in its model recommendations",
+							svc.ID, providerID, compType,
+						),
+					}
+				}
+			}
+		}
+	}
+
+	return nil
+}
+
+// forEachServiceRecommendation calls fn for every model recommendation that a catalog service
+// declares for the given component type and provider, stopping at the first error.
+func (s *bundleService) forEachServiceRecommendation(compType, providerID string, fn func(catalogtypes.Service, catalogtypes.ModelRecommendation) error) error {
+	services, err := s.catalog.ListServices()
+	if err != nil {
+		return fmt.Errorf("failed to check service model recommendations: %w", err)
+	}
+
+	for _, svc := range services {
+		for _, rec := range svc.ModelRecommendations(compType, providerID) {
+			if err := fn(svc, rec); err != nil {
+				return err
 			}
 		}
 	}
@@ -500,7 +628,7 @@ func (s *bundleService) checkReplaceIdentity(meta any, existing *BundleResponse,
 //     On failure after step 4: mark row failed, store error message.
 func (s *bundleService) ReplaceBundle(ctx context.Context, existing *BundleResponse, file io.Reader, _ string) (*BundleResponse, error) {
 	// Step 1: peek minimal identity fields from root metadata.yaml.
-	archiveBytes, meta, _, err := peekMetadata(file)
+	archiveBytes, meta, topDir, err := peekMetadata(file)
 	if err != nil {
 		return nil, err
 	}
@@ -513,12 +641,19 @@ func (s *bundleService) ReplaceBundle(ctx context.Context, existing *BundleRespo
 	}
 
 	// Step 3: full validation — same rules as POST /validate, no re-read needed.
-	if _, err := s.ValidateBundle(ctx, bytes.NewReader(archiveBytes)); err != nil {
+	_, bundleModels, err := s.validateArchive(archiveBytes, meta, topDir)
+	if err != nil {
 		return nil, err
 	}
 
 	// Step 3a: guard — reject if any running service/component is using this catalog entry.
 	if err := s.checkNoRunningInstances(ctx, "replace", catalogType, catalogID); err != nil {
+		return nil, err
+	}
+
+	// Step 3b: guard — reject if the new model bundle drops a model or profile that an
+	// installed service recommends.
+	if err := s.checkServiceRecommendationsAfterReplace(catalogID, bundleModels); err != nil {
 		return nil, err
 	}
 
@@ -639,6 +774,11 @@ func (s *bundleService) GetBundleByID(ctx context.Context, bundleID string) (*Bu
 func (s *bundleService) DeleteBundle(ctx context.Context, existing *BundleResponse) error {
 	// Step 1: guard — reject if any running service/component uses this catalog entry.
 	if err := s.checkNoRunningInstances(ctx, "delete", existing.CatalogType, existing.CatalogID); err != nil {
+		return err
+	}
+
+	// Step 1a: guard — reject if an installed service declares this provider in its model recommendations.
+	if err := s.checkNoServiceRecommendations(existing.CatalogType, existing.CatalogID); err != nil {
 		return err
 	}
 

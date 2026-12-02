@@ -1,6 +1,7 @@
 package bundlemetadata_test
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -126,36 +127,69 @@ about:
 	assert.Equal(t, "compact-4k", sm.Models[0].Providers[0].Recommendations[0].Profile)
 }
 
-func TestParseRootMetadata_ComponentWithCategoryAndLiteLLM(t *testing.T) {
-	yamlData := []byte(`
+const modelComponentYAMLFmt = `
 id: vllm-custom
 type: component
 version: "1.0.0"
 name: "Custom vLLM"
 description: "Custom vLLM Provider"
-component_type:
-  id: llm
-  name: "Large language model (LLM)"
-  short_name: "LLM"
-category: models
+%s
+category: %s
 litellm:
   provider: hosted_vllm
   model_mode: chat
   api_base_path: "/v1"
-default: true
-`)
+%s`
+
+func TestParseRootMetadata_ComponentWithCategoryAndLiteLLM(t *testing.T) {
+	yamlData := []byte(fmt.Sprintf(modelComponentYAMLFmt, "component_type: llm", "models", "default: false\n"))
 	result, err := bundlemetadata.ParseRootMetadata(yamlData)
 	require.NoError(t, err)
 	cm, ok := result.(*bundlemetadata.ComponentMetadataYAML)
 	require.True(t, ok)
 	assert.Equal(t, "llm", cm.ComponentType.ID)
-	assert.Equal(t, "Large language model (LLM)", cm.ComponentType.Name)
 	assert.Equal(t, "models", cm.Category)
 	require.NotNil(t, cm.LiteLLM)
 	assert.Equal(t, "hosted_vllm", cm.LiteLLM.Provider)
 	assert.Equal(t, "chat", cm.LiteLLM.ModelMode)
 	assert.Equal(t, "/v1", cm.LiteLLM.APIBasePath)
-	assert.True(t, cm.Default)
+	assert.False(t, cm.Default)
+}
+
+// Components are not limited to model types: any component type and category is accepted.
+func TestParseRootMetadata_NonModelComponentAccepted(t *testing.T) {
+	for _, tc := range []struct{ name, componentType, category string }{
+		{"infrastructure type, custom category", "component_type: vector_store", "storage"},
+		{"user-defined type", "component_type: my_new_type", "custom"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res, err := bundlemetadata.ParseRootMetadata([]byte(fmt.Sprintf(modelComponentYAMLFmt, tc.componentType, tc.category, "")))
+			require.NoError(t, err)
+			cm, ok := res.(*bundlemetadata.ComponentMetadataYAML)
+			require.True(t, ok)
+			assert.Equal(t, tc.category, cm.Category)
+		})
+	}
+}
+
+func TestParseRootMetadata_ComponentPlatformFieldsRejected(t *testing.T) {
+	tests := []struct {
+		name          string
+		componentType string
+		category      string
+		extra         string
+		wantMsg       string
+	}{
+		{"default true", "component_type: llm", "models", "default: true\n", "'default' must not be set to true"},
+		{"component_type name", "component_type:\n  id: llm\n  name: LLM", "models", "", "'name' and 'short_name' are not allowed"},
+		{"component_type short_name", "component_type:\n  id: llm\n  short_name: LLM", "models", "", "'name' and 'short_name' are not allowed"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := bundlemetadata.ParseRootMetadata([]byte(fmt.Sprintf(modelComponentYAMLFmt, tc.componentType, tc.category, tc.extra)))
+			assertValidationError(t, err, http.StatusUnprocessableEntity, tc.wantMsg)
+		})
+	}
 }
 
 func TestParseRootMetadata_ServiceStandaloneFalse(t *testing.T) {

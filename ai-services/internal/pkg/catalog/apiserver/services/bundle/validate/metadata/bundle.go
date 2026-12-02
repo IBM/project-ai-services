@@ -142,8 +142,26 @@ func parseComponentMetadataYAML(data []byte) (*ComponentMetadataYAML, error) {
 	if m.ComponentType.ID == "" {
 		return nil, &validators.ValidationError{Code: http.StatusUnprocessableEntity, Message: "metadata.yaml: 'component_type' is required for type=component"}
 	}
+	if err := validateComponentPlatformFields(&m); err != nil {
+		return nil, err
+	}
 
 	return &m, nil
+}
+
+// validateComponentPlatformFields rejects fields that only the platform may set. An uploaded
+// bundle must not claim to be the default provider of its component type or define the display
+// names of a component type. Any component type and category is allowed; only the "models"
+// category triggers extra validation (see validate.ValidateModelComponent).
+func validateComponentPlatformFields(m *ComponentMetadataYAML) error {
+	if m.Default {
+		return &validators.ValidationError{Code: http.StatusUnprocessableEntity, Message: "metadata.yaml: 'default' must not be set to true for an uploaded component"}
+	}
+	if m.ComponentType.Name != "" || m.ComponentType.ShortName != "" {
+		return &validators.ValidationError{Code: http.StatusUnprocessableEntity, Message: "metadata.yaml: 'component_type' must be the component type id only; 'name' and 'short_name' are not allowed"}
+	}
+
+	return nil
 }
 
 // validateCertifiedBy returns a ValidationError when certified_by contains characters
