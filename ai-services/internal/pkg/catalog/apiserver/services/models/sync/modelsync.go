@@ -3,10 +3,9 @@ package modelsync
 import (
 	"context"
 	"errors"
-	"slices"
 
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog"
-	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/models/helpers"
+	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/models/litellm"
 	catalogclient "github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
 	catalogconstants "github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 	dbmodels "github.com/project-ai-services/ai-services/internal/pkg/catalog/db/models"
@@ -19,10 +18,10 @@ import (
 // and reconciles their status in the database with live health. It has no loop of its own:
 // the application sync service calls Sync once per cycle, so both run at the same interval.
 type Syncer struct {
-	compRepo      dbrepo.ComponentRepository
-	connectorRepo dbrepo.ConnectorRepository
-	modelCatalog  helpers.ModelCatalog
-	litellmClient catalogclient.LiteLLMClient
+	compRepo        dbrepo.ComponentRepository
+	connectorRepo   dbrepo.ConnectorRepository
+	catalogProvider *catalog.CatalogProvider
+	gateway         litellm.Gateway
 }
 
 // New creates a Syncer.
@@ -33,10 +32,10 @@ func New(
 	litellmClient catalogclient.LiteLLMClient,
 ) *Syncer {
 	return &Syncer{
-		compRepo:      compRepo,
-		connectorRepo: connectorRepo,
-		modelCatalog:  helpers.New(catalogProvider),
-		litellmClient: litellmClient,
+		compRepo:        compRepo,
+		connectorRepo:   connectorRepo,
+		catalogProvider: catalogProvider,
+		gateway:         litellm.NewGateway(litellmClient),
 	}
 }
 
@@ -45,14 +44,14 @@ func (s *Syncer) Sync(ctx context.Context) {
 	logger.DebuglnCtx(ctx, "Starting model sync")
 	s.syncLocalModels(ctx)
 	s.syncRemoteConnectors(ctx)
-	logger.DebuglnCtx(ctx, "Completed model sync")
+	logger.InfolnCtx(ctx, "Completed model sync")
 }
 
 // OwnsComponent reports whether model sync, not the application sync, is responsible for the
 // component's status. It is decided by the catalog: the component's type is served by providers
 // declaring `category: models` in their metadata.yaml, whoever deployed the component.
 func (s *Syncer) OwnsComponent(comp *dbmodels.Component) bool {
-	return slices.Contains(s.modelCatalog.ComponentTypes(), comp.Type)
+	return s.catalogProvider.IsModelComponentType(comp.Type)
 }
 
 // syncLocalModels checks the health of managed local model components and updates their status.
@@ -186,21 +185,15 @@ func (s *Syncer) handleRemoteFailure(ctx context.Context, c *dbmodels.Connector,
 	}
 }
 
+// probe returns nil when the model is healthy, else an error with a short message for the UI.
 func (s *Syncer) probe(ctx context.Context, litellmModelID string) error {
-	resp, err := s.litellmClient.HealthProbe(ctx, litellmModelID)
-	if err != nil {
-		return errors.New(validators.SanitizeProbeError(err.Error()))
+	err := s.gateway.Probe(ctx, litellmModelID)
+
+	if probeErr, ok := errors.AsType[*litellm.ProbeError](err); ok {
+		return errors.New(validators.SanitizeProbeError(probeErr.Detail()))
 	}
 
-	if resp != nil && resp.HealthyCount > 0 {
-		return nil
-	}
-
-	if resp != nil && len(resp.UnhealthyEndpoints) > 0 && resp.UnhealthyEndpoints[0].Error != "" {
-		return errors.New(validators.SanitizeProbeError(resp.UnhealthyEndpoints[0].Error))
-	}
-
-	return errors.New("model endpoint is unhealthy")
+	return err
 }
 
 func extractLiteLLMModelID(metadata map[string]any) string {

@@ -59,10 +59,21 @@ func passThroughRequest(r Route) catalogclient.LiteLLMPassThroughRequest {
 // ProbeError reports that a route was registered but the gateway could not reach the model.
 type ProbeError struct {
 	reason string
+	detail string // the endpoint's own error, when LiteLLM reported one
 }
 
 func (e *ProbeError) Error() string {
 	return "LiteLLM connectivity probe failed: " + e.reason
+}
+
+// Detail returns the most specific failure text the probe has: the endpoint's own error when
+// LiteLLM reported one, else the reason.
+func (e *ProbeError) Detail() string {
+	if e.detail != "" {
+		return e.detail
+	}
+
+	return e.reason
 }
 
 // Gateway wraps the LiteLLM client with the registration workflow shared by all model deployment types.
@@ -85,7 +96,7 @@ func (g Gateway) Register(ctx context.Context, r *Route) error {
 	}
 	r.LiteLLMModelID = modelID
 
-	if err := g.probe(ctx, r.LiteLLMModelID); err != nil {
+	if err := g.Probe(ctx, r.LiteLLMModelID); err != nil {
 		g.Deregister(ctx, *r)
 
 		return err
@@ -147,7 +158,9 @@ func (g Gateway) Remove(ctx context.Context, r Route) error {
 	return nil
 }
 
-func (g Gateway) probe(ctx context.Context, litellmModelID string) error {
+// Probe checks that LiteLLM reports at least one healthy endpoint for the model. Otherwise it
+// returns a *ProbeError.
+func (g Gateway) Probe(ctx context.Context, litellmModelID string) error {
 	resp, err := g.client.HealthProbe(ctx, litellmModelID)
 	if err != nil {
 		return &ProbeError{reason: err.Error()}
@@ -157,7 +170,12 @@ func (g Gateway) probe(ctx context.Context, litellmModelID string) error {
 		return nil
 	}
 
-	return &ProbeError{reason: "endpoint is unhealthy"}
+	probeErr := &ProbeError{reason: "endpoint is unhealthy"}
+	if resp != nil && len(resp.UnhealthyEndpoints) > 0 {
+		probeErr.detail = resp.UnhealthyEndpoints[0].Error
+	}
+
+	return probeErr
 }
 
 // GetModelInfo returns the model information from LiteLLM.
