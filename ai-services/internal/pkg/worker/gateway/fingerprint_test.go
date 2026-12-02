@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/pem"
@@ -10,6 +11,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/project-ai-services/ai-services/internal/pkg/runtime/types"
+	workerconstants "github.com/project-ai-services/ai-services/internal/pkg/worker/constants"
 )
 
 func TestCertFileFingerprint(t *testing.T) {
@@ -49,6 +53,54 @@ func TestCertFileFingerprint(t *testing.T) {
 		require.NoError(t, os.WriteFile(wrong, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: []byte{1}}), 0o600))
 
 		_, err := certFileFingerprint(wrong)
+		require.Error(t, err)
+	})
+}
+
+// The gateway writes its certificates under public/ (see writePKIFiles). The fingerprint must be read
+// from there, and must equal what a worker sees in the TLS handshake.
+func TestServerCertFingerprintIn_MatchesGatewayPKILayout(t *testing.T) {
+	ctx := context.Background()
+	t.Setenv(workerconstants.MTLSEncryptionKeyEnv, "test-encryption-key")
+	t.Setenv("DOMAIN_SUFFIX", "example.com")
+
+	t.Run("freshly generated PKI keeps server.crt under public/", func(t *testing.T) {
+		dir := t.TempDir()
+
+		pki, err := loadOrGeneratePKI(ctx, dir, types.RuntimeTypePodman)
+		require.NoError(t, err)
+
+		_, err = os.Stat(filepath.Join(dir, "server.crt"))
+		require.True(t, os.IsNotExist(err), "server.crt must not be at the PKI root")
+
+		sum := sha256.Sum256(pki.serverCert.Certificate[0])
+
+		got, err := serverCertFingerprintIn(dir)
+		require.NoError(t, err)
+		assert.Equal(t, hex.EncodeToString(sum[:]), got)
+	})
+
+	t.Run("legacy layout with server.crt at the PKI root", func(t *testing.T) {
+		dir := t.TempDir()
+
+		caKey, caCert, caDER, err := generateCA()
+		require.NoError(t, err)
+
+		_, srvDER, err := generateServerCert(caCert, caKey, []string{"gateway.example.com"})
+		require.NoError(t, err)
+
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "ca.crt"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER}), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "server.crt"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srvDER}), 0o600))
+
+		sum := sha256.Sum256(srvDER)
+
+		got, err := serverCertFingerprintIn(dir)
+		require.NoError(t, err)
+		assert.Equal(t, hex.EncodeToString(sum[:]), got)
+	})
+
+	t.Run("no PKI yet", func(t *testing.T) {
+		_, err := serverCertFingerprintIn(t.TempDir())
 		require.Error(t, err)
 	})
 }

@@ -6,8 +6,8 @@ import (
 	"encoding/pem"
 	"fmt"
 	"os"
-	"path/filepath"
 
+	"github.com/project-ai-services/ai-services/internal/pkg/utils"
 	workerconstants "github.com/project-ai-services/ai-services/internal/pkg/worker/constants"
 )
 
@@ -16,7 +16,15 @@ import (
 // Operators hand it to a new worker together with the bootstrap token so the
 // worker can authenticate the gateway before sending the token.
 func ServerCertFingerprint() (string, error) {
-	return certFileFingerprint(filepath.Join(workerconstants.GatewayPKIDir, "server.crt"))
+	return serverCertFingerprintIn(utils.GetEnv("GATEWAY_PKI_DIR", workerconstants.GatewayPKIDir))
+}
+
+// serverCertFingerprintIn is ServerCertFingerprint for an explicit PKI directory. It locates
+// server.crt the same way the gateway does when it loads its PKI.
+func serverCertFingerprintIn(pkiDir string) (string, error) {
+	_, _, _, srvCrt := pkiPaths(pkiDir)
+
+	return certFileFingerprint(srvCrt)
 }
 
 // certFileFingerprint returns the SHA-256 fingerprint of the first certificate
