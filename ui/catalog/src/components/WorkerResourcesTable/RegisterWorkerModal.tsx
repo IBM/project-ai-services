@@ -17,6 +17,7 @@ export interface RegisterWorkerModalProps {
   workerName: string;
   token: string;
   gatewayAddress: string;
+  gatewayFingerprint: string;
   errorMessage?: string;
   onWorkerNameChange: (value: string) => void;
   onGenerateToken: () => void;
@@ -29,6 +30,7 @@ const RegisterWorkerModal = ({
   workerName,
   token,
   gatewayAddress,
+  gatewayFingerprint,
   errorMessage,
   onWorkerNameChange,
   onGenerateToken,
@@ -44,9 +46,10 @@ const RegisterWorkerModal = ({
     return [
       `ai-services worker join ${gateway} \\`,
       `  --token "${token}" \\`,
+      `  --gateway-fingerprint "${gatewayFingerprint}" \\`,
       '  --runtime "<podman|openshift>"',
     ].join("\n");
-  }, [isSuccess, token, gatewayAddress]);
+  }, [isSuccess, token, gatewayAddress, gatewayFingerprint]);
 
   return (
     <Modal

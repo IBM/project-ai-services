@@ -29,16 +29,16 @@ func LoginToCatalog(ctx context.Context, catalogAPIURL, adminPassword string) (*
 }
 
 // registerLocalWorker pre-registers the Local worker using the already-authenticated
-// client and returns the bootstrap token.
-func registerLocalWorker(ctx context.Context, c *catalogclient.Client) (string, error) {
+// client and returns the bootstrap token and the gateway certificate fingerprint.
+func registerLocalWorker(ctx context.Context, c *catalogclient.Client) (token, fingerprint string, err error) {
 	logger.InfolnCtx(ctx, "Registering worker via catalog API...")
 
 	resp, err := catalogclient.NewWorkerClientFromClient(c).CreateWorker(ctx, workerconstants.LocalWorkerName)
 	if err != nil {
-		return "", fmt.Errorf("register worker: %w", err)
+		return "", "", fmt.Errorf("register worker: %w", err)
 	}
 
-	return resp.Token, nil
+	return resp.Token, resp.GatewayFingerprint, nil
 }
 
 // findLocalWorker reports whether a worker named "Local" appears in the
@@ -56,25 +56,25 @@ func findLocalWorker(workers []catalogtypes.Worker, requireReady bool) bool {
 }
 
 // RegisterLocalWorkerIfNeeded registers the local worker and returns a bootstrap
-// token. Registration is skipped and an empty token is returned when BOTH
-// conditions hold — signalling to the caller that the worker will reconnect
-// without re-registering:
+// token and the gateway certificate fingerprint. Registration is skipped and an
+// empty token and fingerprint are returned when BOTH conditions hold —
+// signalling to the caller that the worker will reconnect without re-registering:
 //  1. mtlsSecretExists is true — the TLS encryption key is on disk, so
 //     hasValidTLSCredentials will succeed inside the worker container.
 //  2. The catalog DB has a completed (non-pending) registration row for "Local"
 //     — Restore will find it on the next CommandStream attempt.
-func RegisterLocalWorkerIfNeeded(ctx context.Context, mtlsSecretExists bool, c *catalogclient.Client) (string, error) {
+func RegisterLocalWorkerIfNeeded(ctx context.Context, mtlsSecretExists bool, c *catalogclient.Client) (token, fingerprint string, err error) {
 	if mtlsSecretExists {
 		workers, err := catalogclient.NewWorkerClientFromClient(c).ListWorkers(ctx)
 		if err != nil {
-			return "", fmt.Errorf("list workers: %w", err)
+			return "", "", fmt.Errorf("list workers: %w", err)
 		}
 
 		if findLocalWorker(workers, true) {
 			// Both conditions met — skip registration, reuse existing credentials.
 			logger.InfolnCtx(ctx, "Local worker credentials already present — skipping registration.")
 
-			return "", nil
+			return "", "", nil
 		}
 	}
 

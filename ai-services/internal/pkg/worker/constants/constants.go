@@ -97,14 +97,15 @@ const (
 	// always reachable on port 443 via the cluster ingress router.
 	OpenShiftRoutePort = 443
 
-	// ArgParamWorkerToken, ArgParamWorkerGatewayAddr,
+	// ArgParamWorkerToken, ArgParamWorkerGatewayAddr, ArgParamWorkerGatewayFingerprint,
 	// ArgParamWorkerPodmanURI, and ArgParamWorkerAuthFile are template
 	// value-override keys used when deploying worker pods.
-	ArgParamWorkerToken       = "worker.token"
-	ArgParamWorkerGatewayAddr = "worker.gatewayAddr"
-	ArgParamCaddyEnabled      = "caddy.enabled"
-	ArgParamWorkerPodmanURI   = "worker.podman.uri"
-	ArgParamWorkerAuthFile    = "worker.podman.authFileContent"
+	ArgParamWorkerToken              = "worker.token"
+	ArgParamWorkerGatewayAddr        = "worker.gatewayAddr"
+	ArgParamWorkerGatewayFingerprint = "worker.gatewayFingerprint"
+	ArgParamCaddyEnabled             = "caddy.enabled"
+	ArgParamWorkerPodmanURI          = "worker.podman.uri"
+	ArgParamWorkerAuthFile           = "worker.podman.authFileContent"
 
 	// WorkerGatewayName is the DNS name used by the catalog worker gateway route.
 	WorkerGatewayName = "catalog-worker-gateway"

@@ -45,6 +45,7 @@ spec:
             - grpcstream
             - "{{ .Values.worker.gatewayAddr }}"
             - --token={{ .Values.worker.token }}
+            - --gateway-fingerprint={{ .Values.worker.gatewayFingerprint }}
             - --runtime={{ .Values.worker.runtime }}
             - --namespace={{ .Release.Namespace }}
           env:

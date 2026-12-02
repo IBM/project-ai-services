@@ -39,9 +39,10 @@ const (
 // Flag variables for the worker join command.
 var (
 	// common flags.
-	token       string
-	runtimeType string
-	skipChecks  []string
+	token              string
+	gatewayFingerprint string
+	runtimeType        string
+	skipChecks         []string
 
 	// podman flags.
 	baseDir            string
@@ -64,33 +65,43 @@ gRPC worker-gateway using the bootstrap token, and holds the connection open.
 The command runs until interrupted (Ctrl-C). Heartbeats are sent every
 30 seconds so the control plane knows this worker is alive.
 
-Obtain a token first by running on the catalog node:
+Obtain a token and the gateway fingerprint first by running on the catalog node:
 
-  ai-services catalog worker register <name>`,
-	Example: `  # Minimal — required argument + flag only
-  ai-services worker join catalog.example.com:9191 --token <bootstrap-token>
+  ai-services catalog worker register <name>
+
+The fingerprint is the SHA-256 fingerprint of the catalog gateway's server
+certificate. The worker uses it to authenticate the gateway before sending the
+token, so transfer both values over a trusted channel.`,
+	Example: `  # Minimal — required argument + flags only
+  ai-services worker join catalog.example.com:9191 \
+      --token               <bootstrap-token> \
+      --gateway-fingerprint <gateway-fingerprint>
 
   # Custom base directory and HTTPS port
   ai-services worker join catalog.example.com:9191 \
-      --token      <bootstrap-token> \
-      --basedir    /data/ai-services \
-      --https-port 8443
+      --token               <bootstrap-token> \
+      --gateway-fingerprint <gateway-fingerprint> \
+      --basedir             /data/ai-services \
+      --https-port          8443
 
   # Custom SSL certificate
   ai-services worker join catalog.example.com:9191 \
-      --token    <bootstrap-token> \
-      --ssl-cert /path/to/cert.pem \
-      --ssl-key  /path/to/key.pem
+      --token               <bootstrap-token> \
+      --gateway-fingerprint <gateway-fingerprint> \
+      --ssl-cert            /path/to/cert.pem \
+      --ssl-key             /path/to/key.pem
 
   # Skip specific bootstrap validation checks
   ai-services worker join catalog.example.com:9191 \
-      --token           <bootstrap-token> \
-      --skip-validation rhn,power
+      --token               <bootstrap-token> \
+      --gateway-fingerprint <gateway-fingerprint> \
+      --skip-validation     rhn,power
 
   # OpenShift
   ai-services worker join catalog-worker-gateway-ai-services.apps.example.com:443 \
-      --runtime openshift \
-      --token   <bootstrap-token>`,
+      --runtime             openshift \
+      --token               <bootstrap-token> \
+      --gateway-fingerprint <gateway-fingerprint>`,
 	Args:    cobra.ExactArgs(1),
 	PreRunE: joinPreRunE,
 	RunE:    joinRunE,
@@ -118,7 +129,7 @@ func joinPreRunE(cmd *cobra.Command, _ []string) error {
 // buildWorkerFlagValidator registers every worker join flag with its runtime scope.
 func buildWorkerFlagValidator() *flagvalidator.FlagValidator {
 	return cmdcommon.BuildFlagValidator(
-		[]string{constants.TokenFlag},
+		[]string{constants.TokenFlag, constants.GatewayFingerprintFlag},
 		[]string{constants.BaseDirFlag, constants.HTTPSPortFlag, constants.PrivateIngressPortFlag, constants.DomainNameFlag, constants.SSLCertFlag, constants.SSLKeyFlag},
 		nil,
 	)
@@ -127,6 +138,10 @@ func buildWorkerFlagValidator() *flagvalidator.FlagValidator {
 func validateWorkerJoinFlags(ctx context.Context) error {
 	if token == "" {
 		return fmt.Errorf("required flag(s) %q not set", constants.TokenFlag)
+	}
+
+	if gatewayFingerprint == "" {
+		return fmt.Errorf("required flag(s) %q not set", constants.GatewayFingerprintFlag)
 	}
 
 	if err := cmdcommon.ValidatePort(httpsPort, "HTTPS port"); err != nil {
@@ -234,8 +249,9 @@ func joinRunE(cmd *cobra.Command, args []string) error {
 
 	return workerdeploy.DeployWorker(ctx, workertypes.DeployOpts{
 		WorkerConnectionOptions: workertypes.WorkerConnectionOptions{
-			Token:       token,
-			GatewayAddr: gatewayAddr,
+			Token:              token,
+			GatewayAddr:        gatewayAddr,
+			GatewayFingerprint: gatewayFingerprint,
 		},
 		Options: workertypes.Options{
 			CommonWorkerOptions: workertypes.CommonWorkerOptions{
@@ -253,15 +269,22 @@ func joinRunE(cmd *cobra.Command, args []string) error {
 }
 
 // configureFlags registers the flags shared by the join and grpcstream
-// commands: --token, --runtime, --basedir, --https-port, --private-ingress-port,
+// commands: --token, --gateway-fingerprint, --runtime, --basedir, --https-port,
+// --private-ingress-port,
 // --ssl-cert, and --ssl-key.
-// requireToken controls whether --token is marked as a required flag.
+// requireToken controls whether --token and --gateway-fingerprint are marked as required flags.
 func configureFlags(c *cobra.Command, requireToken bool) {
 	c.Flags().StringVar(&token, constants.TokenFlag, "",
 		"Single-use bootstrap token issued by 'catalog worker register' (required).\n"+
 			"Example: --token <uuid>\n")
+	c.Flags().StringVar(&gatewayFingerprint, constants.GatewayFingerprintFlag, "",
+		"SHA-256 fingerprint of the catalog gateway's server certificate, issued by\n"+
+			"'catalog worker register' (required). Authenticates the gateway before the\n"+
+			"token is sent.\n"+
+			"Example: --gateway-fingerprint <64 hex characters>\n")
 	if requireToken {
 		_ = c.MarkFlagRequired(constants.TokenFlag)
+		_ = c.MarkFlagRequired(constants.GatewayFingerprintFlag)
 	}
 
 	cmdcommon.ConfigureRuntimeFlag(c, &runtimeType)
@@ -319,8 +342,9 @@ func grpcStreamRunE(cmd *cobra.Command, args []string) error {
 
 	opts := workertypes.GrpcStreamOptions{
 		WorkerConnectionOptions: workertypes.WorkerConnectionOptions{
-			GatewayAddr: gatewayAddr,
-			Token:       token,
+			GatewayAddr:        gatewayAddr,
+			Token:              token,
+			GatewayFingerprint: gatewayFingerprint,
 		},
 	}
 

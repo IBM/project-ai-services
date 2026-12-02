@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -134,6 +135,30 @@ func setupWorkerRouter(handler *WorkerHandler) *gin.Engine {
 	return router
 }
 
+const testGatewayFingerprint = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+
+func TestWorkerHandler_CreateWorker_FingerprintUnavailable(t *testing.T) {
+	t.Setenv("DOMAIN_SUFFIX", "example.com")
+
+	repo := newMockWorkerRepo()
+	reg := registry.New(repo)
+	handler := NewWorkerHandler(reg, repo, types.RuntimeTypePodman, 9191)
+	handler.gatewayFingerprint = func() (string, error) { return "", errors.New("pki unavailable") }
+
+	req, err := http.NewRequest(http.MethodPost, "/api/v1/workers", bytes.NewBufferString(`{"worker_name": "worker-1"}`))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+
+	w := httptest.NewRecorder()
+	setupWorkerRouter(handler).ServeHTTP(w, req)
+
+	// Must fail closed: no token may be issued without a fingerprint to go with it.
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.NotContains(t, w.Body.String(), "token")
+	_, ok := reg.Get("worker-1")
+	assert.False(t, ok, "no worker should be pre-registered when the fingerprint is unavailable")
+}
+
 func TestWorkerHandler_CreateWorker(t *testing.T) {
 	t.Setenv("DOMAIN_SUFFIX", "example.com")
 
@@ -154,6 +179,7 @@ func TestWorkerHandler_CreateWorker(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, "worker-1", resp.WorkerName)
 				assert.NotEmpty(t, resp.Token)
+				assert.Equal(t, testGatewayFingerprint, resp.GatewayFingerprint)
 			},
 		},
 		{
@@ -262,6 +288,7 @@ func TestWorkerHandler_CreateWorker(t *testing.T) {
 				tt.setup(reg, repo)
 			}
 			handler := NewWorkerHandler(reg, repo, types.RuntimeTypePodman, 9191)
+			handler.gatewayFingerprint = func() (string, error) { return testGatewayFingerprint, nil }
 			router := setupWorkerRouter(handler)
 
 			req, err := http.NewRequest(http.MethodPost, "/api/v1/workers", bytes.NewBufferString(tt.body))

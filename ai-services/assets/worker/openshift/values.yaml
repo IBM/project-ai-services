@@ -3,6 +3,7 @@ worker:
   runtime: "openshift"
   token: ""
   gatewayAddr: ""
+  gatewayFingerprint: ""
   # @generate:password length=32, special=false
   mtlsEncryptionKey: ""
   resources:

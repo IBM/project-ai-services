@@ -5,15 +5,19 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/hex"
 	"encoding/pem"
 	"fmt"
 	"net"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	catalogutils "github.com/project-ai-services/ai-services/internal/pkg/catalog/utils"
@@ -103,38 +107,88 @@ func loadClientCert(tlsDir string) (tls.Certificate, error) {
 	return cert, nil
 }
 
-// buildTLSConfig returns a *tls.Config for dialing the gateway. The gateway
-// address must contain a DNS hostname so it can be verified against the server certificate SANs.
+// buildTLSConfig returns a *tls.Config for the mTLS dial to the gateway. The
+// gateway CA persisted during registration is required; there is no insecure
+// fallback. The gateway address must contain a DNS hostname so it can be
+// verified against the server certificate SANs.
 func buildTLSConfig(gatewayAddr, tlsDir string, clientCert *tls.Certificate) (*tls.Config, error) {
-	cfg := &tls.Config{}
+	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
 	if clientCert != nil {
 		cfg.Certificates = []tls.Certificate{*clientCert}
 	}
 
-	caPath := filepath.Join(tlsDir, caCertFile)
-	switch _, err := os.Stat(caPath); {
-	case err == nil:
-		caPEM, err := os.ReadFile(caPath)
-		if err != nil {
-			return nil, fmt.Errorf("read ca.crt: %w", err)
-		}
-		pool := x509.NewCertPool()
-		if !pool.AppendCertsFromPEM(caPEM) {
-			return nil, fmt.Errorf("parse ca.crt: no valid certificates found")
-		}
-		cfg.RootCAs = pool
-		serverName, err := gatewayServerName(gatewayAddr)
-		if err != nil {
-			return nil, err
-		}
-		cfg.ServerName = serverName
-	case os.IsNotExist(err):
-		cfg.InsecureSkipVerify = true //nolint:gosec // intentional TOFU bootstrap fallback
-	default:
-		return nil, fmt.Errorf("stat ca.crt: %w", err)
+	caPEM, err := os.ReadFile(filepath.Join(tlsDir, caCertFile))
+	if err != nil {
+		return nil, fmt.Errorf("read ca.crt: %w", err)
 	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(caPEM) {
+		return nil, fmt.Errorf("parse ca.crt: no valid certificates found")
+	}
+	cfg.RootCAs = pool
+
+	serverName, err := gatewayServerName(gatewayAddr)
+	if err != nil {
+		return nil, err
+	}
+	cfg.ServerName = serverName
 
 	return cfg, nil
+}
+
+// parseGatewayFingerprint decodes a SHA-256 certificate fingerprint supplied by
+// the operator. Accepted forms: 64 hex characters, optionally colon-separated
+// and/or prefixed with "sha256:", in any case.
+func parseGatewayFingerprint(s string) ([]byte, error) {
+	s = strings.ToLower(strings.TrimSpace(s))
+	s = strings.TrimPrefix(s, "sha256:")
+	s = strings.ReplaceAll(s, ":", "")
+
+	fp, err := hex.DecodeString(s)
+	if err != nil || len(fp) != sha256.Size {
+		return nil, fmt.Errorf("invalid gateway fingerprint: expected a SHA-256 fingerprint (%d hex characters)", hex.EncodedLen(sha256.Size))
+	}
+
+	return fp, nil
+}
+
+// buildBootstrapTLSConfig returns a *tls.Config for the first (token-bearing)
+// connection to the gateway, before any CA has been persisted. The gateway is
+// authenticated by pinning the SHA-256 fingerprint of its leaf server
+// certificate, which the operator obtains out-of-band together with the
+// bootstrap token. The handshake fails — before the token or CSR is sent — if
+// the peer presents any other certificate.
+func buildBootstrapTLSConfig(fingerprint string) (*tls.Config, error) {
+	if fingerprint == "" {
+		return nil, fmt.Errorf("gateway fingerprint is required to enroll a new worker (--gateway-fingerprint)")
+	}
+	want, err := parseGatewayFingerprint(fingerprint)
+	if err != nil {
+		return nil, err
+	}
+
+	return &tls.Config{
+		MinVersion: tls.VersionTLS12,
+		// Chain verification is replaced by the pin check below; it is not skipped.
+		InsecureSkipVerify:    true, //nolint:gosec // peer is authenticated by verifyPinnedCert
+		VerifyPeerCertificate: verifyPinnedCert(want),
+	}, nil
+}
+
+// verifyPinnedCert returns a tls.Config.VerifyPeerCertificate callback that
+// accepts only a peer whose leaf certificate has the given SHA-256 fingerprint.
+func verifyPinnedCert(want []byte) func([][]byte, [][]*x509.Certificate) error {
+	return func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
+		if len(rawCerts) == 0 {
+			return fmt.Errorf("gateway presented no certificate")
+		}
+		got := sha256.Sum256(rawCerts[0])
+		if subtle.ConstantTimeCompare(got[:], want) != 1 {
+			return fmt.Errorf("gateway certificate does not match the expected fingerprint")
+		}
+
+		return nil
+	}
 }
 
 func gatewayServerName(gatewayAddr string) (string, error) {
@@ -194,7 +248,7 @@ func writeTLSMaterial(dir string, certPEM, keyPEM, caCertPEM []byte) error {
 // are structurally valid and not expired:
 //  1. tls.crt + tls.key load without error (tls.key is decrypted in memory).
 //  2. The certificate has not yet expired.
-//  3. If ca.crt is present, the cert verifies against it (catches CA rotation).
+//  3. ca.crt is present and the cert verifies against it (catches CA rotation).
 func hasValidTLSCredentials(ctx context.Context, tlsDir string) bool {
 	cert, err := loadClientCert(tlsDir)
 	if err != nil {
@@ -209,14 +263,11 @@ func hasValidTLSCredentials(ctx context.Context, tlsDir string) bool {
 	}
 
 	// Verify the client cert against the stored CA so we catch cases where
-	// the CA was rotated and the on-disk cert is no longer trusted.
+	// the CA was rotated and the on-disk cert is no longer trusted. A stored CA
+	// is mandatory: without it the gateway cannot be authenticated.
 	caPath := filepath.Join(tlsDir, caCertFile)
 	caPEM, err := os.ReadFile(caPath)
 	if err != nil {
-		if os.IsNotExist(err) {
-			// No CA stored yet — key-pair alone is sufficient evidence.
-			return true
-		}
 		logger.WarningfCtx(ctx, "worker join: credential check: read ca.crt: %v", err)
 
 		return false

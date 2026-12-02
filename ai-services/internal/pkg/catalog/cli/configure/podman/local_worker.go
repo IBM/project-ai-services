@@ -34,7 +34,7 @@ func JoinAsLocalWorker(ctx context.Context, rt *podmanruntime.PodmanClient, opts
 		return fmt.Errorf("worker join: check mTLS secret: %w", err)
 	}
 
-	token, err := configure.RegisterLocalWorkerIfNeeded(ctx, mtlsSecretExists, c)
+	token, fingerprint, err := configure.RegisterLocalWorkerIfNeeded(ctx, mtlsSecretExists, c)
 	if err != nil {
 		return fmt.Errorf("worker join: %w", err)
 	}
@@ -46,8 +46,9 @@ func JoinAsLocalWorker(ctx context.Context, rt *podmanruntime.PodmanClient, opts
 
 	workerOpts := workertypes.PodmanWorkerOptions{
 		WorkerConnectionOptions: workertypes.WorkerConnectionOptions{
-			GatewayAddr: gatewayAddr,
-			Token:       token,
+			GatewayAddr:        gatewayAddr,
+			Token:              token,
+			GatewayFingerprint: fingerprint,
 		},
 		Setup: workertypes.Options{
 			BaseDir:            opts.BaseDir,

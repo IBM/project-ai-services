@@ -80,8 +80,9 @@ func DeployWorker(ctx context.Context, opts workertypes.OpenshiftWorkerOptions) 
 func prepareValues(tp templates.Template, opts workertypes.OpenshiftWorkerOptions) (map[string]any, error) {
 	// Generate argument parameters
 	argParams := map[string]string{
-		workerconstants.ArgParamWorkerToken:       opts.Token,
-		workerconstants.ArgParamWorkerGatewayAddr: opts.GatewayAddr,
+		workerconstants.ArgParamWorkerToken:              opts.Token,
+		workerconstants.ArgParamWorkerGatewayAddr:        opts.GatewayAddr,
+		workerconstants.ArgParamWorkerGatewayFingerprint: opts.GatewayFingerprint,
 	}
 
 	// Only set caddy.enabled when true. CLI overrides are strings and the chart tests it with
