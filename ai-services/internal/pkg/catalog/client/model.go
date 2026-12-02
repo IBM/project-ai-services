@@ -18,6 +18,7 @@ const (
 	getModelRoute      = "/api/v1/models/%s"
 	getModelPSRoute    = "/api/v1/models/%s/ps"
 	catalogModelsRoute = "/api/v1/catalog/models"
+	generateKeyRoute   = "/api/v1/models/%s/keys"
 
 	// maxModelsPageSize is the largest page the models API serves.
 	maxModelsPageSize = 100
@@ -140,6 +141,27 @@ func (c *ModelClient) GetModelPS(ctx context.Context, id string) (*ModelPS, erro
 		Get(fmt.Sprintf(getModelPSRoute, url.PathEscape(id)))
 	if err != nil {
 		return nil, fmt.Errorf("get model ps: %w", err)
+	}
+
+	if resp.IsError() {
+		return nil, &HTTPError{StatusCode: resp.StatusCode(), Message: utils.ParseErrorResponse(resp)}
+	}
+
+	return &result, nil
+}
+
+// GenerateModelKey generates a public virtual key for the model identified by ID. Any previous
+// public key of the model is revoked by the server. The returned key is shown once and must
+// never be logged.
+func (c *ModelClient) GenerateModelKey(ctx context.Context, id string) (*GenerateModelKeyResponse, error) {
+	var result GenerateModelKeyResponse
+
+	resp, err := c.client.HTTPClient().R().
+		SetContext(ctx).
+		SetResult(&result).
+		Post(fmt.Sprintf(generateKeyRoute, url.PathEscape(id)))
+	if err != nil {
+		return nil, fmt.Errorf("generate model key: %w", err)
 	}
 
 	if resp.IsError() {

@@ -188,6 +188,14 @@ type ModelPS struct {
 	Pods           []types.Pod `json:"pods"`
 }
 
+// GenerateModelKeyResponse is the response of POST /api/v1/models/{id}/keys. Key is the raw
+// bearer token; it is shown once and must never be logged.
+type GenerateModelKeyResponse struct {
+	Key   string `json:"key"`
+	Type  string `json:"type"`
+	Model string `json:"model"`
+}
+
 // modelListResponse is the response of GET /api/v1/models.
 type modelListResponse struct {
 	Data       []Model                  `json:"data"`

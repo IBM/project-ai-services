@@ -2916,7 +2916,7 @@ ai-services model key generate --model <model-name> --runtime podman
 
 | Flag | Required | Description |
 |---|---|---|
-| `--model` | Yes | Model name (e.g. `ibm-granite/granite-3.3-8b-instruct`, as shown by `ai-services model list`) |
+| `--model` | Yes | Model name (e.g. `ibm-granite/granite-3.3-8b-instruct`, as shown by `ai-services model ps`) |
 
 ```bash
 # Generate a key for granite-3.3-8b-instruct and print it once

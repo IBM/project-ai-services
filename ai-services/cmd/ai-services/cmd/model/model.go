@@ -20,6 +20,7 @@ func ModelCmd() *cobra.Command {
 	cmd.AddCommand(newInfoCmd())
 	cmd.AddCommand(newDeleteCmd())
 	cmd.AddCommand(newPsCmd())
+	cmd.AddCommand(newKeyCmd())
 
 	return cmd
 }
