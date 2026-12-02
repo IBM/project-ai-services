@@ -3,11 +3,7 @@
   default: true
   title: granite-embedding-278m-multilingual
   description: |-
-    **Languages:** Multilingual (100+ languages)
-
-    **Use Cases:** Cross-lingual semantic search, Multilingual document retrieval, International content matching
-
-    **Strengths:** Excellent multilingual support, Efficient 278M parameter model, Strong performance across diverse languages
+    A multilingual embedding model used to generate vector representations of text for semantic search and document retrieval.
   license: Apache-2.0
   certified_by: IBM
   about:
