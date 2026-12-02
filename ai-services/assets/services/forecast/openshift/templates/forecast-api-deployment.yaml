@@ -97,6 +97,12 @@ spec:
               value: "/models"
             - name: LOG_LEVEL
               value: "{{ .Values.forecast.log_level }}"
+            # AUTH_JWKS_URL and AUTH_JWKS_PLAINTEXT_HOSTS come from the shared catalog-auth secret.
+            - name: AUTH_AUDIENCE
+              value: "{{ .Values.authAudience }}"
+          envFrom:
+            - secretRef:
+                name: "catalog-auth"
           ports:
             - containerPort: 8500
               protocol: TCP
@@ -110,7 +116,7 @@ spec:
             failureThreshold: 3
           readinessProbe:
             httpGet:
-              path: /health
+              path: /ready
               port: 8500
             initialDelaySeconds: 10
             periodSeconds: 30
