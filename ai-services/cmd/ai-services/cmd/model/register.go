@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	catalogClient "github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
+	cliUtils "github.com/project-ai-services/ai-services/internal/pkg/cli/utils"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 	"github.com/project-ai-services/ai-services/internal/pkg/spinner"
 	"github.com/project-ai-services/ai-services/internal/pkg/utils"
@@ -223,49 +224,46 @@ func waitForModelReady(ctx context.Context, modelClient *catalogClient.ModelClie
 	s := spinner.New(waitMsg)
 	s.Start(ctx)
 
-	ticker := time.NewTicker(modelPollInterval)
-	defer ticker.Stop()
-
-	timeout := time.After(modelPollTimeout)
-
-	for {
-		select {
-		case <-ctx.Done():
-			s.Fail("Model registration cancelled")
-
-			return ctx.Err()
-		case <-timeout:
-			s.Fail("Timed out waiting for model to be ready")
-
-			return fmt.Errorf("timeout waiting for model '%s' to be ready", name)
-		case <-ticker.C:
-			m, err := modelClient.GetModel(ctx, id)
-			if err != nil {
-				continue
-			}
-
-			s.UpdateMessage(fmt.Sprintf("%s (status: %s)", waitMsg, m.Status))
-
-			switch m.Status {
-			case "Running":
-				s.Stop(fmt.Sprintf("Model '%s' is ready!", name))
-
-				return nil
-			case "Error":
-				errMsg := m.Message
-				if errMsg == "" {
-					errMsg = "deployment failed"
-				}
-				s.Fail(fmt.Sprintf("Model '%s' deployment failed: %s", name, errMsg))
-
-				return fmt.Errorf("model '%s' deployment failed: %s", name, errMsg)
-			case "Deleting":
-				s.Fail(fmt.Sprintf("Model '%s' is being deleted", name))
-
-				return fmt.Errorf("model '%s' is being deleted", name)
-			}
-		}
+	opts := cliUtils.PollOptions{
+		Interval: modelPollInterval,
+		Timeout:  modelPollTimeout,
+		Name:     fmt.Sprintf("model '%s'", name),
 	}
+
+	err := cliUtils.PollUntil(ctx, opts, func(ctx context.Context) (bool, error) {
+		m, err := modelClient.GetModel(ctx, id)
+		if err != nil {
+			// Tolerate transient errors and keep polling.
+			return false, nil //nolint:nilerr
+		}
+
+		s.UpdateMessage(fmt.Sprintf("%s (status: %s)", waitMsg, m.Status))
+
+		switch m.Status {
+		case catalogClient.ModelStatusRunning:
+			return true, nil
+		case catalogClient.ModelStatusError:
+			errMsg := m.Message
+			if errMsg == "" {
+				errMsg = "deployment failed"
+			}
+
+			return false, fmt.Errorf("model '%s' deployment failed: %s", name, errMsg)
+		case catalogClient.ModelStatusDeleting:
+			return false, fmt.Errorf("model '%s' is being deleted", name)
+		}
+
+		return false, nil
+	})
+	if err != nil {
+		s.Fail(fmt.Sprintf("Model '%s' registration failed: %v", name, err))
+
+		return err
+	}
+
+	s.Stop(fmt.Sprintf("Model '%s' is ready!", name))
+
+	return nil
 }
 
 func registerError(name string, err error) error {

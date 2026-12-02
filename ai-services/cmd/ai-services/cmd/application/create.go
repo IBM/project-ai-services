@@ -265,31 +265,20 @@ func buildCatalogPayload(ctx context.Context, appClient *catalogClient.Applicati
 func pollApplicationStatus(ctx context.Context, appClient *catalogClient.ApplicationClient, appName, id string) error {
 	logger.Infof("Waiting for application '%s' to be ready...\n", appName)
 
-	ticker := time.NewTicker(pollInterval)
-	defer ticker.Stop()
-
-	timeout := time.After(pollTimeout)
-
-	for {
-		select {
-		case <-timeout:
-			return fmt.Errorf("timeout waiting for application '%s' to be ready", appName)
-
-		case <-ticker.C:
-			app, err := appClient.GetApplicationWithRefresh(ctx, id)
-			if err != nil {
-				return fmt.Errorf("failed to get application status: %w", err)
-			}
-
-			done, err := handleApplicationStatus(ctx, app, appName)
-			if err != nil {
-				return err
-			}
-			if done {
-				return nil
-			}
-		}
+	opts := cliutils.PollOptions{
+		Interval: pollInterval,
+		Timeout:  pollTimeout,
+		Name:     fmt.Sprintf("application '%s'", appName),
 	}
+
+	return cliutils.PollUntil(ctx, opts, func(ctx context.Context) (bool, error) {
+		app, err := appClient.GetApplicationWithRefresh(ctx, id)
+		if err != nil {
+			return false, fmt.Errorf("failed to get application status: %w", err)
+		}
+
+		return handleApplicationStatus(ctx, app, appName)
+	})
 }
 
 // handleApplicationStatus handles the application status and returns (done, error).

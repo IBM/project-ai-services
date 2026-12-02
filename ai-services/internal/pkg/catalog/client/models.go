@@ -81,10 +81,14 @@ const (
 	ModelDeploymentRemote = "remote"
 )
 
-// Model statuses a model must have to be attached to an application.
+// Model statuses, as reported by the models API.
 const (
 	// ModelStatusRunning is the status of a local model that is up.
 	ModelStatusRunning = "Running"
+	// ModelStatusError is the status of a local model whose deployment failed.
+	ModelStatusError = "Error"
+	// ModelStatusDeleting is the status of a local model that is being undeployed.
+	ModelStatusDeleting = "Deleting"
 	// ModelStatusConnected is the status of a remote model whose connector is reachable.
 	ModelStatusConnected = "connected"
 )
