@@ -8,7 +8,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/models"
 	catalogClient "github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
 	cliUtils "github.com/project-ai-services/ai-services/internal/pkg/cli/utils"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
@@ -126,7 +125,7 @@ func fetchModelPSRows(
 	ctx context.Context,
 	items []catalogClient.Model,
 	outputWide bool,
-	getPS func(ctx context.Context, id string) (*models.ModelPSResponse, error),
+	getPS func(ctx context.Context, id string) (*catalogClient.ModelPS, error),
 ) ([][]string, error) {
 	var (
 		rows [][]string
@@ -150,6 +149,6 @@ func fetchModelPSRows(
 // buildModelPSRows builds the table rows of a model, one per pod. A model without pods
 // (remote, or a local model that is not deployed yet) gets a single row with '-' placeholders
 // and the model's own status.
-func buildModelPSRows(ps *models.ModelPSResponse, outputWide bool) [][]string {
+func buildModelPSRows(ps *catalogClient.ModelPS, outputWide bool) [][]string {
 	return cliUtils.BuildPSRows(ps.Name, ps.WorkerName, ps.Namespace, ps.RuntimeType, ps.Status, ps.Pods, outputWide)
 }

@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"strconv"
 
-	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/models"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/utils"
 )
@@ -86,8 +85,8 @@ func (c *ModelClient) ListModels(ctx context.Context, params *ListModelsParams) 
 }
 
 // GetModel returns the full details of the caller's model with the given ID, local or remote.
-func (c *ModelClient) GetModel(ctx context.Context, id string) (*models.ModelDetail, error) {
-	var result models.ModelDetail
+func (c *ModelClient) GetModel(ctx context.Context, id string) (*ModelDetail, error) {
+	var result ModelDetail
 
 	resp, err := c.client.HTTPClient().R().
 		SetContext(ctx).
@@ -107,7 +106,7 @@ func (c *ModelClient) GetModel(ctx context.Context, id string) (*models.ModelDet
 // DeleteModel deletes a model, local or remote, by ID. A local model is undeployed
 // asynchronously (202) and the accepted response is returned; a remote model is deleted
 // synchronously (204) and a nil response is returned.
-func (c *ModelClient) DeleteModel(ctx context.Context, id string) (*models.DeleteModelResponse, error) {
+func (c *ModelClient) DeleteModel(ctx context.Context, id string) (*DeleteModelResponse, error) {
 	resp, err := c.client.HTTPClient().R().
 		SetContext(ctx).
 		Delete(fmt.Sprintf(getModelRoute, url.PathEscape(id)))
@@ -123,7 +122,7 @@ func (c *ModelClient) DeleteModel(ctx context.Context, id string) (*models.Delet
 		return nil, nil //nolint:nilnil // a nil response signals a synchronous (remote) delete
 	}
 
-	var result models.DeleteModelResponse
+	var result DeleteModelResponse
 	if err := json.Unmarshal(resp.Body(), &result); err != nil {
 		return nil, fmt.Errorf("decode delete model response: %w", err)
 	}
@@ -132,8 +131,8 @@ func (c *ModelClient) DeleteModel(ctx context.Context, id string) (*models.Delet
 }
 
 // GetModelPS retrieves the process and pod status of a model, local or remote, by ID.
-func (c *ModelClient) GetModelPS(ctx context.Context, id string) (*models.ModelPSResponse, error) {
-	var result models.ModelPSResponse
+func (c *ModelClient) GetModelPS(ctx context.Context, id string) (*ModelPS, error) {
+	var result ModelPS
 
 	resp, err := c.client.HTTPClient().R().
 		SetContext(ctx).

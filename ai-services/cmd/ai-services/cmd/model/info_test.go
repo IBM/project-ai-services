@@ -7,27 +7,25 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/models"
+	catalogClient "github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 )
 
 func TestRenderModelInfo_Local(t *testing.T) {
-	d := &models.ModelDetail{
-		ModelBase: models.ModelBase{
-			ID:                "id-1",
-			DeploymentType:    "local",
-			Name:              "granite-llm",
-			ComponentType:     types.ComponentType{ID: "llm", Name: "Large Language Model (LLM)"},
-			Provider:          types.ProviderInfo{ID: "vllm-spyre", Name: "vLLM (Spyre)"},
-			Worker:            &types.ApplicationWorker{Name: "lpar-1", RuntimeType: "podman"},
-			Profile:           &models.ModelProfile{ID: "spyre-4", Name: "Spyre 4 cards", Description: "4 Spyre cards per instance"},
-			Model:             "ibm-granite/granite-3.3-8b-instruct",
-			Status:            "Running",
-			ConnectedServices: 1,
-			CreatedAt:         time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC),
-		},
-		Endpoints:    []models.ModelEndpoint{{Type: "external", URL: "https://gw/v1"}, {Type: "empty"}},
-		Applications: []models.ModelApplication{{ID: "a", Name: "my-rag-app"}},
+	d := &catalogClient.ModelDetail{
+		ID:                "id-1",
+		DeploymentType:    "local",
+		Name:              "granite-llm",
+		ComponentType:     types.ComponentType{ID: "llm", Name: "Large Language Model (LLM)"},
+		Provider:          types.ProviderInfo{ID: "vllm-spyre", Name: "vLLM (Spyre)"},
+		Worker:            &types.ApplicationWorker{Name: "lpar-1", RuntimeType: "podman"},
+		Profile:           &catalogClient.ModelProfile{ID: "spyre-4", Name: "Spyre 4 cards", Description: "4 Spyre cards per instance"},
+		Model:             "ibm-granite/granite-3.3-8b-instruct",
+		Status:            "Running",
+		ConnectedServices: 1,
+		CreatedAt:         time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC),
+		Endpoints:         []catalogClient.ModelEndpoint{{Type: "external", URL: "https://gw/v1"}, {Type: "empty"}},
+		Applications:      []catalogClient.ModelApplication{{ID: "a", Name: "my-rag-app"}},
 	}
 
 	out := renderModelInfo(d)
@@ -45,13 +43,11 @@ func TestRenderModelInfo_Local(t *testing.T) {
 }
 
 func TestRenderModelInfo_RemoteNoApps(t *testing.T) {
-	d := &models.ModelDetail{
-		ModelBase: models.ModelBase{
-			Name:           "prod-watsonx",
-			DeploymentType: "remote",
-			Worker:         &types.ApplicationWorker{Name: "lpar-1", RuntimeType: "podman"},
-			Params:         map[string]any{"project_id": "p1", "api_base": "https://x"},
-		},
+	d := &catalogClient.ModelDetail{
+		Name:           "prod-watsonx",
+		DeploymentType: "remote",
+		Worker:         &types.ApplicationWorker{Name: "lpar-1", RuntimeType: "podman"},
+		Params:         map[string]any{"project_id": "p1", "api_base": "https://x"},
 	}
 
 	out := renderModelInfo(d)

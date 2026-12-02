@@ -1,6 +1,8 @@
 package client
 
 import (
+	"time"
+
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 )
 
@@ -89,8 +91,9 @@ const (
 
 // ModelProfile is the hardware profile a local model runs with.
 type ModelProfile struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
 }
 
 // Model is a model of the caller as the models API returns it, local or remote.
@@ -121,6 +124,68 @@ func (m Model) Attachable() bool {
 	default:
 		return false
 	}
+}
+
+// ModelEndpoint is one address a model is called at.
+type ModelEndpoint struct {
+	// Type is the kind of endpoint, e.g. "external" for the public model gateway.
+	Type string `json:"type"`
+	URL  string `json:"url"`
+}
+
+// ModelApplication is an application that uses a model.
+type ModelApplication struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// ModelDetail is a model as GET /api/v1/models/{id} returns it, local or remote.
+type ModelDetail struct {
+	ID             string                   `json:"id"`
+	DeploymentType string                   `json:"deployment_type"`
+	Name           string                   `json:"name"`
+	ComponentType  types.ComponentType      `json:"component_type"`
+	Provider       types.ProviderInfo       `json:"provider"`
+	Worker         *types.ApplicationWorker `json:"worker"`
+	// Model is the catalog model identifier, e.g. "ibm-granite/granite-4.1-8b-fp8".
+	Model   string        `json:"model"`
+	Profile *ModelProfile `json:"profile"`
+	// Params are the non-sensitive provider params the model was created with.
+	Params  map[string]any `json:"params,omitempty"`
+	Status  string         `json:"status"`
+	Message string         `json:"message"`
+	// ConnectedServices is the number of distinct applications using the model.
+	ConnectedServices int       `json:"connected_services"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
+	// Endpoints are where the model is called.
+	Endpoints []ModelEndpoint `json:"endpoints,omitempty"`
+	// Applications are the applications that use the model.
+	Applications []ModelApplication `json:"applications"`
+}
+
+// DeleteModelResponse is the body of an accepted (202) DELETE /api/v1/models/{id}, returned for
+// a local model whose undeploy continues in the background.
+type DeleteModelResponse struct {
+	ID      string `json:"id"`
+	Status  string `json:"status"`
+	Message string `json:"message"`
+}
+
+// ModelPS is the process and pod status of a model as GET /api/v1/models/{id}/ps returns it.
+type ModelPS struct {
+	ID             string      `json:"id"`
+	Name           string      `json:"name"`
+	DeploymentType string      `json:"deployment_type"`
+	Status         string      `json:"status,omitempty"`
+	Message        string      `json:"message,omitempty"`
+	ComponentType  string      `json:"component_type,omitempty"`
+	ProviderID     string      `json:"provider_id,omitempty"`
+	Model          string      `json:"model,omitempty"`
+	WorkerName     string      `json:"worker_name,omitempty"`
+	Namespace      string      `json:"namespace,omitempty"`
+	RuntimeType    string      `json:"runtime_type,omitempty"`
+	Pods           []types.Pod `json:"pods"`
 }
 
 // modelListResponse is the response of GET /api/v1/models.

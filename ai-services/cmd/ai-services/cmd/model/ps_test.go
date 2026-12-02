@@ -8,13 +8,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/models"
 	catalogClient "github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 )
 
 func TestBuildModelPSRows_LocalWithPods(t *testing.T) {
-	ps := &models.ModelPSResponse{
+	ps := &catalogClient.ModelPS{
 		Name:        "granite-llm",
 		Status:      "Running",
 		WorkerName:  "lpar-1",
@@ -34,7 +33,7 @@ func TestBuildModelPSRows_LocalWithPods(t *testing.T) {
 }
 
 func TestBuildModelPSRows_LocalWide(t *testing.T) {
-	ps := &models.ModelPSResponse{
+	ps := &catalogClient.ModelPS{
 		Name:        "granite-llm",
 		WorkerName:  "lpar-1",
 		RuntimeType: "podman",
@@ -49,7 +48,7 @@ func TestBuildModelPSRows_LocalWide(t *testing.T) {
 }
 
 func TestBuildModelPSRows_RemoteNoPods(t *testing.T) {
-	ps := &models.ModelPSResponse{
+	ps := &catalogClient.ModelPS{
 		Name:           "prod-watsonx",
 		DeploymentType: "remote",
 		Status:         "connected",
@@ -69,12 +68,12 @@ func TestBuildModelPSRows_RemoteNoPods(t *testing.T) {
 
 func TestFetchModelPSRows_AggregatesErrors(t *testing.T) {
 	items := []catalogClient.Model{{ID: "1", Name: "ok-a"}, {ID: "2", Name: "bad-b"}, {ID: "3", Name: "ok-c"}, {ID: "4", Name: "bad-d"}}
-	getPS := func(_ context.Context, id string) (*models.ModelPSResponse, error) {
+	getPS := func(_ context.Context, id string) (*catalogClient.ModelPS, error) {
 		if id == "2" || id == "4" {
 			return nil, errors.New("worker unreachable")
 		}
 
-		return &models.ModelPSResponse{Name: "model-" + id, Status: "Running"}, nil
+		return &catalogClient.ModelPS{Name: "model-" + id, Status: "Running"}, nil
 	}
 
 	rows, err := fetchModelPSRows(context.Background(), items, false, getPS)
@@ -89,8 +88,8 @@ func TestFetchModelPSRows_AggregatesErrors(t *testing.T) {
 }
 
 func TestFetchModelPSRows_NoErrors(t *testing.T) {
-	getPS := func(_ context.Context, _ string) (*models.ModelPSResponse, error) {
-		return &models.ModelPSResponse{Name: "m", Status: "connected"}, nil
+	getPS := func(_ context.Context, _ string) (*catalogClient.ModelPS, error) {
+		return &catalogClient.ModelPS{Name: "m", Status: "connected"}, nil
 	}
 
 	rows, err := fetchModelPSRows(context.Background(), []catalogClient.Model{{ID: "1", Name: "m"}}, false, getPS)
