@@ -42,6 +42,26 @@ func TestLiteLLMEgressRoute(t *testing.T) {
 	assert.Equal(t, "/etc/secret/worker-mtls-encryption-secret/mtls-encryption-key", r.SecretFilePath)
 }
 
+func TestCatalogAuthEgressRoute(t *testing.T) {
+	r := CatalogAuthEgressRoute("catalog-worker-gateway.example.com", "9444")
+
+	assert.Equal(t, workerconstants.CatalogAuthEgressRouteID, r.ID)
+	assert.Equal(t, workerconstants.CatalogAuthPathPrefix, r.PathPrefix)
+	assert.Equal(t, "catalog-worker-gateway.example.com:9444", r.DialUpstream)
+	assert.Equal(t, "catalog-worker-gateway.example.com", r.ServerName)
+	assert.Equal(t, "/data/worker-tls/tls.crt", r.ClientCertPath)
+}
+
+func TestRegisterControlPlaneEgress(t *testing.T) {
+	rp := &recordingProxy{}
+	require.NoError(t, RegisterControlPlaneEgress(context.Background(), rp, "w1", "caddy.apps.example.com", "443"))
+
+	require.Len(t, rp.egress, 2)
+	assert.Equal(t, workerconstants.LiteLLMEgressRouteID, rp.egress[0].ID)
+	assert.Equal(t, workerconstants.CatalogAuthEgressRouteID, rp.egress[1].ID)
+	assert.Equal(t, "caddy.apps.example.com:443", rp.egress[1].DialUpstream)
+}
+
 func TestRegisterLiteLLMEgress(t *testing.T) {
 	t.Run("success on first attempt", func(t *testing.T) {
 		rp := &recordingProxy{}

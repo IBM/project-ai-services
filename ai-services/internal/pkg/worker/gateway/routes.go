@@ -50,11 +50,12 @@ var liteLLMIngressAddr = func(ctx context.Context, runtimeType types.RuntimeType
 	}
 }
 
-// liteLLMEgressEnabled reports whether a worker needs the LiteLLM egress route: every remote worker
+// controlPlaneEgressEnabled reports whether a worker needs the control-plane egress routes
+// (LiteLLM and catalog-auth): every remote worker
 // that runs a Caddy, whatever the runtime of the worker or of the control plane. Such a worker
 // holds a private ingress host (see registry.IngressHost). The co-located local worker shares the
 // control plane's network and holds none.
-func (g *Gateway) liteLLMEgressEnabled(workerName string) bool {
+func (g *Gateway) controlPlaneEgressEnabled(workerName string) bool {
 	if strings.EqualFold(workerName, workerconstants.LocalWorkerName) {
 		return false
 	}
@@ -64,21 +65,22 @@ func (g *Gateway) liteLLMEgressEnabled(workerName string) bool {
 	return ok && registry.IngressHost(workerName, meta) != ""
 }
 
-// registerLiteLLMEgress registers the LiteLLM egress route on the worker's Caddy so services on
-// the worker can reach LiteLLM through the control plane. If registration fails, it forwards the
-// error to errCh so CommandStream can terminate and report the failure.
-func (g *Gateway) registerLiteLLMEgress(ctx context.Context, workerName string, errCh chan<- error) {
-	if !g.liteLLMEgressEnabled(workerName) {
+// registerControlPlaneEgress registers the LiteLLM and catalog-auth egress routes on the worker's
+// Caddy so services on the worker can reach LiteLLM and the catalog's service-auth endpoints
+// through the control plane. If registration fails, it forwards the error to errCh so
+// CommandStream can terminate and report the failure.
+func (g *Gateway) registerControlPlaneEgress(ctx context.Context, workerName string, errCh chan<- error) {
+	if !g.controlPlaneEgressEnabled(workerName) {
 		return
 	}
 
 	host, port, err := liteLLMIngressAddr(ctx, g.runtimeType)
 	if err == nil {
-		err = workerroutes.RegisterLiteLLMEgress(ctx, proxyFor(g, workerName), workerName, host, port)
+		err = workerroutes.RegisterControlPlaneEgress(ctx, proxyFor(g, workerName), workerName, host, port)
 	}
 
 	if err != nil && ctx.Err() == nil {
-		err = fmt.Errorf("LiteLLM egress for worker %s: %w", workerName, err)
+		err = fmt.Errorf("control-plane egress for worker %s: %w", workerName, err)
 		logger.ErrorfCtx(ctx, "WorkerGateway: %v", err)
 
 		select {

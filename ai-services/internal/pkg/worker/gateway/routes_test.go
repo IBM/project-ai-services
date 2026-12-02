@@ -29,7 +29,7 @@ func (r *recordingProxy) RegisterEgressRoute(_ context.Context, route proxy.Egre
 	return err
 }
 
-func TestLiteLLMEgressEnabled(t *testing.T) {
+func TestControlPlaneEgressEnabled(t *testing.T) {
 	reg := registry.New(newFakeWorkerRepo())
 	ctx := t.Context()
 
@@ -48,11 +48,11 @@ func TestLiteLLMEgressEnabled(t *testing.T) {
 		g := &Gateway{registry: reg, runtimeType: cpRuntime}
 
 		t.Run(string(cpRuntime)+" control plane", func(t *testing.T) {
-			assert.True(t, g.liteLLMEgressEnabled("pw"), "a Podman worker")
-			assert.True(t, g.liteLLMEgressEnabled("ow"), "an OpenShift worker with a Caddy Route")
-			assert.False(t, g.liteLLMEgressEnabled("ow-nocaddy"), "an OpenShift worker without a Caddy Route")
-			assert.False(t, g.liteLLMEgressEnabled(workerconstants.LocalWorkerName), "the local worker")
-			assert.False(t, g.liteLLMEgressEnabled("ghost"), "a worker that is not connected")
+			assert.True(t, g.controlPlaneEgressEnabled("pw"), "a Podman worker")
+			assert.True(t, g.controlPlaneEgressEnabled("ow"), "an OpenShift worker with a Caddy Route")
+			assert.False(t, g.controlPlaneEgressEnabled("ow-nocaddy"), "an OpenShift worker without a Caddy Route")
+			assert.False(t, g.controlPlaneEgressEnabled(workerconstants.LocalWorkerName), "the local worker")
+			assert.False(t, g.controlPlaneEgressEnabled("ghost"), "a worker that is not connected")
 		})
 	}
 }
@@ -94,7 +94,7 @@ func TestLiteLLMIngressAddr(t *testing.T) {
 	})
 }
 
-func TestRegisterLiteLLMEgress_UsesControlPlaneAddress(t *testing.T) {
+func TestRegisterControlPlaneEgress_UsesControlPlaneAddress(t *testing.T) {
 	rp := &recordingProxy{}
 	origProxy, origAddr := proxyFor, liteLLMIngressAddr
 	proxyFor = func(*Gateway, string) proxy.ProxyManager { return rp }
@@ -109,16 +109,21 @@ func TestRegisterLiteLLMEgress_UsesControlPlaneAddress(t *testing.T) {
 
 	errCh := make(chan error, 1)
 	g := &Gateway{registry: reg, runtimeType: types.RuntimeTypeOpenShift}
-	g.registerLiteLLMEgress(t.Context(), "pw", errCh)
+	g.registerControlPlaneEgress(t.Context(), "pw", errCh)
 
 	assert.Empty(t, errCh)
-	if assert.Len(t, rp.egress, 1) {
-		assert.Equal(t, "caddy-ns.apps.example.com:443", rp.egress[0].DialUpstream)
-		assert.Equal(t, "caddy-ns.apps.example.com", rp.egress[0].ServerName)
+	if assert.Len(t, rp.egress, 2) {
+		assert.Equal(t, workerconstants.LiteLLMEgressRouteID, rp.egress[0].ID)
+		assert.Equal(t, workerconstants.CatalogAuthEgressRouteID, rp.egress[1].ID)
+
+		for _, route := range rp.egress {
+			assert.Equal(t, "caddy-ns.apps.example.com:443", route.DialUpstream)
+			assert.Equal(t, "caddy-ns.apps.example.com", route.ServerName)
+		}
 	}
 }
 
-func TestRegisterLiteLLMEgress_NoopWhenDisabled(t *testing.T) {
+func TestRegisterControlPlaneEgress_NoopWhenDisabled(t *testing.T) {
 	rp := &recordingProxy{}
 	orig := proxyFor
 	proxyFor = func(*Gateway, string) proxy.ProxyManager { return rp }
@@ -126,13 +131,13 @@ func TestRegisterLiteLLMEgress_NoopWhenDisabled(t *testing.T) {
 
 	errCh := make(chan error, 1)
 	g := &Gateway{registry: registry.New(nil), runtimeType: types.RuntimeTypePodman}
-	g.registerLiteLLMEgress(context.Background(), workerconstants.LocalWorkerName, errCh)
+	g.registerControlPlaneEgress(context.Background(), workerconstants.LocalWorkerName, errCh)
 
 	assert.Empty(t, rp.egress)
 	assert.Empty(t, errCh)
 }
 
-func TestRegisterLiteLLMEgress_ReportsAddressError(t *testing.T) {
+func TestRegisterControlPlaneEgress_ReportsAddressError(t *testing.T) {
 	orig := liteLLMIngressAddr
 	liteLLMIngressAddr = func(context.Context, types.RuntimeType) (string, string, error) {
 		return "", "", assert.AnError
@@ -145,7 +150,7 @@ func TestRegisterLiteLLMEgress_ReportsAddressError(t *testing.T) {
 
 	errCh := make(chan error, 1)
 	g := &Gateway{registry: reg, runtimeType: types.RuntimeTypeOpenShift}
-	g.registerLiteLLMEgress(t.Context(), "pw", errCh)
+	g.registerControlPlaneEgress(t.Context(), "pw", errCh)
 
 	assert.Len(t, errCh, 1)
 }
