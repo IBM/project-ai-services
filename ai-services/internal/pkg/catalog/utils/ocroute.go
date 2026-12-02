@@ -15,6 +15,8 @@ const (
 	gatewayRouteName = "catalog-worker-gateway"
 	// modelGatewayRouteName is the OpenShift Route name for the LiteLLM model gateway.
 	modelGatewayRouteName = "model-gateway"
+	// catalogUIRouteName is the OpenShift Route name for the catalog UI.
+	catalogUIRouteName = "catalog-ui"
 )
 
 // GatewayRouteHost looks up the live OpenShift passthrough route for the worker
@@ -55,4 +57,10 @@ func routeHost(ctx context.Context, routeName string) (string, error) {
 	}
 
 	return runtime.RouteHost(ctx, oc, routeName)
+}
+
+// CatalogUIRouteHost looks up the live OpenShift Route for the catalog UI and returns its
+// hostname (.spec.host). It is where a browser is sent to sign in to a service on a remote cluster.
+func CatalogUIRouteHost(ctx context.Context) (string, error) {
+	return routeHost(ctx, catalogUIRouteName)
 }
