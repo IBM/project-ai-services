@@ -1,0 +1,422 @@
+package model
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	catalogClient "github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
+	catalogConfig "github.com/project-ai-services/ai-services/internal/pkg/catalog/config"
+)
+
+func setupRegisterServer(t *testing.T, handler http.HandlerFunc) *httptest.Server {
+	t.Helper()
+
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	t.Setenv("XDG_CONFIG_HOME", tmp)
+
+	require.NoError(t, catalogConfig.Save(catalogConfig.Credentials{
+		ServerURL:         srv.URL,
+		AccessToken:       "token",
+		RefreshToken:      "refresh",
+		AccessTokenExpiry: time.Now().Add(time.Hour),
+	}))
+
+	return srv
+}
+
+func TestBuildCreateModelRequest_Local(t *testing.T) {
+	opts := registerOptions{
+		name:           "granite-llm",
+		componentType:  "llm",
+		provider:       "vllm-spyre",
+		model:          "ibm-granite/granite-3.3-8b-instruct",
+		profile:        "compact-4k",
+		deploymentType: "local",
+		worker:         "lpar-1",
+		apiKey:         "secret-key",
+		rawParams:      []string{"maxModelLen=4096", "foo=bar"},
+	}
+
+	req, err := buildCreateModelRequest(opts)
+	require.NoError(t, err)
+	require.NotNil(t, req)
+
+	assert.Equal(t, "local", req.DeploymentType)
+	assert.Equal(t, "llm", req.ComponentType)
+	assert.Equal(t, "granite-llm", req.Name)
+	assert.Equal(t, "vllm-spyre", req.ProviderID)
+	assert.Equal(t, "ibm-granite/granite-3.3-8b-instruct", req.Model)
+	assert.Equal(t, "compact-4k", req.Profile)
+	assert.Equal(t, "lpar-1", req.WorkerName)
+	assert.Equal(t, "4096", req.Params["maxModelLen"])
+	assert.Equal(t, "bar", req.Params["foo"])
+	assert.Equal(t, "secret-key", req.Params["apiKey"])
+}
+
+func TestBuildCreateModelRequest_Local_MissingProfile(t *testing.T) {
+	opts := registerOptions{
+		name:          "granite-llm",
+		componentType: "llm",
+		provider:      "vllm-spyre",
+		model:         "ibm-granite/granite-3.3-8b-instruct",
+	}
+
+	_, err := buildCreateModelRequest(opts)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `"--profile" is required for local models`)
+}
+
+func TestBuildCreateModelRequest_Remote(t *testing.T) {
+	opts := registerOptions{
+		name:           "prod-watsonx",
+		componentType:  "llm",
+		provider:       "watsonx",
+		model:          "ibm/granite-4-h-small",
+		deploymentType: "remote",
+		apiKey:         "wx-key",
+		rawParams:      []string{"api_base=https://us-south.ml.cloud.ibm.com", "project_id=proj-123"},
+	}
+
+	req, err := buildCreateModelRequest(opts)
+	require.NoError(t, err)
+	require.NotNil(t, req)
+
+	assert.Equal(t, "remote", req.DeploymentType)
+	assert.Equal(t, "llm", req.ComponentType)
+	assert.Equal(t, "prod-watsonx", req.Name)
+	assert.Equal(t, "watsonx", req.ProviderID)
+	assert.Equal(t, "ibm/granite-4-h-small", req.Model)
+	assert.Empty(t, req.Profile)
+	assert.Empty(t, req.WorkerName)
+	assert.Equal(t, "https://us-south.ml.cloud.ibm.com", req.Params["api_base"])
+	assert.Equal(t, "proj-123", req.Params["project_id"])
+	assert.Equal(t, "wx-key", req.Params["api_key"])
+}
+
+func TestBuildCreateModelRequest_Remote_Inference(t *testing.T) {
+	// Watsonx provider infers remote
+	optsWx := registerOptions{
+		name:          "prod-watsonx",
+		componentType: "llm",
+		provider:      "watsonx",
+		model:         "ibm/granite-4-h-small",
+	}
+	reqWx, err := buildCreateModelRequest(optsWx)
+	require.NoError(t, err)
+	assert.Equal(t, "remote", reqWx.DeploymentType)
+
+	// hosted_vllm provider infers remote
+	optsVllm := registerOptions{
+		name:          "ext-vllm",
+		componentType: "llm",
+		provider:      "hosted_vllm",
+		model:         "ibm-granite/granite-3.3-8b-instruct",
+	}
+	reqVllm, err := buildCreateModelRequest(optsVllm)
+	require.NoError(t, err)
+	assert.Equal(t, "remote", reqVllm.DeploymentType)
+
+	// Local provider defaults to local
+	optsCpu := registerOptions{
+		name:          "embed-cpu",
+		componentType: "embedding",
+		provider:      "vllm-cpu",
+		model:         "ibm-granite/granite-embedding-125m-english",
+		profile:       "standard",
+	}
+	reqCpu, err := buildCreateModelRequest(optsCpu)
+	require.NoError(t, err)
+	assert.Equal(t, "local", reqCpu.DeploymentType)
+}
+
+func TestBuildCreateModelRequest_Remote_InvalidFlags(t *testing.T) {
+	// Profile on remote model
+	opts1 := registerOptions{
+		name:           "prod-watsonx",
+		componentType:  "llm",
+		provider:       "watsonx",
+		model:          "ibm/granite-4-h-small",
+		deploymentType: "remote",
+		profile:        "compact-4k",
+	}
+	_, err := buildCreateModelRequest(opts1)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `"--profile" is not applicable for remote models`)
+
+	// Worker on remote model
+	opts2 := registerOptions{
+		name:           "prod-watsonx",
+		componentType:  "llm",
+		provider:       "watsonx",
+		model:          "ibm/granite-4-h-small",
+		deploymentType: "remote",
+		worker:         "lpar-1",
+	}
+	_, err = buildCreateModelRequest(opts2)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `"--worker" is not applicable for remote models`)
+}
+
+func TestBuildCreateModelRequest_InvalidDeploymentType(t *testing.T) {
+	opts := registerOptions{
+		name:           "test",
+		componentType:  "llm",
+		provider:       "vllm-cpu",
+		model:          "ibm-granite/granite-3.3-8b-instruct",
+		deploymentType: "kubernetes",
+	}
+	_, err := buildCreateModelRequest(opts)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "invalid deployment-type 'kubernetes'")
+}
+
+func TestBuildCreateModelRequest_InvalidParamsFormat(t *testing.T) {
+	opts := registerOptions{
+		name:          "test",
+		componentType: "llm",
+		provider:      "watsonx",
+		model:         "ibm/granite-4-h-small",
+		rawParams:     []string{"no-equals-sign"},
+	}
+	_, err := buildCreateModelRequest(opts)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "invalid params format")
+}
+
+func TestRegisterError(t *testing.T) {
+	httpErr := func(code int, msg string) error {
+		return &catalogClient.HTTPError{StatusCode: code, Message: msg}
+	}
+
+	assert.EqualError(t, registerError("m", httpErr(http.StatusBadRequest, "bad field")), "invalid request: bad field")
+	assert.EqualError(t, registerError("m", httpErr(http.StatusConflict, "already exists")), "model 'm' conflict: already exists")
+	assert.EqualError(t, registerError("m", httpErr(http.StatusUnprocessableEntity, "probe failed")), "connectivity check failed for model 'm': probe failed")
+	assert.EqualError(t, registerError("m", httpErr(http.StatusInternalServerError, "server crash")), "failed to register model 'm': HTTP 500: server crash")
+	assert.EqualError(t, registerError("m", errors.New("network down")), "failed to register model: network down")
+}
+
+func TestWaitForModelReady_Running(t *testing.T) {
+	origInterval, origTimeout := modelPollInterval, modelPollTimeout
+	modelPollInterval = 10 * time.Millisecond
+	modelPollTimeout = 500 * time.Millisecond
+	t.Cleanup(func() {
+		modelPollInterval, modelPollTimeout = origInterval, origTimeout
+	})
+
+	attempts := 0
+	setupRegisterServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/api/v1/models/model-123", r.URL.Path)
+		attempts++
+		w.Header().Set("Content-Type", "application/json")
+		if attempts < 2 {
+			_, _ = w.Write([]byte(`{"id":"model-123","status":"Deploying","message":"Pod starting"}`))
+		} else {
+			_, _ = w.Write([]byte(`{"id":"model-123","status":"Running","message":"Model running"}`))
+		}
+	})
+
+	client, err := catalogClient.NewModelClient(context.Background())
+	require.NoError(t, err)
+	err = waitForModelReady(context.Background(), client, "model-123", "granite-llm")
+	require.NoError(t, err)
+	assert.GreaterOrEqual(t, attempts, 2)
+}
+
+func TestWaitForModelReady_Error(t *testing.T) {
+	origInterval, origTimeout := modelPollInterval, modelPollTimeout
+	modelPollInterval = 10 * time.Millisecond
+	modelPollTimeout = 500 * time.Millisecond
+	t.Cleanup(func() {
+		modelPollInterval, modelPollTimeout = origInterval, origTimeout
+	})
+
+	setupRegisterServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"model-123","status":"Error","message":"OOM killed"}`))
+	})
+
+	client, err := catalogClient.NewModelClient(context.Background())
+	require.NoError(t, err)
+	err = waitForModelReady(context.Background(), client, "model-123", "granite-llm")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "model 'granite-llm' deployment failed: OOM killed")
+}
+
+func TestWaitForModelReady_Deleting(t *testing.T) {
+	origInterval, origTimeout := modelPollInterval, modelPollTimeout
+	modelPollInterval = 10 * time.Millisecond
+	modelPollTimeout = 500 * time.Millisecond
+	t.Cleanup(func() {
+		modelPollInterval, modelPollTimeout = origInterval, origTimeout
+	})
+
+	setupRegisterServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"model-123","status":"Deleting","message":"Deleting"}`))
+	})
+
+	client, err := catalogClient.NewModelClient(context.Background())
+	require.NoError(t, err)
+	err = waitForModelReady(context.Background(), client, "model-123", "granite-llm")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "model 'granite-llm' is being deleted")
+}
+
+func TestWaitForModelReady_Timeout(t *testing.T) {
+	origInterval, origTimeout := modelPollInterval, modelPollTimeout
+	modelPollInterval = 10 * time.Millisecond
+	modelPollTimeout = 50 * time.Millisecond
+	t.Cleanup(func() {
+		modelPollInterval, modelPollTimeout = origInterval, origTimeout
+	})
+
+	setupRegisterServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"model-123","status":"Deploying","message":"Deploying"}`))
+	})
+
+	client, err := catalogClient.NewModelClient(context.Background())
+	require.NoError(t, err)
+	err = waitForModelReady(context.Background(), client, "model-123", "granite-llm")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "timeout waiting for model 'granite-llm' to be ready")
+}
+
+func TestWaitForModelReady_ContextCancelled(t *testing.T) {
+	origInterval, origTimeout := modelPollInterval, modelPollTimeout
+	modelPollInterval = 50 * time.Millisecond
+	modelPollTimeout = 500 * time.Millisecond
+	t.Cleanup(func() {
+		modelPollInterval, modelPollTimeout = origInterval, origTimeout
+	})
+
+	setupRegisterServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"model-123","status":"Deploying","message":"Deploying"}`))
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // Cancel immediately
+
+	client, err := catalogClient.NewModelClient(context.Background())
+	require.NoError(t, err)
+	err = waitForModelReady(ctx, client, "model-123", "granite-llm")
+	require.ErrorIs(t, err, context.Canceled)
+}
+
+func TestRunRegister_Remote_Success(t *testing.T) {
+	setupRegisterServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/models" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"id":"c1d2e3f4-a5b6-7890-cdef-123456789abc"}`))
+
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	})
+
+	opts := registerOptions{
+		name:           "prod-watsonx",
+		componentType:  "llm",
+		provider:       "watsonx",
+		model:          "ibm/granite-4-h-small",
+		deploymentType: "remote",
+		rawParams:      []string{"api_base=https://us-south.ml.cloud.ibm.com", "project_id=p1", "api_key=k1"},
+	}
+
+	err := runRegister(context.Background(), opts)
+	require.NoError(t, err)
+}
+
+func TestRunRegister_Local_Success(t *testing.T) {
+	origInterval, origTimeout := modelPollInterval, modelPollTimeout
+	modelPollInterval = 10 * time.Millisecond
+	modelPollTimeout = 500 * time.Millisecond
+	t.Cleanup(func() {
+		modelPollInterval, modelPollTimeout = origInterval, origTimeout
+	})
+
+	setupRegisterServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPost && r.URL.Path == "/api/v1/models" {
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = w.Write([]byte(`{"id":"m1"}`))
+
+			return
+		}
+		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/v1/models/m1") {
+			_, _ = w.Write([]byte(`{"id":"m1","status":"Running","message":"Model running"}`))
+
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	})
+
+	opts := registerOptions{
+		name:           "granite-llm",
+		componentType:  "llm",
+		provider:       "vllm-spyre",
+		model:          "ibm-granite/granite-3.3-8b-instruct",
+		profile:        "compact-4k",
+		deploymentType: "local",
+	}
+
+	err := runRegister(context.Background(), opts)
+	require.NoError(t, err)
+}
+
+func TestRunRegister_CreateError(t *testing.T) {
+	setupRegisterServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"invalid model profile"}`))
+	})
+
+	opts := registerOptions{
+		name:           "granite-llm",
+		componentType:  "llm",
+		provider:       "vllm-spyre",
+		model:          "ibm-granite/granite-3.3-8b-instruct",
+		profile:        "compact-4k",
+		deploymentType: "local",
+	}
+
+	err := runRegister(context.Background(), opts)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "invalid request: invalid model profile")
+}
+
+func TestNewRegisterCmd(t *testing.T) {
+	cmd := newRegisterCmd()
+	assert.Equal(t, "register [name]", cmd.Use)
+	assert.Equal(t, "Register a model", cmd.Short)
+
+	// Check flags
+	assert.NotNil(t, cmd.Flag("type"))
+	assert.NotNil(t, cmd.Flag("provider"))
+	assert.NotNil(t, cmd.Flag("model"))
+	assert.NotNil(t, cmd.Flag("profile"))
+	assert.NotNil(t, cmd.Flag("deployment-type"))
+	assert.NotNil(t, cmd.Flag("worker"))
+	assert.NotNil(t, cmd.Flag("api-key"))
+	assert.NotNil(t, cmd.Flag("params"))
+}
+
+func TestModelCmd_HasRegister(t *testing.T) {
+	cmd, _, err := ModelCmd().Find([]string{"register"})
+	assert.NoError(t, err)
+	assert.Equal(t, "register", cmd.Name())
+}

@@ -164,6 +164,23 @@ type ModelDetail struct {
 	Applications []ModelApplication `json:"applications"`
 }
 
+// CreateModelRequest is the request payload for POST /api/v1/models.
+type CreateModelRequest struct {
+	DeploymentType string         `json:"deployment_type"`
+	ComponentType  string         `json:"component_type"`
+	Name           string         `json:"name"`
+	ProviderID     string         `json:"provider_id"`
+	Model          string         `json:"model"`
+	Profile        string         `json:"profile,omitempty"`
+	WorkerName     string         `json:"worker_name,omitempty"`
+	Params         map[string]any `json:"params,omitempty"`
+}
+
+// CreateModelResponse is the response body returned for POST /api/v1/models.
+type CreateModelResponse struct {
+	ID string `json:"id"`
+}
+
 // DeleteModelResponse is the body of an accepted (202) DELETE /api/v1/models/{id}, returned for
 // a local model whose undeploy continues in the background.
 type DeleteModelResponse struct {

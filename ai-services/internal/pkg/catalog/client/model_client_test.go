@@ -218,3 +218,74 @@ func TestModelClient_GenerateModelKey_ErrorMapping(t *testing.T) {
 		assert.Equal(t, "nope", httpErr.Message)
 	}
 }
+
+func TestModelClient_CreateModel_Local(t *testing.T) {
+	mc := newTestModelClient(t, func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "/api/v1/models", r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"id":"7f3a1c2d-8e4b-4f5a-9d6e-1a2b3c4d5e6f"}`))
+	})
+
+	req := &CreateModelRequest{
+		DeploymentType: ModelDeploymentLocal,
+		ComponentType:  "llm",
+		Name:           "granite-llm",
+		ProviderID:     "vllm-spyre",
+		Model:          "ibm-granite/granite-3.3-8b-instruct",
+		Profile:        "compact-4k",
+	}
+
+	resp, err := mc.CreateModel(context.Background(), req)
+	require.NoError(t, err)
+	require.NotNil(t, resp)
+	assert.Equal(t, "7f3a1c2d-8e4b-4f5a-9d6e-1a2b3c4d5e6f", resp.ID)
+}
+
+func TestModelClient_CreateModel_Remote(t *testing.T) {
+	mc := newTestModelClient(t, func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "/api/v1/models", r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"id":"c1d2e3f4-a5b6-7890-cdef-123456789abc"}`))
+	})
+
+	req := &CreateModelRequest{
+		DeploymentType: ModelDeploymentRemote,
+		ComponentType:  "llm",
+		Name:           "prod-watsonx",
+		ProviderID:     "watsonx",
+		Model:          "ibm/granite-4-h-small",
+		Params: map[string]any{
+			"api_base":   "https://us-south.ml.cloud.ibm.com",
+			"project_id": "proj-1",
+			"api_key":    "key-1",
+		},
+	}
+
+	resp, err := mc.CreateModel(context.Background(), req)
+	require.NoError(t, err)
+	require.NotNil(t, resp)
+	assert.Equal(t, "c1d2e3f4-a5b6-7890-cdef-123456789abc", resp.ID)
+}
+
+func TestModelClient_CreateModel_ErrorMapping(t *testing.T) {
+	for _, code := range []int{http.StatusBadRequest, http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity} {
+		mc := newTestModelClient(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(code)
+			_, _ = w.Write([]byte(`{"error":"bad request"}`))
+		})
+
+		resp, err := mc.CreateModel(context.Background(), &CreateModelRequest{})
+
+		assert.Nil(t, resp)
+
+		var httpErr *HTTPError
+		require.True(t, errors.As(err, &httpErr))
+		assert.Equal(t, code, httpErr.StatusCode)
+		assert.Equal(t, "bad request", httpErr.Message)
+	}
+}
