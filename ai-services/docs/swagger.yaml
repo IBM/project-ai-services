@@ -665,6 +665,30 @@ definitions:
       status:
         type: string
     type: object
+  github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_services_auth.JWK:
+    properties:
+      alg:
+        type: string
+      crv:
+        type: string
+      kid:
+        type: string
+      kty:
+        type: string
+      use:
+        type: string
+      x:
+        type: string
+      "y":
+        type: string
+    type: object
+  github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_services_auth.JWKS:
+    properties:
+      keys:
+        items:
+          $ref: '#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_services_auth.JWK'
+        type: array
+    type: object
   github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_services_bundle.BundleListResponse:
     properties:
       bundles:
@@ -1435,6 +1459,25 @@ definitions:
     required:
     - name
     type: object
+  internal_pkg_catalog_apiserver_handlers.authorizeReq:
+    properties:
+      code_challenge:
+        type: string
+      code_challenge_method:
+        type: string
+      redirect_uri:
+        type: string
+      service:
+        type: string
+      state:
+        type: string
+    required:
+    - code_challenge
+    - code_challenge_method
+    - redirect_uri
+    - service
+    - state
+    type: object
   internal_pkg_catalog_apiserver_handlers.createWorkerReq:
     properties:
       worker_name:
@@ -1456,6 +1499,32 @@ definitions:
       worker_name:
         type: string
     type: object
+  internal_pkg_catalog_apiserver_handlers.credentialTokenReq:
+    properties:
+      credential:
+        type: string
+      service:
+        type: string
+    required:
+    - credential
+    - service
+    type: object
+  internal_pkg_catalog_apiserver_handlers.exchangeReq:
+    properties:
+      code:
+        type: string
+      code_verifier:
+        type: string
+      redirect_uri:
+        type: string
+      service:
+        type: string
+    required:
+    - code
+    - code_verifier
+    - redirect_uri
+    - service
+    type: object
   internal_pkg_catalog_apiserver_handlers.loginReq:
     properties:
       password:
@@ -1473,6 +1542,20 @@ definitions:
     required:
     - refresh_token
     type: object
+  internal_pkg_catalog_apiserver_handlers.serviceTokenReq:
+    properties:
+      service:
+        type: string
+    required:
+    - service
+    type: object
+  internal_pkg_catalog_apiserver_handlers.tokenResp:
+    properties:
+      expires_at:
+        type: string
+      token:
+        type: string
+    type: object
 host: localhost:8080
 info:
   contact:
@@ -1487,6 +1570,19 @@ info:
   title: AI Launchpad Catalog API
   version: "1.0"
 paths:
+  /.well-known/jwks.json:
+    get:
+      description: Public keys that verify service tokens. Contains no private members.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_services_auth.JWKS'
+      summary: JSON Web Key Set
+      tags:
+      - Authentication
   /applications:
     get:
       description: Retrieves a paginated list of all applications for the authenticated
@@ -2171,6 +2267,72 @@ paths:
       summary: Get models for an architecture
       tags:
       - Catalog
+  /auth/authorize:
+    post:
+      consumes:
+      - application/json
+      description: Called by the catalog UI for a signed-in user. Returns the URL
+        to send the browser to, carrying a one-time code.
+      parameters:
+      - description: Authorize request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_pkg_catalog_apiserver_handlers.authorizeReq'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: redirect_to
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Malformed request or unregistered redirect_uri
+          schema:
+            additionalProperties: true
+            type: object
+        "403":
+          description: No access to the service
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Authorize a service UI sign-in
+      tags:
+      - Authentication
+  /auth/code/exchange:
+    post:
+      consumes:
+      - application/json
+      description: Trades a one-time code and its PKCE verifier for a service token.
+        The code plus verifier are the credential. Every failure returns the same
+        error.
+      parameters:
+      - description: Exchange request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_pkg_catalog_apiserver_handlers.exchangeReq'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_pkg_catalog_apiserver_handlers.tokenResp'
+        "400":
+          description: Invalid grant
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Exchange an authorization code
+      tags:
+      - Authentication
   /auth/login:
     post:
       consumes:
@@ -2289,6 +2451,71 @@ paths:
             additionalProperties: true
             type: object
       summary: Refresh access token
+      tags:
+      - Authentication
+  /auth/service-credential/token:
+    post:
+      consumes:
+      - application/json
+      description: Called by a deployed service (for example chat) with the per-deployment
+        credential the catalog gave it. Returns a short-lived token for one other
+        service, limited to the roles fixed for that pair in the catalog. Every failure
+        returns the same error.
+      parameters:
+      - description: Credential and target service
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_pkg_catalog_apiserver_handlers.credentialTokenReq'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_pkg_catalog_apiserver_handlers.tokenResp'
+        "401":
+          description: Invalid credential
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Trade a service credential for a service token
+      tags:
+      - Authentication
+  /auth/service-token:
+    post:
+      consumes:
+      - application/json
+      description: Exchanges the caller's catalog access token for a short-lived ES256
+        token for one service.
+      parameters:
+      - description: Service name
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_pkg_catalog_apiserver_handlers.serviceTokenReq'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_pkg_catalog_apiserver_handlers.tokenResp'
+        "400":
+          description: Unknown or missing service
+          schema:
+            additionalProperties: true
+            type: object
+        "403":
+          description: No access to the service
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Issue a service token
       tags:
       - Authentication
   /auth/token:
