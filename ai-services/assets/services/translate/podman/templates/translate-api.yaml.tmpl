@@ -5,6 +5,7 @@ metadata:
   labels:
     ai-services.io/template: "{{ .TemplateID }}"
     ai-services.io/secret: "llm-{{ .Values.llm.instanceSlug }}-secret-key-{{ .InstanceSlug }}"
+    ai-services.io/volume: "llm-{{ .Values.llm.instanceSlug }}-secret-key-{{ .InstanceSlug }}"
   annotations:
     ai-services.io/routes: "9000:translate-api-{{ .InstanceSlug }}:api,9001:translate-mcp-{{ .InstanceSlug }}:mcp"
     # ai-services.io/ports: "{{ or .Values.translate.port }}:9000"  # Uncomment to expose ports directly (bypasses Caddy)
