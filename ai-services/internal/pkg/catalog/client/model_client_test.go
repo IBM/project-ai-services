@@ -166,3 +166,55 @@ func TestModelClient_GetModelPS_Error(t *testing.T) {
 	require.True(t, errors.As(err, &httpErr))
 	assert.Equal(t, http.StatusUnprocessableEntity, httpErr.StatusCode)
 }
+
+func TestModelClient_GenerateModelKey(t *testing.T) {
+	mc := newTestModelClient(t, func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "/api/v1/models/abc/keys", r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"key":"sk-abc","type":"public","model":"ibm-granite/granite-3.3-8b-instruct"}`))
+	})
+
+	resp, err := mc.GenerateModelKey(context.Background(), "abc")
+	require.NoError(t, err)
+
+	require.NotNil(t, resp)
+	assert.Equal(t, "sk-abc", resp.Key)
+	assert.Equal(t, "public", resp.Type)
+	assert.Equal(t, "ibm-granite/granite-3.3-8b-instruct", resp.Model)
+}
+
+func TestModelClient_GenerateModelKey_EscapesID(t *testing.T) {
+	var gotPath string
+	mc := newTestModelClient(t, func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.EscapedPath()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"key":"sk-abc"}`))
+	})
+
+	_, err := mc.GenerateModelKey(context.Background(), "a/b")
+	require.NoError(t, err)
+
+	assert.Equal(t, "/api/v1/models/a%2Fb/keys", gotPath)
+}
+
+func TestModelClient_GenerateModelKey_ErrorMapping(t *testing.T) {
+	for _, code := range []int{http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity} {
+		mc := newTestModelClient(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(code)
+			_, _ = w.Write([]byte(`{"error":"nope"}`))
+		})
+
+		resp, err := mc.GenerateModelKey(context.Background(), "abc")
+
+		assert.Nil(t, resp)
+
+		var httpErr *HTTPError
+		require.True(t, errors.As(err, &httpErr))
+		assert.Equal(t, code, httpErr.StatusCode)
+		assert.Equal(t, "nope", httpErr.Message)
+	}
+}

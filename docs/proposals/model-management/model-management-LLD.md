@@ -201,12 +201,12 @@ Virtual keys are bearer tokens used to authenticate inference requests against t
 
 > **Virtual keys are not stored in the Catalog DB.** There is no `keys` table. LiteLLM is the only system that holds a key. Registering a model route (local deploy or remote connector create) does **not** generate a key.
 
-The two kinds of key are told apart by their alias (`<model>-<id>-app-<appSlug>` for internal keys, `public-<model_name>` for public keys):
+The two kinds of key are told apart by their alias (`<model>-<id>-app-<appSlug>` for internal keys, `<model>-<id>` for public keys, where `<id>` is the deployment ID):
 
 | Key kind | Used by | Generated | Delivered via | Scope (`metadata.tags`) | How many |
 |---|---|---|---|---|---|
 | `internal` | Service pods of a deployed application | At application create | Podman Secret `litellm-secret-<instance-slug>` (see §9.10) | Exactly one deployment ID (the chosen instance) | One per application and model |
-| `public` | Humans, CI pipelines and scripts calling LiteLLM from outside the platform | On demand, by a user, for a chosen model and deployment(s) — each deployment is a specific worker and profile | Shown **once** in the generate response | One or more deployment IDs, chosen by the user | **At most one per model** |
+| `public` | Humans, CI pipelines and scripts calling LiteLLM from outside the platform | On demand, by a user, for one deployment — a deployment is a specific worker and profile | Shown **once** in the generate response | Exactly one deployment ID, the one the user chose | **At most one per deployment** |
 
 **Internal key (application create):**
 
@@ -226,41 +226,38 @@ Authorization: Bearer <LITELLM_MASTER_KEY>
 
 `"models"` scopes the key to routes registered under that model name — calls to any other model return `401`. `"metadata.tags"` holds exactly **one deployment ID** — the `components.id` (or `connectors.id`) of the instance the user selected for the application; LiteLLM attaches it to every request made with the key, so tag filtering restricts the request to that instance, on its worker and at its profile. The key is injected into the service pod through a Podman Secret and is never written to the Catalog DB.
 
-> **Note:** `metadata.tags` accepts multiple tags, which lets LiteLLM route (load-balance) across the matching deployments of the same `model_name`. Internal keys are deliberately pinned to the single instance the user chose, so a service never drifts to another worker or profile of the same model. A `public` key is pinned to specific deployments by ID in the same way, and may list several when the user asks for it.
+> **Note:** `metadata.tags` accepts multiple tags, which lets LiteLLM route (load-balance) across the matching deployments of the same `model_name`. Both internal and public keys are deliberately pinned to the single deployment chosen, so a caller never drifts to another worker or profile of the same model.
 
-**Public key (on demand, per model):**
+**Public key (on demand, per deployment):**
 
-A user asks the Catalog API for a public key for one model and one or more of its **deployments** (`POST /api/v1/models/{id}/keys`, see §7.7). A deployment is a `components` row, which already fixes the provider, the worker (`worker_id`) and the profile (`metadata.profile`), so the user picks *where* and *at which profile* the key may reach by picking deployments. `modelmanager` validates the request, then performs two calls against LiteLLM:
+A user asks the Catalog API for a public key for one **deployment** (`POST /api/v1/models/{id}/keys`, where `{id}` is the deployment ID, see §7.7). A deployment is a `components` (or `connectors`) row, which already fixes the provider, the worker (`worker_id`) and the profile (`metadata.profile`), so the user picks *where* and *at which profile* the key may reach by picking the deployment. The Catalog API checks that the caller owns the deployment, then performs two calls against LiteLLM:
 
 ```
-# 1. Revoke the existing public key for this model, if any (looked up by its alias)
+# 1. Revoke the existing public key for this deployment, if any (looked up by its alias)
 POST http://litellm:4000/key/delete
 Authorization: Bearer <LITELLM_MASTER_KEY>
 
-{ "key_aliases": ["public-ibm-granite/granite-3.3-8b-instruct"] }
+{ "key_aliases": ["ibm-granite/granite-3.3-8b-instruct-7f3a1c2d-8e4b-4f5a-9d6e-1a2b3c4d5e6f"] }
 
 # 2. Generate the new one
 POST http://litellm:4000/key/generate
 Authorization: Bearer <LITELLM_MASTER_KEY>
 
 {
-  "key_alias": "public-ibm-granite/granite-3.3-8b-instruct",
+  "key_alias": "ibm-granite/granite-3.3-8b-instruct-7f3a1c2d-8e4b-4f5a-9d6e-1a2b3c4d5e6f",
   "models": ["ibm-granite/granite-3.3-8b-instruct"],
-  "duration": null,
   "metadata": {
-    "type": "public",
-    "tags": ["7f3a1c2d-8e4b-4f5a-9d6e-1a2b3c4d5e6f", "a91b44e0-3c2d-4e7f-8a10-5b6c7d8e9f01"],
-    "created_by": "user@example.com"
+    "tags": ["7f3a1c2d-8e4b-4f5a-9d6e-1a2b3c4d5e6f"]
   }
 }
 ```
 
-- **Scoped to one model and the chosen deployments.** `"models"` limits the key to that `model_name`; `"metadata.tags"` lists the deployment ID(s) the key may reach, and each ID implies one worker and one profile. With tag filtering enabled, a request made with this key is only eligible for routes whose `litellm_params.tags` contain one of those IDs. A caller may narrow further with request `metadata.tags`, but cannot widen beyond the key's tags.
-- **At most one public key per model.** The alias is `public-<model_name>`, which LiteLLM enforces as unique and identifies the key. Generating a new key for a model always revokes that model's previous public key first, so the old key stops working immediately (in-flight requests receive `401`). A "key not found" response from step 1 is ignored — it just means no public key existed yet. Public keys for other models are untouched.
-- **Shown once.** The new `sk-...` value is returned in the response of step 2 and passed straight back to the caller. The Catalog API neither stores nor logs it, so it cannot be retrieved again. A user who loses it generates a new one for the same model, which invalidates the lost one.
-- **Validated up front.** The model must have at least one registered route, and every requested deployment ID must be a `components` or `connectors` row serving that `model_name` with a registered route. Otherwise the request is rejected before anything is revoked.
-- **Outlives model changes.** Deleting a deployment does not revoke the public key. The key can only reach routes tagged with its deployment IDs, and deployment IDs are never reused, so once the route is gone the key grants nothing for it; regenerating replaces the key. Redeploying the model creates a new `components.id`, so the user must generate a new key to reach it.
-- **Serialised.** `modelmanager` holds a lock around the revoke-then-generate pair so two concurrent requests for the same model cannot interleave.
+- **Scoped to one deployment.** `"models"` limits the key to that `model_name`; `"metadata.tags"` holds the deployment ID, which implies one worker and one profile. With tag filtering enabled, a request made with this key is only eligible for the route whose `litellm_params.tags` contain that ID. A caller may narrow further with request `metadata.tags`, but cannot widen beyond the key's tags. Two deployments of the same model have independent keys.
+- **At most one public key per deployment.** The alias is `<model>-<id>`, which LiteLLM enforces as unique and identifies the key. Generating a new key for a deployment always revokes that deployment's previous public key first, so the old key stops working immediately (in-flight requests receive `401`). A "key not found" response from step 1 is ignored — it just means no public key existed yet. Public keys of other deployments, including other deployments of the same model, are untouched.
+- **Shown once.** The new `sk-...` value is returned in the response of step 2 and passed straight back to the caller. The Catalog API neither stores nor logs it, so it cannot be retrieved again. A user who loses it generates a new one for the same deployment, which invalidates the lost one.
+- **Validated up front.** The deployment must exist and belong to the caller (`404` / `403`). Otherwise the request is rejected before anything is revoked.
+- **Outlives model changes.** Deleting a deployment does not revoke the public key. The key can only reach routes tagged with its deployment ID, and deployment IDs are never reused, so once the route is gone the key grants nothing for it; regenerating replaces the key. Redeploying the model creates a new `components.id`, so the user must generate a new key to reach it.
+- **Not serialised.** Concurrent requests for the same deployment are not locked. If their revoke and generate calls interleave, LiteLLM rejects the second key because its alias exists, and that request fails with `502` asking the caller to retry. There is never more than one key.
 
 **Consumers of virtual keys:**
 
@@ -1137,7 +1134,7 @@ Error responses: `404 {"error": "connector type \"<type>\" not found"}` for an u
 
 | Method | Path | Description | Response |
 |---|---|---|---|
-| `POST` | `/api/v1/models/{id}/keys` | Generate a **public** LiteLLM key for the model identified by `{id}`, for use by callers outside the platform. Any existing public key for that model is revoked first. The key is returned once and never stored | `201 Created` |
+| `POST` | `/api/v1/models/{id}/keys` | Generate a **public** LiteLLM key for the deployment identified by `{id}`, for use by callers outside the platform. Any existing public key for that deployment is revoked first. The key is returned once and never stored | `201 Created` |
 
 There is no endpoint to read a key back. Internal consumer services do not call the Catalog API for a key; they receive theirs through a Podman Secret (§9.10).
 
@@ -1861,7 +1858,7 @@ The UI sets `deployment_type=local`, `component_type`, `provider_id`, `model` an
 
 **Endpoint:** `POST /api/v1/models/{id}/keys`
 
-**Description:** Generates a **public** LiteLLM virtual key (alias `public-<model_name>`) for developers, CI pipelines and scripts that call the LiteLLM Gateway from outside the platform. The key is scoped to the model identified by `{id}` and covers all its active deployments. If a public key already exists for that model it is **revoked first**, so at most one public key per model is valid at any time. The new key is returned **once** in this response; it is not stored by the platform and cannot be retrieved again. See [Virtual Key Provisioning](#virtual-key-provisioning) for the LiteLLM calls involved.
+**Description:** Generates a **public** LiteLLM virtual key (alias `<model>-<id>`) for developers, CI pipelines and scripts that call the LiteLLM Gateway from outside the platform. The key is scoped to the single deployment identified by `{id}` (its `components.id` / `connectors.id`) and reaches no other deployment, even of the same model. If a public key already exists for that deployment it is **revoked first**, so at most one public key per deployment is valid at any time; keys of other deployments are not affected. The new key is returned **once** in this response; it is not stored by the platform and cannot be retrieved again. See [Virtual Key Provisioning](#virtual-key-provisioning) for the LiteLLM calls involved.
 
 No request body. `created_by` is taken from the access token.
 
@@ -1915,7 +1912,7 @@ catalog configure  (same command that starts postgres, caddy, catalog API)
              Enables gateway-wide tag filtering so virtual key tags pin requests to the correct deployment.
 
   No virtual key is generated at configure time or on model deploy.
-  Internal keys are generated per application at application create; a public key is generated on demand per model.
+  Internal keys are generated per application at application create; a public key is generated on demand per deployment.
   All applications share this single gateway instance.
 ```
 
@@ -2595,9 +2592,9 @@ When registering a LiteLLM route during application create (both pre-deployed an
 
 This mirrors the exact same logic used by `model_service.deployAsync`.
 
-### 12. One Public Key per Model, Identified by Metadata, Enforced by Alias
+### 12. One Public Key per Deployment, Identified by Metadata, Enforced by Alias
 
-Callers outside the platform need a key, but the platform must not accumulate them. Instead of persisting keys in a table, the `public` key is distinguished in LiteLLM itself: the alias `public-<model_name>` lets LiteLLM enforce one key per model. The key is generated for a chosen model and deployment(s), so it is tied to specific workers and profiles and grants only what the user asked for. Using the deployment ID (`components.id` / `connectors.id`) as the tag means no worker or profile string has to be composed or parsed: the ID is already unique, and the row behind it holds the worker and profile. Generating a new one for the same model revokes the old one first, shows the new value once, and stores nothing. `internal` keys are told apart by their alias, `<model>-<id>-app-<appSlug>`, which carries the application's instance slug. A leaked public key is recovered with a single regenerate.
+Callers outside the platform need a key, but the platform must not accumulate them. Instead of persisting keys in a table, the `public` key is distinguished in LiteLLM itself: the alias `<model>-<id>` lets LiteLLM enforce one key per deployment. The key is generated for one deployment, so it is tied to a specific worker and profile and grants only what the user asked for. Using the deployment ID (`components.id` / `connectors.id`) as the tag means no worker or profile string has to be composed or parsed: the ID is already unique, and the row behind it holds the worker and profile. Generating a new one for the same deployment revokes the old one first, shows the new value once, and stores nothing. `internal` keys are told apart by their alias, `<model>-<id>-app-<appSlug>`, which carries the application's instance slug. A leaked public key is recovered with a single regenerate.
 
 ---
 
@@ -2908,10 +2905,10 @@ ai-services model update prod-watsonx \
 
 #### Generate a public virtual key
 
-Generates a **public** LiteLLM key for a model (identified by its name) covering all its active deployments. The CLI resolves the model name to its ID and calls `POST /api/v1/models/{id}/keys`. Use it to authenticate calls to `POST /chat/completions`, `POST /embeddings`, and other inference endpoints from external clients or scripts.
+Generates a **public** LiteLLM key for a model (identified by its name). The CLI resolves the model name to its ID and calls `POST /api/v1/models/{id}/keys`. The ID is that of one deployment (a `components` or `connectors` row), so the key reaches only that deployment, on its worker and at its profile, and not other deployments that serve the same model name. Use it to authenticate calls to `POST /chat/completions`, `POST /embeddings`, and other inference endpoints from external clients or scripts.
 
 ```
-ai-services model key generate --model <model-name> --runtime podman
+ai-services model key generate --model <model-name>
 ```
 
 | Flag | Required | Description |
@@ -2921,19 +2918,18 @@ ai-services model key generate --model <model-name> --runtime podman
 ```bash
 # Generate a key for granite-3.3-8b-instruct and print it once
 ai-services model key generate \
-  --model ibm-granite/granite-3.3-8b-instruct \
-  --runtime podman
+  --model ibm-granite/granite-3.3-8b-instruct
 
 # Example: capture it and use it in a curl call
 KEY=$(ai-services model key generate \
-  --model ibm-granite/granite-3.3-8b-instruct --runtime podman)
+  --model ibm-granite/granite-3.3-8b-instruct)
 curl -s http://litellm:4000/chat/completions \
   -H "Authorization: Bearer $KEY" \
   -H "Content-Type: application/json" \
   -d '{"model":"ibm-granite/granite-3.3-8b-instruct","messages":[{"role":"user","content":"Hello"}]}'
 ```
 
-> Only one public key exists per model. Running the command again for the same model **revokes that model's previous key** and prints a new one. The key is printed once, is **never logged** by the CLI, and cannot be retrieved later — copy it when it is shown.
+> The key reaches only that deployment, and only one public key exists per deployment. Running the command again for the same deployment **revokes its previous key** and prints a new one; keys of other deployments, even of the same model, are not affected. The key is printed once, is **never logged** by the CLI, and cannot be retrieved later — copy it when it is shown.
 
 ---
 
@@ -2947,7 +2943,7 @@ curl -s http://litellm:4000/chat/completions \
 | `ai-services model info [name]` | `GET /api/v1/models/:id` | Get full details of any model (local or remote) |
 | `ai-services model update [name]` | `PUT /api/v1/models/:id` | Update credentials of a remote model |
 | `ai-services model delete [name]` | `DELETE /api/v1/models/:id` | Undeploy/delete a model and delete its row |
-| `ai-services model key generate --model` | `POST /api/v1/models/{id}/keys` | Generate a public LiteLLM key for a model covering all its active deployments (shown once); revokes any previous public key for that model |
+| `ai-services model key generate --model` | `POST /api/v1/models/{id}/keys` | Generate a public LiteLLM key for one model deployment (shown once); revokes any previous public key for that deployment |
 
 ---
 
@@ -2957,7 +2953,7 @@ Virtual keys are generated with `"duration": null` and have no built-in expiry. 
 
 ### Public key
 
-Rotating a public key is the same operation as generating it: calling `POST /api/v1/models/{id}/keys` (or `ai-services model key generate --model <model-name>`) revokes that model's current public key and returns a new one. There is no separate rotate step and no database row to update.
+Rotating a public key is the same operation as generating it: calling `POST /api/v1/models/{id}/keys` (or `ai-services model key generate --model <model-name>`) revokes that deployment's current public key and returns a new one. There is no separate rotate step and no database row to update.
 
 Rotate when:
 
@@ -2965,7 +2961,7 @@ Rotate when:
 - An operator who held a copy is offboarded.
 - Routine rotation policy applies (e.g. every 90 days).
 - The key was lost. It cannot be retrieved, so generate a new one.
-- The model is redeployed with a new configuration. Generate again to refresh the key's deployment scope.
+- The model is redeployed with a new configuration. Generate again: the redeployment is a new deployment ID, which the old key cannot reach.
 
 After rotation, every script or pipeline using the old key receives `401` and must be updated with the new value.
 

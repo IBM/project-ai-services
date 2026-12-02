@@ -2,6 +2,7 @@ package model
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 
@@ -35,11 +36,12 @@ func newKeyGenerateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "generate",
 		Short: "Generate a public key for a model",
-		Long: `Generates a public LiteLLM virtual key for a model, covering all its active deployments.
+		Long: `Generates a public LiteLLM virtual key for a model deployment.
 
-Only one public key exists per model. Running the command again for the same model
-revokes the previous key and prints a new one. The key is printed once, is never
-logged, and cannot be retrieved later.`,
+The key reaches only that deployment. Only one public key exists per deployment:
+running the command again for the same deployment revokes its previous key and prints
+a new one. Keys of other deployments, even of the same model, are not affected. The key
+is printed once, is never logged, and cannot be retrieved later.`,
 		Example: `  # Generate a key for a model
   ai-services model key generate --model ibm-granite/granite-3.3-8b-instruct
 
@@ -74,6 +76,10 @@ func runKeyGenerate(ctx context.Context, out io.Writer, name string) error {
 	resp, err := modelClient.GenerateModelKey(ctx, item.ID)
 	if err != nil {
 		return fmt.Errorf("failed to generate key: %w", err)
+	}
+
+	if resp.Key == "" {
+		return errors.New("server returned an empty key")
 	}
 
 	// The key is written to stdout only (never through the logger) so it can be captured by scripts.
