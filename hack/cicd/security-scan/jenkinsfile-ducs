@@ -14,6 +14,12 @@ pipeline {
             name: 'APPEND_IMAGES',
             description: 'Add additional images for scanning by DUCS tool (ex: icr.io/ai-services-cicd/opensearch:3.8.0-ppc64le)'
         )
+        // The first choice is the default
+        choice(
+            name: 'SCANNER_SET',
+            choices: ['Both', 'Trivy', 'Twistlock'],
+            description: 'Scanner(s) used by DUCS: Trivy (aqua), Twistlock (twistlock) or Both (aqua,twistlock)'
+        )
     }
 
     environment {
@@ -175,12 +181,20 @@ pipeline {
                     set -euo pipefail
 
                     
+                    case "${SCANNER_SET:-Both}" in
+                        Trivy)     SCANNERS="aqua" ;;
+                        Twistlock) SCANNERS="twistlock" ;;
+                        Both)      SCANNERS="aqua,twistlock" ;;
+                        *)         echo "ERROR: unsupported SCANNER_SET '${SCANNER_SET}'"; exit 1 ;;
+                    esac
+                    echo "Scanner set: ${SCANNERS}"
+
                     # Do not abort on scan failure, so the scan log can still be collected below
                     SCAN_RC=0
                     ./ducs -- ucs-scan ${WORKSPACE:-test-scan} ${SCAN_IMAGES[@]} \
                         --scan-control-group "${CONTROL_GROUP}" \
                         --scan-image-type "${SCAN_TYPE:-nonprod}" \
-                        --scanner-set=aqua,twistlock 2>&1 | tee ducs-scan.log || SCAN_RC=$?
+                        --scanner-set="${SCANNERS}" 2>&1 | tee ducs-scan.log || SCAN_RC=$?
 
                     # Locate the scan log; its path contains a changing timestamp (logs/<YYYYMMDD-HHMMSS>/scan-<YYYYMMDD-HHMMSS>.log)
                     LOG_PATH="$(grep -oE '/[^[:space:]]+/scan-[0-9]{8}-[0-9]{6}[.]log' ducs-scan.log | tail -n 1 || true)"
