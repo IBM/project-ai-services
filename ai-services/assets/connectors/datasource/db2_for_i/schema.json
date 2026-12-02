@@ -4,7 +4,7 @@
   "additionalProperties": false,
   "required": [
     "host",
-    "database",
+    "schema",
     "username",
     "password"
   ],
@@ -25,10 +25,10 @@
       "ui:section": "Location",
       "x-ui-always-visible": true
     },
-    "database": {
+    "schema": {
       "type": "string",
-      "title": "Database name",
-      "description": "Name of the Db2 for i database (schema or library) to read data from. The account must be authorized to access it.",
+      "title": "Schema (library)",
+      "description": "Name of the Db2 for i schema or library to read data from. The account must be authorized to access it.",
       "minLength": 1,
       "ui:section": "Location"
     },
