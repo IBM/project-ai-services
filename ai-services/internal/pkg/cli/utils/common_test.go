@@ -12,7 +12,6 @@ import (
 
 	catalogClient "github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
 	catalogTypes "github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
-	"github.com/project-ai-services/ai-services/internal/pkg/utils"
 )
 
 // setDeletionPolling overrides the polling settings for the duration of a test.
@@ -76,24 +75,40 @@ func TestWaitForDeletion_ContextCancelled(t *testing.T) {
 	assert.ErrorIs(t, err, context.Canceled)
 }
 
-func TestSetPSTableHeaders(t *testing.T) {
+func TestPSTableHeaders(t *testing.T) {
 	t.Run("normal output", func(t *testing.T) {
-		printer := utils.NewTableWriter()
-		defer printer.CloseTableWriter()
-
-		assert.NotPanics(t, func() {
-			SetPSTableHeaders(printer, "MODEL NAME", false)
-		})
+		assert.Equal(t,
+			[]string{"MODEL NAME", "WORKER", "RUNTIME", "NAMESPACE", "POD NAME", "STATUS"},
+			psTableHeaders("MODEL NAME", false))
 	})
 
 	t.Run("wide output", func(t *testing.T) {
-		printer := utils.NewTableWriter()
-		defer printer.CloseTableWriter()
-
-		assert.NotPanics(t, func() {
-			SetPSTableHeaders(printer, "APPLICATION NAME", true)
-		})
+		assert.Equal(t,
+			[]string{"APPLICATION NAME", "WORKER", "RUNTIME", "NAMESPACE", "POD ID", "POD NAME", "STATUS", "CREATED", "CONTAINERS"},
+			psTableHeaders("APPLICATION NAME", true))
 	})
+}
+
+// The collapse indices passed to the printer must point at the resource, worker and runtime
+// columns, both in the headers and in the rows produced by BuildPSRows.
+func TestPSCollapseColumnsMatchLayout(t *testing.T) {
+	pod := catalogTypes.Pod{PodID: "1234567890abcdef", PodName: "my-pod", Status: catalogTypes.Running}
+
+	for _, wide := range []bool{false, true} {
+		headers := psTableHeaders("RESOURCE", wide)
+		rows := BuildPSRows("my-res", "lpar-1", "ns", "podman", "", []catalogTypes.Pod{pod}, wide)
+		require.Len(t, rows, 1)
+
+		assert.Len(t, rows[0], len(headers), "wide=%v", wide)
+
+		assert.Equal(t, "RESOURCE", headers[PSColResourceName])
+		assert.Equal(t, "WORKER", headers[PSColWorker])
+		assert.Equal(t, "RUNTIME", headers[PSColRuntime])
+
+		assert.Equal(t, "my-res", rows[0][PSColResourceName])
+		assert.Equal(t, "lpar-1", rows[0][PSColWorker])
+		assert.Equal(t, "podman", rows[0][PSColRuntime])
+	}
 }
 
 func TestBuildEmptyPSRow(t *testing.T) {

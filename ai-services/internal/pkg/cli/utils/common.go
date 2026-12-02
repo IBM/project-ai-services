@@ -53,14 +53,18 @@ const (
 	PSColRuntime      = 2
 )
 
-// SetPSTableHeaders sets the table headers and collapse indices based on output format.
-func SetPSTableHeaders(printer *utils.Printer, resourceHeader string, outputWide bool) {
+// psTableHeaders returns the PS table headers based on output format.
+func psTableHeaders(resourceHeader string, outputWide bool) []string {
 	if outputWide {
-		printer.SetHeaders(resourceHeader, "WORKER", "RUNTIME", "NAMESPACE", "POD ID", "POD NAME", "STATUS", "CREATED", "CONTAINERS")
-	} else {
-		printer.SetHeaders(resourceHeader, "WORKER", "RUNTIME", "NAMESPACE", "POD NAME", "STATUS")
+		return []string{resourceHeader, "WORKER", "RUNTIME", "NAMESPACE", "POD ID", "POD NAME", "STATUS", "CREATED", "CONTAINERS"}
 	}
 
+	return []string{resourceHeader, "WORKER", "RUNTIME", "NAMESPACE", "POD NAME", "STATUS"}
+}
+
+// SetPSTableHeaders sets the table headers and collapse indices based on output format.
+func SetPSTableHeaders(printer *utils.Printer, resourceHeader string, outputWide bool) {
+	printer.SetHeaders(psTableHeaders(resourceHeader, outputWide)...)
 	printer.SetCollapseIndices(PSColResourceName, PSColWorker, PSColRuntime)
 }
 

@@ -2,6 +2,7 @@ package model
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -101,23 +102,49 @@ func runPs(ctx context.Context, opts psOptions) error {
 		return nil
 	}
 
-	printer := utils.NewTableWriter()
-	defer printer.CloseTableWriter()
+	// A failure on one model (e.g. an unreachable worker) must not hide the status of the others,
+	// so the rows are collected first and the errors are returned once the table is printed.
+	rows, fetchErr := fetchModelPSRows(ctx, items, opts.wide(), modelClient.GetModelPS)
 
-	cliUtils.SetPSTableHeaders(printer, "MODEL NAME", opts.wide())
+	if len(rows) > 0 {
+		printer := utils.NewTableWriter()
+		cliUtils.SetPSTableHeaders(printer, "MODEL NAME", opts.wide())
 
-	for _, item := range items {
-		psResp, err := modelClient.GetModelPS(ctx, item.ID)
-		if err != nil {
-			return fmt.Errorf("failed to fetch model '%s': %w", item.Name, err)
-		}
-
-		for _, row := range buildModelPSRows(psResp, opts.wide()) {
+		for _, row := range rows {
 			printer.AppendRow(row...)
 		}
+
+		printer.CloseTableWriter()
 	}
 
-	return nil
+	return fetchErr
+}
+
+// fetchModelPSRows fetches the PS status of every item and returns the table rows of the models
+// that succeeded. Failures do not stop the loop; they are aggregated into the returned error.
+func fetchModelPSRows(
+	ctx context.Context,
+	items []catalogClient.Model,
+	outputWide bool,
+	getPS func(ctx context.Context, id string) (*models.ModelPSResponse, error),
+) ([][]string, error) {
+	var (
+		rows [][]string
+		errs []error
+	)
+
+	for _, item := range items {
+		psResp, err := getPS(ctx, item.ID)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("failed to fetch model '%s': %w", item.Name, err))
+
+			continue
+		}
+
+		rows = append(rows, buildModelPSRows(psResp, outputWide)...)
+	}
+
+	return rows, errors.Join(errs...)
 }
 
 // buildModelPSRows builds the table rows of a model, one per pod. A model without pods
