@@ -140,6 +140,8 @@ const (
 	LiteLLMServiceName = "litellm"
 	// LiteLLMServiceHost is the cluster-wide DNS name of the gateway's service on OpenShift.
 	LiteLLMServiceHost = LiteLLMServiceName + "." + CatalogAppName + ".svc.cluster.local"
+	// LiteLLMEndpointEnvVar holds the URL the catalog backend reaches LiteLLM at.
+	LiteLLMEndpointEnvVar = "LITELLM_ENDPOINT"
 )
 
 // Catalog name constants.
