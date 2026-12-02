@@ -1,5 +1,6 @@
 model: ""
 maxModelLen: 512
+shmSize: "512Mi"
 resources:
   requests:
     cpu: 8
