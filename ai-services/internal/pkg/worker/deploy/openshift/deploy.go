@@ -3,7 +3,6 @@ package openshift
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"time"
 
 	"github.com/project-ai-services/ai-services/assets"
@@ -83,7 +82,13 @@ func prepareValues(tp templates.Template, opts workertypes.OpenshiftWorkerOption
 	argParams := map[string]string{
 		workerconstants.ArgParamWorkerToken:       opts.Token,
 		workerconstants.ArgParamWorkerGatewayAddr: opts.GatewayAddr,
-		workerconstants.ArgParamCaddyEnabled:      strconv.FormatBool(opts.CaddyEnabled),
+	}
+
+	// Only set caddy.enabled when true. CLI overrides are strings and the chart tests it with
+	// `{{- if .Values.caddy.enabled }}`, where the string "false" is truthy; leaving it unset
+	// keeps the bool default (false) from values.yaml for the co-located local worker.
+	if opts.CaddyEnabled {
+		argParams[workerconstants.ArgParamCaddyEnabled] = "true"
 	}
 
 	// Load values from chart with overrides

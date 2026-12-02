@@ -51,6 +51,8 @@ func TestPrepareValues(t *testing.T) {
 		})
 
 		require.NoError(t, err)
-		assert.Equal(t, "false", tp.overrides[workerconstants.ArgParamCaddyEnabled])
+		// Must not be passed at all: a "false" string override is truthy in the chart's `if`, which
+		// would render the Caddy resources (and collide with the control plane's) for the local worker.
+		assert.NotContains(t, tp.overrides, workerconstants.ArgParamCaddyEnabled)
 	})
 }
