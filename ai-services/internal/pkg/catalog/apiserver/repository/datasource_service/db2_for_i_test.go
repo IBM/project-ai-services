@@ -172,7 +172,7 @@ func TestDb2ForITester_NetworkRefused(t *testing.T) {
 	err := tester.TestConnection(context.Background(), map[string]any{
 		"host":     "127.0.0.1",
 		"port":     closedPort(t),
-		"database": "APPLIB",
+		"schema":   "APPLIB",
 		"username": "user",
 		"password": "pw",
 	})
@@ -204,7 +204,7 @@ func TestDb2ForITester_UntrustedCertificateIsNetworkError(t *testing.T) {
 	err = tester.TestConnection(context.Background(), map[string]any{
 		"host":     "127.0.0.1",
 		"port":     u.Port(),
-		"database": "APPLIB",
+		"schema":   "APPLIB",
 		"username": "user",
 		"password": "pw",
 	})
@@ -251,7 +251,7 @@ func TestDb2ForITester_NetworkTimeoutWhenDaemonSilent(t *testing.T) {
 	err = NewDb2ForITester().TestConnection(ctx, map[string]any{
 		"host":                      "127.0.0.1",
 		"port":                      port,
-		"database":                  "APPLIB",
+		"schema":                    "APPLIB",
 		"username":                  "user",
 		"password":                  "pw",
 		"allow_insecure_connection": true,

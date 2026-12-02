@@ -23,7 +23,7 @@ const (
 	db2ForIDefaultPort = "8076"
 	// db2ForIJobID is the identifier of the short-lived Mapepire SQL job used for the test.
 	db2ForIJobID = "db2-for-i-test"
-	// db2ForIAccessQuery is a read-only probe that returns the configured database (schema/library)
+	// db2ForIAccessQuery is a read-only probe that returns the configured schema (library)
 	// when it exists and the authenticated user is authorized to see it.
 	db2ForIAccessQuery = "SELECT SCHEMA_NAME FROM QSYS2.SYSSCHEMAS WHERE SCHEMA_NAME = ?"
 	// db2ForITablesQuery lists table names in a specified schema on IBM i.
@@ -58,25 +58,25 @@ func NewDb2ForITester() ConnectionTester {
 //     TLS handshake that verifies the server certificate (using the optional certificate
 //     or insecure setting if provided).
 //  2. Auth    — Mapepire WebSocket handshake and IBM i authentication.
-//  3. Access  — read-only query confirming the configured database is accessible to the user.
+//  3. Access  — read-only query confirming the configured schema is accessible to the user.
 //
 // Certificate verification is performed unless allow_insecure_connection is enabled.
 func (t *db2ForITester) TestConnection(ctx context.Context, params map[string]any) error {
-	job, database, err := openDb2ForIConnection(ctx, params)
+	job, schema, err := openDb2ForIConnection(ctx, params)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = job.Close() }()
 
-	return checkDb2ForIAccess(ctx, job, database)
+	return checkDb2ForIAccess(ctx, job, schema)
 }
 
 // openDb2ForIConnection sets up TLS, verifies network reachability, and establishes
 // an authenticated SQL job with the Mapepire daemon using connection parameters.
-// Returns the connected *mapepire.SQLJob, the configured database (schema) name, or an error.
+// Returns the connected *mapepire.SQLJob, the configured schema name, or an error.
 func openDb2ForIConnection(ctx context.Context, params map[string]any) (*mapepire.SQLJob, string, error) {
 	host, _ := params["host"].(string)
-	database, _ := params["database"].(string)
+	schema, _ := params["schema"].(string)
 	username, _ := params["username"].(string)
 	password, _ := params["password"].(string)
 	port := portFromParam(params["port"], db2ForIDefaultPort)
@@ -103,7 +103,7 @@ func openDb2ForIConnection(ctx context.Context, params map[string]any) (*mapepir
 		return nil, "", err
 	}
 
-	return job, database, nil
+	return job, schema, nil
 }
 
 // db2ForITLSConfig creates a *tls.Config with the given host, optional PEM certificate, and insecure setting.
@@ -201,11 +201,11 @@ func connectDb2ForIJob(ctx context.Context, creds mapepire.DaemonServer, usernam
 	return job, nil
 }
 
-// checkDb2ForIAccess confirms the configured database (schema/library) exists and that the
+// checkDb2ForIAccess confirms the configured schema (library) exists and that the
 // authenticated user is authorized to access it. IBM i object names are upper case, so the
 // name is matched case-insensitively. QSYS2.SYSSCHEMAS only lists schemas the user may see.
-func checkDb2ForIAccess(ctx context.Context, job *mapepire.SQLJob, database string) error {
-	name := strings.ToUpper(strings.TrimSpace(database))
+func checkDb2ForIAccess(ctx context.Context, job *mapepire.SQLJob, schema string) error {
+	name := strings.ToUpper(strings.TrimSpace(schema))
 
 	res, err := runWithTimeout(ctx, connectionTestTimeout, func() (*mapepire.ServerResponse, error) {
 		q, err := job.QueryWithOptions(db2ForIAccessQuery, mapepire.QueryOptions{
@@ -231,7 +231,7 @@ func checkDb2ForIAccess(ctx context.Context, job *mapepire.SQLJob, database stri
 	if len(res.Data) == 0 {
 		return &ConnectionCheckError{
 			CheckType: ConnectionCheckAccess,
-			Message:   fmt.Sprintf("Database %q is not accessible: it does not exist or the user is not authorized to access it", database),
+			Message:   fmt.Sprintf("Schema %q is not accessible: it does not exist or the user is not authorized to access it", schema),
 		}
 	}
 
@@ -285,7 +285,7 @@ func (p *db2ForIDataProvider) FetchData(ctx context.Context, params map[string]a
 		}
 	}
 
-	job, database, err := openDb2ForIConnection(ctx, params)
+	job, schemaParam, err := openDb2ForIConnection(ctx, params)
 	if err != nil {
 		logger.ErrorfCtx(ctx, "failed to connect to IBM Db2 for i: %v", err)
 
@@ -296,7 +296,7 @@ func (p *db2ForIDataProvider) FetchData(ctx context.Context, params map[string]a
 	}
 	defer func() { _ = job.Close() }()
 
-	schema := strings.ToUpper(strings.TrimSpace(database))
+	schema := strings.ToUpper(strings.TrimSpace(schemaParam))
 
 	dataType := strings.TrimSpace(req.Type)
 	switch dataType {
