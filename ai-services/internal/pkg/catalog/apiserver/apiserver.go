@@ -39,6 +39,7 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/repository"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/auth"
 	bundlesvc "github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/bundle"
+	openshiftroutes "github.com/project-ai-services/ai-services/internal/pkg/catalog/cli/common/openshift/routes"
 	dbrepo "github.com/project-ai-services/ai-services/internal/pkg/catalog/db/repository"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 	"github.com/project-ai-services/ai-services/internal/pkg/runtime/types"
@@ -142,7 +143,7 @@ func (a *APIserver) Start(ctx context.Context) error {
 	// route is registered here rather than by the CLI (as it is on Podman).
 	if vars.RuntimeFactory.GetRuntimeType() == types.RuntimeTypeOpenShift {
 		go func() {
-			if err := registerLiteLLMIngress(ctx); err != nil && ctx.Err() == nil {
+			if err := openshiftroutes.RegisterLiteLLMIngress(ctx); err != nil && ctx.Err() == nil {
 				logger.ErrorfCtx(ctx, "failed to register the LiteLLM ingress route: %v", err)
 			}
 		}()

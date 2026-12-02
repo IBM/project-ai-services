@@ -1,4 +1,5 @@
-package apiserver
+// Package routes manages control-plane proxy routes for private mTLS communication with workers on OpenShift.
+package routes
 
 import (
 	"context"
@@ -6,6 +7,7 @@ import (
 	"net/url"
 	"time"
 
+	catalogconstants "github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 	"github.com/project-ai-services/ai-services/internal/pkg/proxy"
 	"github.com/project-ai-services/ai-services/internal/pkg/utils"
@@ -13,19 +15,16 @@ import (
 )
 
 const (
-	// liteLLMEndpointEnvVar holds the URL the catalog backend reaches LiteLLM at.
-	liteLLMEndpointEnvVar = "LITELLM_ENDPOINT"
-
 	liteLLMIngressAttempts      = 30
 	liteLLMIngressRetryInterval = 10 * time.Second
 )
 
-// registerLiteLLMIngress exposes LiteLLM on the control-plane Caddy's private mTLS ingress, so
+// RegisterLiteLLMIngress exposes LiteLLM on the control-plane Caddy's private mTLS ingress, so
 // services on a remote worker can reach it, as `configure` does on Podman. The Caddy Admin API is
 // only reachable from the backend pod on OpenShift, so the backend registers the route. Registering
 // an existing route is a no-op, so it is safe on every start. It retries until Caddy answers or ctx
 // ends, because Caddy only starts once the gateway PKI exists.
-func registerLiteLLMIngress(ctx context.Context) error {
+func RegisterLiteLLMIngress(ctx context.Context) error {
 	upstream, err := liteLLMUpstream()
 	if err != nil {
 		return err
@@ -62,14 +61,14 @@ func registerLiteLLMIngress(ctx context.Context) error {
 
 // liteLLMUpstream returns the "host:port" of LiteLLM, taken from the endpoint the backend uses.
 func liteLLMUpstream() (string, error) {
-	raw := utils.GetEnv(liteLLMEndpointEnvVar, "")
+	raw := utils.GetEnv(catalogconstants.LiteLLMEndpointEnvVar, "")
 	if raw == "" {
-		return "", fmt.Errorf("%s environment variable not set", liteLLMEndpointEnvVar)
+		return "", fmt.Errorf("%s environment variable not set", catalogconstants.LiteLLMEndpointEnvVar)
 	}
 
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
-		return "", fmt.Errorf("cannot derive the LiteLLM upstream from %s=%q", liteLLMEndpointEnvVar, raw)
+		return "", fmt.Errorf("cannot derive the LiteLLM upstream from %s=%q", catalogconstants.LiteLLMEndpointEnvVar, raw)
 	}
 
 	return u.Host, nil

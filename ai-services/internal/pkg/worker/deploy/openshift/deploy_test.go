@@ -51,6 +51,6 @@ func TestPrepareValues(t *testing.T) {
 		})
 
 		require.NoError(t, err)
-		assert.NotContains(t, tp.overrides, workerconstants.ArgParamCaddyEnabled)
+		assert.Equal(t, "false", tp.overrides[workerconstants.ArgParamCaddyEnabled])
 	})
 }

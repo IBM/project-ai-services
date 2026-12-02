@@ -1,14 +1,15 @@
-package apiserver
+package routes
 
 import (
 	"testing"
 
+	catalogconstants "github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 	"github.com/stretchr/testify/assert"
 )
 
 func TestLiteLLMUpstream(t *testing.T) {
 	t.Run("host and port of the endpoint", func(t *testing.T) {
-		t.Setenv(liteLLMEndpointEnvVar, "http://litellm:4000")
+		t.Setenv(catalogconstants.LiteLLMEndpointEnvVar, "http://litellm:4000")
 
 		got, err := liteLLMUpstream()
 
@@ -17,7 +18,7 @@ func TestLiteLLMUpstream(t *testing.T) {
 	})
 
 	t.Run("unset", func(t *testing.T) {
-		t.Setenv(liteLLMEndpointEnvVar, "")
+		t.Setenv(catalogconstants.LiteLLMEndpointEnvVar, "")
 
 		_, err := liteLLMUpstream()
 
@@ -25,7 +26,7 @@ func TestLiteLLMUpstream(t *testing.T) {
 	})
 
 	t.Run("no host", func(t *testing.T) {
-		t.Setenv(liteLLMEndpointEnvVar, "litellm")
+		t.Setenv(catalogconstants.LiteLLMEndpointEnvVar, "litellm")
 
 		_, err := liteLLMUpstream()
 

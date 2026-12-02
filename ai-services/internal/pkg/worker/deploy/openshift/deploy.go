@@ -3,6 +3,7 @@ package openshift
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/project-ai-services/ai-services/assets"
@@ -82,10 +83,7 @@ func prepareValues(tp templates.Template, opts workertypes.OpenshiftWorkerOption
 	argParams := map[string]string{
 		workerconstants.ArgParamWorkerToken:       opts.Token,
 		workerconstants.ArgParamWorkerGatewayAddr: opts.GatewayAddr,
-	}
-
-	if opts.CaddyEnabled {
-		argParams[workerconstants.ArgParamCaddyEnabled] = "true"
+		workerconstants.ArgParamCaddyEnabled:      strconv.FormatBool(opts.CaddyEnabled),
 	}
 
 	// Load values from chart with overrides
