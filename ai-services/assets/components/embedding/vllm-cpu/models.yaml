@@ -1,7 +1,6 @@
 - id: ibm-granite/granite-embedding-278m-multilingual
   name: Granite Embedding 278M Multilingual
   default: true
-  title: granite-embedding-278m-multilingual
   description: |-
     A multilingual embedding model used to generate vector representations of text for semantic search and document retrieval.
   license: Apache-2.0

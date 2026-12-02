@@ -1,7 +1,6 @@
 - id: ibm-granite/granite-3.3-8b-instruct
   name: Granite 3.3 8B Instruct
   default: false
-  title: granite-3.3-8b-instruct
   description: |-
     An 8b-parameter instruction-tuned LLM used for natural language understanding and generation tasks. In this project, it powers tasks such as prompt-based reasoning, summarization, answer generation, and other LLM-driven functionalities.
   license: Apache-2.0
@@ -36,7 +35,6 @@
 - id: ibm-granite/granite-4.1-8b
   name: Granite 4.1 8B
   default: true
-  title: granite-4.1-8b
   description: |-
     An 8b-parameter instruction-tuned LLM used for natural language understanding and generation tasks. In this project, it powers tasks such as prompt-based reasoning, summarization, answer generation, and other LLM-driven functionalities.
   license: Apache-2.0

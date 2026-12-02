@@ -315,7 +315,6 @@ type LiteLLMConfig struct {
 type Model struct {
 	ID             string     `yaml:"id" json:"id"`                   // full model name, e.g. "ibm-granite/granite-4.1-8b-fp8"
 	Default        bool       `yaml:"default" json:"default"`         // whether this is the default model for the provider
-	Title          string     `yaml:"title" json:"title"`             // short display name
 	Name           string     `yaml:"name" json:"name"`               // human-readable name
 	Description    string     `yaml:"description" json:"description"` // markdown description
 	License        string     `yaml:"license" json:"-"`               // e.g. "Apache-2.0"
