@@ -7,6 +7,7 @@ import (
 	appservice "github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/repository/application_service"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/deletion"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/deployment"
+	deploymentauth "github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/deployment/auth"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/worker"
 	dbrepo "github.com/project-ai-services/ai-services/internal/pkg/catalog/db/repository"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/validators"
@@ -63,6 +64,7 @@ func NewApplicationService(
 	connectorRepo dbrepo.ConnectorRepository,
 	datasourceSvc appservice.DatasourceConnector,
 	models deployment.ModelManager,
+	credentials deploymentauth.CredentialProvisioner,
 ) ApplicationServiceInterface {
 	if runtimeType != runtimeTypes.RuntimeTypePodman && runtimeType != runtimeTypes.RuntimeTypeOpenShift {
 		panic(fmt.Sprintf("unsupported runtime type %q", runtimeType))
@@ -82,8 +84,8 @@ func NewApplicationService(
 		ServiceDependencyRepo: serviceDependencyRepo,
 		Provider:              provider,
 		DeploymentPlanner:     deployment.NewDeploymentPlanner(provider, workers, models),
-		DeploymentExecutor:    deployment.NewDeploymentExecutor(provider, appRepo, serviceRepo, componentRepo, workers, models),
-		DeletionExecutor:      deletion.NewDeletionExecutor(appRepo, serviceRepo, componentRepo, serviceDependencyRepo),
+		DeploymentExecutor:    deployment.NewDeploymentExecutor(provider, appRepo, serviceRepo, componentRepo, workers, models).WithCredentialProvisioner(credentials),
+		DeletionExecutor:      deletion.NewDeletionExecutor(appRepo, serviceRepo, componentRepo, serviceDependencyRepo).WithCredentialRevoker(credentials),
 		Validator:             validator,
 		DeploymentRegistry:    appservice.NewDeploymentRegistry(),
 		Workers:               workers,
