@@ -34,6 +34,7 @@ import (
 	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/status"
 
+	"github.com/project-ai-services/ai-services/internal/pkg/catalog/catalogns"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 	"github.com/project-ai-services/ai-services/internal/pkg/proxy"
 	"github.com/project-ai-services/ai-services/internal/pkg/runtime"
@@ -226,13 +227,14 @@ func registerInto(ctx context.Context, opts workertypes.GrpcStreamOptions, rt ty
 // registerMetadata collects metadata sent during worker registration.
 //
 // An OpenShift worker with Caddy reports the host its Route was assigned (ingressHost), reached on
-// the router's port. A Podman worker reports its DOMAIN_SUFFIX and private ingress port, from which
+// the router's port, and its namespace, which scopes its Caddy Service. A Podman worker reports its DOMAIN_SUFFIX and private ingress port, from which
 // the control plane builds <name>.<suffix>.
 func registerMetadata(ctx context.Context, rt types.RuntimeType, ingressHost string) map[string]string {
 	if rt == types.RuntimeTypeOpenShift {
 		meta := map[string]string{}
 		if ingressHost != "" {
 			meta[workerconstants.MetaKeyClusterHost] = ingressHost
+			meta[workerconstants.MetaKeyNamespace] = catalogns.Get()
 			meta[workerconstants.MetaKeyPrivateIngressPort] = strconv.Itoa(workerconstants.OpenShiftRoutePort)
 		}
 

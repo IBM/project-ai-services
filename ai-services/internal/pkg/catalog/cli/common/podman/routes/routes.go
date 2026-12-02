@@ -16,7 +16,7 @@ import (
 // on each remote worker when it connects. Registering an existing route is a no-op, so this is safe
 // on reconfigure.
 func RegisterLiteLLMIngress(ctx context.Context, caddyCtx *caddy.Context, routeInfos []caddy.TemplateRouteInfo) error {
-	upstream, err := liteLLMUpstream(routeInfos)
+	upstream, err := routeUpstream(routeInfos, catalogconstants.ModelGatewayRouteID)
 	if err != nil {
 		return err
 	}
@@ -38,8 +38,39 @@ func RegisterLiteLLMIngress(ctx context.Context, caddyCtx *caddy.Context, routeI
 	return nil
 }
 
-// liteLLMUpstream returns the "pod:port" of the LiteLLM pod, taken from its model-gateway route.
-func liteLLMUpstream(routeInfos []caddy.TemplateRouteInfo) (string, error) {
+// RegisterCatalogAuthIngress exposes the catalog's service-auth endpoints (JWKS, code exchange and
+// service-credential token) on the control-plane Caddy's private mTLS ingress, so services on a
+// remote worker reach the catalog without a public catalog-api address or a CA bundle. Only the
+// exact (method, path) pairs in proxy.CatalogAuthRules are routed. The worker gateway registers the
+// matching egress route on each remote worker when it connects. Registering an existing route is
+// a no-op, so this is safe on reconfigure.
+func RegisterCatalogAuthIngress(ctx context.Context, caddyCtx *caddy.Context, routeInfos []caddy.TemplateRouteInfo) error {
+	upstream, err := routeUpstream(routeInfos, catalogconstants.CatalogAPIRouteID)
+	if err != nil {
+		return err
+	}
+
+	proxyManager, err := caddyCtx.CreateProxyManager(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to create proxy manager: %w", err)
+	}
+
+	if err := proxyManager.RegisterIngressRoute(ctx, proxy.IngressRoute{
+		ID:           workerconstants.CatalogAuthIngressRouteID,
+		PathPrefix:   workerconstants.CatalogAuthPathPrefix,
+		Upstream:     upstream,
+		Terminal:     true,
+		AllowedRules: proxy.CatalogAuthRules,
+	}); err != nil {
+		return fmt.Errorf("failed to register catalog-auth ingress route: %w", err)
+	}
+
+	return nil
+}
+
+// routeUpstream returns the "pod:port" of the route with the given ID, taken from the pod
+// templates' routes annotations.
+func routeUpstream(routeInfos []caddy.TemplateRouteInfo, routeID string) (string, error) {
 	for _, info := range routeInfos {
 		routes, err := proxy.BuildRoutesFromAnnotation(info.RoutesAnnotation, info.PodName)
 		if err != nil {
@@ -47,11 +78,11 @@ func liteLLMUpstream(routeInfos []caddy.TemplateRouteInfo) (string, error) {
 		}
 
 		for _, r := range routes {
-			if r.ID == catalogconstants.ModelGatewayRouteID {
+			if r.ID == routeID {
 				return r.Upstream, nil
 			}
 		}
 	}
 
-	return "", fmt.Errorf("no %q route found in the catalog templates", catalogconstants.ModelGatewayRouteID)
+	return "", fmt.Errorf("no %q route found in the catalog templates", routeID)
 }
