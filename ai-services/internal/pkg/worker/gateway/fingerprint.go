@@ -15,14 +15,11 @@ import (
 // gateway's leaf server certificate (the one presented to workers during TLS).
 // Operators hand it to a new worker together with the bootstrap token so the
 // worker can authenticate the gateway before sending the token.
+//
+// The certificate is located the same way the gateway locates it when loading
+// its PKI: under GATEWAY_PKI_DIR, defaulting to workerconstants.GatewayPKIDir.
 func ServerCertFingerprint() (string, error) {
-	return serverCertFingerprintIn(utils.GetEnv("GATEWAY_PKI_DIR", workerconstants.GatewayPKIDir))
-}
-
-// serverCertFingerprintIn is ServerCertFingerprint for an explicit PKI directory. It locates
-// server.crt the same way the gateway does when it loads its PKI.
-func serverCertFingerprintIn(pkiDir string) (string, error) {
-	_, _, _, srvCrt := pkiPaths(pkiDir)
+	_, _, _, srvCrt := pkiPaths(utils.GetEnv("GATEWAY_PKI_DIR", workerconstants.GatewayPKIDir))
 
 	return certFileFingerprint(srvCrt)
 }

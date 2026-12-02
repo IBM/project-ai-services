@@ -59,13 +59,14 @@ func TestCertFileFingerprint(t *testing.T) {
 
 // The gateway writes its certificates under public/ (see writePKIFiles). The fingerprint must be read
 // from there, and must equal what a worker sees in the TLS handshake.
-func TestServerCertFingerprintIn_MatchesGatewayPKILayout(t *testing.T) {
+func TestServerCertFingerprint_MatchesGatewayPKILayout(t *testing.T) {
 	ctx := context.Background()
 	t.Setenv(workerconstants.MTLSEncryptionKeyEnv, "test-encryption-key")
 	t.Setenv("DOMAIN_SUFFIX", "example.com")
 
 	t.Run("freshly generated PKI keeps server.crt under public/", func(t *testing.T) {
 		dir := t.TempDir()
+		t.Setenv("GATEWAY_PKI_DIR", dir)
 
 		pki, err := loadOrGeneratePKI(ctx, dir, types.RuntimeTypePodman)
 		require.NoError(t, err)
@@ -75,13 +76,14 @@ func TestServerCertFingerprintIn_MatchesGatewayPKILayout(t *testing.T) {
 
 		sum := sha256.Sum256(pki.serverCert.Certificate[0])
 
-		got, err := serverCertFingerprintIn(dir)
+		got, err := ServerCertFingerprint()
 		require.NoError(t, err)
 		assert.Equal(t, hex.EncodeToString(sum[:]), got)
 	})
 
 	t.Run("legacy layout with server.crt at the PKI root", func(t *testing.T) {
 		dir := t.TempDir()
+		t.Setenv("GATEWAY_PKI_DIR", dir)
 
 		caKey, caCert, caDER, err := generateCA()
 		require.NoError(t, err)
@@ -94,13 +96,15 @@ func TestServerCertFingerprintIn_MatchesGatewayPKILayout(t *testing.T) {
 
 		sum := sha256.Sum256(srvDER)
 
-		got, err := serverCertFingerprintIn(dir)
+		got, err := ServerCertFingerprint()
 		require.NoError(t, err)
 		assert.Equal(t, hex.EncodeToString(sum[:]), got)
 	})
 
 	t.Run("no PKI yet", func(t *testing.T) {
-		_, err := serverCertFingerprintIn(t.TempDir())
+		t.Setenv("GATEWAY_PKI_DIR", t.TempDir())
+
+		_, err := ServerCertFingerprint()
 		require.Error(t, err)
 	})
 }
