@@ -118,7 +118,7 @@ func (c *ModelClient) DeleteModel(ctx context.Context, id string) (*models.Delet
 		return nil, &HTTPError{StatusCode: resp.StatusCode(), Message: utils.ParseErrorResponse(resp)}
 	}
 
-	if resp.StatusCode() == http.StatusNoContent || len(resp.Body()) == 0 {
+	if resp.StatusCode() == http.StatusNoContent {
 		return nil, nil //nolint:nilnil // a nil response signals a synchronous (remote) delete
 	}
 
