@@ -98,7 +98,7 @@ func initRegisterFlags(cmd *cobra.Command, opts *registerOptions) {
 	cmd.Flags().StringVarP(&opts.componentType, "type", "t", "", "Component type: llm, embedding, reranker (required)")
 	cmd.Flags().StringVarP(&opts.provider, "provider", "p", "", "Backend provider: vllm-cpu, vllm-spyre, watsonx, hosted_vllm (required)")
 	cmd.Flags().StringVar(&opts.model, "model", "", "Model identifier from catalog (e.g. ibm-granite/granite-3.3-8b-instruct) (required)")
-	cmd.Flags().StringVar(&opts.profile, "profile", "", "Hardware profile ID (e.g. compact-4k) — required for local models")
+	cmd.Flags().StringVar(&opts.profile, "profile", "", "Hardware profile ID (e.g. compact-4k) — optional, local models only")
 	cmd.Flags().StringVar(&opts.deploymentType, "deployment-type", "", "Deployment type: local, remote (default: local or inferred from provider)")
 	cmd.Flags().StringVar(&opts.worker, "worker", "", "Target worker name to deploy to (optional, local models only)")
 	cmd.Flags().StringVar(&opts.apiKey, "api-key", "", "API key for model authentication (optional)")
@@ -156,10 +156,6 @@ func resolveDeploymentType(opts registerOptions) (string, error) {
 
 func validateDeploymentFlags(depType string, opts registerOptions) error {
 	if depType == catalogClient.ModelDeploymentLocal {
-		if opts.profile == "" {
-			return errors.New("flag \"--profile\" is required for local models")
-		}
-
 		return nil
 	}
 

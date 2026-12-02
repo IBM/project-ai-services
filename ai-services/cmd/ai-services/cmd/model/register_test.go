@@ -65,7 +65,7 @@ func TestBuildCreateModelRequest_Local(t *testing.T) {
 	assert.Equal(t, "secret-key", req.Params["apiKey"])
 }
 
-func TestBuildCreateModelRequest_Local_MissingProfile(t *testing.T) {
+func TestBuildCreateModelRequest_Local_NoProfile(t *testing.T) {
 	opts := registerOptions{
 		name:          "granite-llm",
 		componentType: "llm",
@@ -73,9 +73,10 @@ func TestBuildCreateModelRequest_Local_MissingProfile(t *testing.T) {
 		model:         "ibm-granite/granite-3.3-8b-instruct",
 	}
 
-	_, err := buildCreateModelRequest(opts)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), `"--profile" is required for local models`)
+	req, err := buildCreateModelRequest(opts)
+	require.NoError(t, err)
+	assert.Equal(t, catalogClient.ModelDeploymentLocal, req.DeploymentType)
+	assert.Empty(t, req.Profile)
 }
 
 func TestBuildCreateModelRequest_Remote(t *testing.T) {
