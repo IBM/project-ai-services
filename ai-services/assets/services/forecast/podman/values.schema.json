@@ -52,7 +52,7 @@
         "retrainOnNewData": {
           "type": "boolean",
           "title": "Retrain model when new data is added",
-          "description": "Keep forecasts current by retraining the model when new data is added to your table. Retrained models become active, but earlier versions are kept for reverting.",
+          "description": "Retrained models become active, but earlier versions are kept for reverting.",
           "default": true,
           "x-ui-only": true,
           "x-ui-controls": "schedule",
