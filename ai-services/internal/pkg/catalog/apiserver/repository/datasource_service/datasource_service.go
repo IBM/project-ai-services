@@ -8,7 +8,6 @@ import (
 	"maps"
 	"net/http"
 	"slices"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog"
@@ -28,8 +27,6 @@ import (
 )
 
 const (
-	// defaultQueryTimeout bounds the remote execution time for datasource data queries.
-	defaultQueryTimeout = 10 * time.Second
 	// ErrMsgDatasourceNameExists is returned when a connector with the given name already exists.
 	ErrMsgDatasourceNameExists = "Datasource with name %q already exists"
 )
@@ -1546,14 +1543,15 @@ func (s *DatasourceService) buildApplicationDatasourceItem(connectorID uuid.UUID
 func (s *DatasourceService) GetDatasourceData(
 	ctx context.Context,
 	datasourceID uuid.UUID,
-	queryParams map[string]string,
+	req apimodels.DatasourceDataRequest,
 ) (*apimodels.DatasourceDataResponse, error) {
-	conn, err := s.connectorRepo.GetByID(ctx, datasourceID, true)
-	if err != nil || conn == nil {
-		return nil, &ValidationError{
-			Code:    http.StatusNotFound,
-			Message: fmt.Sprintf("Datasource %q not found", datasourceID),
-		}
+	conn, err := s.loadConnector(ctx, datasourceID)
+	if err != nil {
+		return nil, err
+	}
+
+	if req.CreatedBy != "" && conn.CreatedBy != req.CreatedBy {
+		return nil, validators.Forbidden("user does not own this datasource")
 	}
 
 	dataProvider, ok := s.dataProviders[conn.Provider]
@@ -1564,7 +1562,7 @@ func (s *DatasourceService) GetDatasourceData(
 		}
 	}
 
-	if err := dataProvider.ValidateDataRequest(ctx, queryParams); err != nil {
+	if err := dataProvider.ValidateDataRequest(ctx, req); err != nil {
 		return nil, err
 	}
 
@@ -1573,10 +1571,10 @@ func (s *DatasourceService) GetDatasourceData(
 		return nil, fmt.Errorf("failed to decrypt connection metadata: %w", err)
 	}
 
-	ctxTimeout, cancel := context.WithTimeout(ctx, defaultQueryTimeout)
+	ctxTimeout, cancel := context.WithTimeout(ctx, connectionTestTimeout)
 	defer cancel()
 
-	result, err := dataProvider.FetchData(ctxTimeout, decryptedParams, queryParams)
+	result, err := dataProvider.FetchData(ctxTimeout, decryptedParams, req)
 	if err != nil {
 		return nil, err
 	}
@@ -1584,7 +1582,7 @@ func (s *DatasourceService) GetDatasourceData(
 	return &apimodels.DatasourceDataResponse{
 		DatasourceID: conn.ID,
 		Provider:     conn.Provider,
-		Type:         queryParams["type"],
+		Type:         req.Type,
 		Metadata:     result.Metadata,
 		Data:         result.Data,
 	}, nil

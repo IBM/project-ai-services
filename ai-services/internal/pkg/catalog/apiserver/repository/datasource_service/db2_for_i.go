@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"reflect"
 	"strings"
 	"sync"
-	"unsafe"
 
 	mapepire "github.com/Mapepire-IBMi/mapepire-go"
 	"github.com/gorilla/websocket"
+	apimodels "github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/models"
+	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 )
 
 const (
@@ -34,6 +36,10 @@ const (
 	typeColumns = "columns"
 	// maxQueryRowsLimit is the maximum rows fetched per query from Mapepire.
 	maxQueryRowsLimit = 1000
+	// errMsgDataQueryTimeout is returned when a datasource data query exceeds its time limit.
+	errMsgDataQueryTimeout = "Datasource query timed out"
+	// errMsgDb2ForITypeInvalid is returned when the requested data type is not supported by Db2 for i.
+	errMsgDb2ForITypeInvalid = "Invalid type %q: supported types for 'db2_for_i' are [tables, columns]"
 )
 
 // mapepireDialerMu synchronizes custom TLS configuration changes applied to websocket.DefaultDialer.
@@ -241,8 +247,8 @@ func NewDb2ForIDataProvider() DatasourceDataProvider {
 }
 
 // ValidateDataRequest performs provider-level validation for query parameters.
-func (p *db2ForIDataProvider) ValidateDataRequest(_ context.Context, queryParams map[string]string) error {
-	typeParam := strings.TrimSpace(queryParams["type"])
+func (p *db2ForIDataProvider) ValidateDataRequest(_ context.Context, req apimodels.DatasourceDataRequest) error {
+	typeParam := strings.TrimSpace(req.Type)
 	if typeParam == "" {
 		return &ValidationError{
 			Code:    http.StatusBadRequest,
@@ -253,12 +259,12 @@ func (p *db2ForIDataProvider) ValidateDataRequest(_ context.Context, queryParams
 	if typeParam != typeTables && typeParam != typeColumns {
 		return &ValidationError{
 			Code:    http.StatusBadRequest,
-			Message: fmt.Sprintf("Invalid type %q: supported types for 'db2_for_i' are [tables, columns]", typeParam),
+			Message: fmt.Sprintf(errMsgDb2ForITypeInvalid, typeParam),
 		}
 	}
 
 	if typeParam == typeColumns {
-		tableParam := strings.TrimSpace(queryParams["table"])
+		tableParam := strings.TrimSpace(req.Table)
 		if tableParam == "" {
 			return &ValidationError{
 				Code:    http.StatusBadRequest,
@@ -271,44 +277,62 @@ func (p *db2ForIDataProvider) ValidateDataRequest(_ context.Context, queryParams
 }
 
 // FetchData executes the data query against Db2 for i using Mapepire.
-func (p *db2ForIDataProvider) FetchData(ctx context.Context, params map[string]any, queryParams map[string]string) (*DataResult, error) {
+func (p *db2ForIDataProvider) FetchData(ctx context.Context, params map[string]any, req apimodels.DatasourceDataRequest) (*DataResult, error) {
 	if ctx.Err() != nil {
 		return nil, &ValidationError{
 			Code:    http.StatusGatewayTimeout,
-			Message: "Datasource query timed out after 10s",
+			Message: errMsgDataQueryTimeout,
 		}
 	}
 
 	job, database, err := openDb2ForIConnection(ctx, params)
 	if err != nil {
+		logger.ErrorfCtx(ctx, "failed to connect to IBM Db2 for i: %v", err)
+
 		return nil, &ValidationError{
 			Code:    http.StatusUnprocessableEntity,
-			Message: fmt.Sprintf("Failed to connect to IBM Db2 for i: %v", err),
+			Message: "Failed to connect to IBM Db2 for i",
 		}
 	}
 	defer func() { _ = job.Close() }()
 
 	schema := strings.ToUpper(strings.TrimSpace(database))
 
-	dataType := strings.TrimSpace(queryParams["type"])
+	dataType := strings.TrimSpace(req.Type)
 	switch dataType {
 	case typeTables:
 		return fetchDb2ForITables(ctx, job, schema)
 	case typeColumns:
-		return fetchDb2ForIColumns(ctx, job, schema, queryParams["table"])
+		return fetchDb2ForIColumns(ctx, job, schema, req.Table)
 	default:
 		return nil, &ValidationError{
 			Code:    http.StatusBadRequest,
-			Message: fmt.Sprintf("Invalid type %q: supported types for 'db2_for_i' are [tables, columns]", dataType),
+			Message: fmt.Sprintf(errMsgDb2ForITypeInvalid, dataType),
 		}
 	}
 }
 
-// getColumnDataValue extracts the underlying decoded value from mapepire.ColumnData.
-// ColumnData embeds `any` as an unexported field; accessing it via unsafe.Pointer
-// retrieves the decoded JSON value directly without a wasteful and broken json roundtrip.
+// getColumnDataValue extracts the decoded value held by mapepire.ColumnData. The SDK stores it in
+// an unexported embedded field, so it is read through reflection, which allows reading (not
+// modifying) unexported fields of basic kinds.
 func getColumnDataValue(col mapepire.ColumnData) any {
-	return *(*any)(unsafe.Pointer(&col))
+	field := reflect.ValueOf(col).Field(0)
+	if field.IsNil() {
+		return nil
+	}
+
+	value := field.Elem()
+
+	switch value.Kind() {
+	case reflect.String:
+		return value.String()
+	case reflect.Float64:
+		return value.Float()
+	case reflect.Bool:
+		return value.Bool()
+	default:
+		return fmt.Sprint(value)
+	}
 }
 
 // convertMapepireRows converts mapepire.ColumnData row maps into standard map[string]any rows.
@@ -342,16 +366,20 @@ func executeDb2ForIQuery(ctx context.Context, job *mapepire.SQLJob, query string
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "timed out") {
 			return nil, &ValidationError{
 				Code:    http.StatusGatewayTimeout,
-				Message: "Datasource query timed out after 10s",
+				Message: errMsgDataQueryTimeout,
 			}
 		}
 
+		logger.ErrorfCtx(ctx, "Db2 for i query failed: %v", err)
+
 		return nil, &ValidationError{
 			Code:    http.StatusUnprocessableEntity,
-			Message: fmt.Sprintf("Database query failed: %v", err),
+			Message: "Database query failed",
 		}
 	}
 	if res == nil || !res.Success {
+		logger.ErrorfCtx(ctx, "Db2 for i query reported success = false")
+
 		return nil, &ValidationError{
 			Code:    http.StatusUnprocessableEntity,
 			Message: "Database query reported failure",

@@ -138,7 +138,7 @@ func (m *mockDatasourceServiceForAuth) GetApplicationDatasource(_ context.Contex
 	return nil, nil
 }
 
-func (m *mockDatasourceServiceForAuth) GetDatasourceData(_ context.Context, _ uuid.UUID, _ map[string]string) (*apimodels.DatasourceDataResponse, error) {
+func (m *mockDatasourceServiceForAuth) GetDatasourceData(_ context.Context, _ uuid.UUID, _ apimodels.DatasourceDataRequest) (*apimodels.DatasourceDataResponse, error) {
 	return nil, nil
 }
 

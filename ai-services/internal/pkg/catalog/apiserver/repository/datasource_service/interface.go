@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"strings"
+
+	apimodels "github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/models"
 )
 
 // ConnectionCheckType identifies which phase of the connection test failed.
@@ -44,8 +46,8 @@ type ConnectionTester interface {
 
 // DataResult wraps the retrieved data payload and optional metadata.
 type DataResult struct {
-	Metadata map[string]any `json:"metadata,omitempty"`
-	Data     any            `json:"data"`
+	Metadata map[string]any
+	Data     any
 }
 
 // DatasourceDataProvider is an optional interface implemented by datasource providers
@@ -53,10 +55,10 @@ type DataResult struct {
 type DatasourceDataProvider interface {
 	// ValidateDataRequest performs provider-level validation for query parameters.
 	// Returns a *ValidationError (e.g. 400 Bad Request) if parameters are missing or invalid.
-	ValidateDataRequest(ctx context.Context, queryParams map[string]string) error
+	ValidateDataRequest(ctx context.Context, req apimodels.DatasourceDataRequest) error
 
 	// FetchData executes the query against the datasource using decrypted connection params.
-	FetchData(ctx context.Context, params map[string]any, queryParams map[string]string) (*DataResult, error)
+	FetchData(ctx context.Context, params map[string]any, req apimodels.DatasourceDataRequest) (*DataResult, error)
 }
 
 // Made with Bob

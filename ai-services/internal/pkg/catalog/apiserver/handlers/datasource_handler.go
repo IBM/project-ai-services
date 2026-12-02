@@ -130,7 +130,7 @@ func (h *DatasourceHandler) GetDatasource(c *gin.Context) {
 // GetDatasourceData godoc
 //
 //	@Summary		Fetch datasource details or schema metadata
-//	@Description	Queries a datasource connector dynamically for live data or schema metadata (e.g. tables, columns) without exposing credentials. Supported types depend on the provider.
+//	@Description	Queries a datasource connector dynamically for live data or schema metadata (e.g. tables, columns) without exposing credentials. Supported types depend on the provider. Only the owner of the datasource may query it. At most 1000 rows are returned per query; larger results are truncated.
 //	@Tags			Datasources
 //	@Produce		json
 //	@Security		BearerAuth
@@ -140,6 +140,7 @@ func (h *DatasourceHandler) GetDatasource(c *gin.Context) {
 //	@Success		200		{object}	models.DatasourceDataResponse	"Datasource data"
 //	@Failure		400		{object}	ErrorResponse					"Invalid request parameters or unsupported provider"
 //	@Failure		401		{object}	ErrorResponse					"Unauthorized"
+//	@Failure		403		{object}	ErrorResponse					"Datasource is owned by another user"
 //	@Failure		404		{object}	ErrorResponse					"Datasource or table not found"
 //	@Failure		422		{object}	ErrorResponse					"Failed to connect to target datasource"
 //	@Failure		500		{object}	ErrorResponse					"Internal Server Error"
@@ -155,14 +156,28 @@ func (h *DatasourceHandler) GetDatasourceData(c *gin.Context) {
 		return
 	}
 
-	queryParams := make(map[string]string)
-	for k, v := range c.Request.URL.Query() {
-		if len(v) > 0 {
-			queryParams[k] = v[0]
-		}
+	var req models.DatasourceDataRequest
+	if err := c.ShouldBindQuery(&req); err != nil {
+		c.JSON(http.StatusBadRequest, ErrorResponse{
+			Error: "Invalid query parameters",
+		})
+
+		return
 	}
 
-	resp, err := h.datasourceSvc.GetDatasourceData(c.Request.Context(), id, queryParams)
+	// Extract authenticated user from context.
+	userID := c.GetString(middleware.CtxUserIDKey)
+	if userID == "" {
+		c.JSON(http.StatusUnauthorized, ErrorResponse{
+			Error: "Unauthorized: user ID not found in context",
+		})
+
+		return
+	}
+
+	req.CreatedBy = userID
+
+	resp, err := h.datasourceSvc.GetDatasourceData(c.Request.Context(), id, req)
 	if err != nil {
 		if valErr, ok := err.(*repository.ValidationError); ok {
 			c.JSON(valErr.Code, ErrorResponse{Error: valErr.Message})

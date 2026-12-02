@@ -2,6 +2,7 @@ package datasourceservice
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"testing"
@@ -342,26 +343,65 @@ type mockDataProviderForTest struct {
 	fetchErr    error
 }
 
-func (m *mockDataProviderForTest) ValidateDataRequest(_ context.Context, _ map[string]string) error {
+func (m *mockDataProviderForTest) ValidateDataRequest(_ context.Context, _ apimodels.DatasourceDataRequest) error {
 	return m.validateErr
 }
 
-func (m *mockDataProviderForTest) FetchData(_ context.Context, _ map[string]any, _ map[string]string) (*DataResult, error) {
+func (m *mockDataProviderForTest) FetchData(_ context.Context, _ map[string]any, _ apimodels.DatasourceDataRequest) (*DataResult, error) {
 	return m.fetchResult, m.fetchErr
 }
 
 func TestGetDatasourceData_NotFound(t *testing.T) {
 	svc := &DatasourceService{
-		connectorRepo: &mockConnectorRepoForData{conn: nil},
+		connectorRepo: &mockConnectorRepoForData{err: dbrepo.ErrConnectorNotFound},
 	}
 
-	resp, err := svc.GetDatasourceData(context.Background(), uuid.New(), map[string]string{"type": "tables"})
+	resp, err := svc.GetDatasourceData(context.Background(), uuid.New(), apimodels.DatasourceDataRequest{Type: "tables"})
 	assert.Nil(t, resp)
 	require.Error(t, err)
 
 	valErr, ok := err.(*ValidationError)
 	require.True(t, ok)
 	assert.Equal(t, http.StatusNotFound, valErr.Code)
+}
+
+func TestGetDatasourceData_RepoErrorIsNotMaskedAs404(t *testing.T) {
+	svc := &DatasourceService{
+		connectorRepo: &mockConnectorRepoForData{err: errors.New("db unavailable")},
+	}
+
+	resp, err := svc.GetDatasourceData(context.Background(), uuid.New(), apimodels.DatasourceDataRequest{Type: "tables"})
+	assert.Nil(t, resp)
+	require.Error(t, err)
+
+	var valErr *ValidationError
+	assert.False(t, errors.As(err, &valErr))
+	assert.Contains(t, err.Error(), "db unavailable")
+}
+
+func TestGetDatasourceData_OwnershipCheck(t *testing.T) {
+	dsID := uuid.New()
+	conn := &dbmodels.Connector{
+		ID:        dsID,
+		Provider:  catalogconstants.DatasourceProviderDb2ForI,
+		CreatedBy: "victim-user",
+	}
+
+	svc := &DatasourceService{
+		connectorRepo: &mockConnectorRepoForData{conn: conn},
+		dataProviders: map[string]DatasourceDataProvider{
+			catalogconstants.DatasourceProviderDb2ForI: &mockDataProviderForTest{},
+		},
+	}
+
+	resp, err := svc.GetDatasourceData(context.Background(), dsID, apimodels.DatasourceDataRequest{Type: "tables", CreatedBy: "attacker-user"})
+	assert.Nil(t, resp)
+	require.Error(t, err)
+
+	valErr, ok := err.(*ValidationError)
+	require.True(t, ok)
+	assert.Equal(t, http.StatusForbidden, valErr.Code)
+	assert.Equal(t, "user does not own this datasource", valErr.Message)
 }
 
 func TestGetDatasourceData_UnsupportedProvider(t *testing.T) {
@@ -376,7 +416,7 @@ func TestGetDatasourceData_UnsupportedProvider(t *testing.T) {
 		dataProviders: map[string]DatasourceDataProvider{},
 	}
 
-	resp, err := svc.GetDatasourceData(context.Background(), dsID, map[string]string{"type": "tables"})
+	resp, err := svc.GetDatasourceData(context.Background(), dsID, apimodels.DatasourceDataRequest{Type: "tables"})
 	assert.Nil(t, resp)
 	require.Error(t, err)
 
@@ -402,7 +442,7 @@ func TestGetDatasourceData_ValidationFailure(t *testing.T) {
 		},
 	}
 
-	resp, err := svc.GetDatasourceData(context.Background(), dsID, map[string]string{})
+	resp, err := svc.GetDatasourceData(context.Background(), dsID, apimodels.DatasourceDataRequest{})
 	assert.Nil(t, resp)
 	require.Error(t, err)
 
@@ -415,9 +455,10 @@ func TestGetDatasourceData_ValidationFailure(t *testing.T) {
 func TestGetDatasourceData_Success(t *testing.T) {
 	dsID := uuid.New()
 	conn := &dbmodels.Connector{
-		ID:       dsID,
-		Provider: catalogconstants.DatasourceProviderDb2ForI,
-		Metadata: map[string]any{},
+		ID:        dsID,
+		Provider:  catalogconstants.DatasourceProviderDb2ForI,
+		Metadata:  map[string]any{},
+		CreatedBy: "owner-user",
 	}
 
 	catProvider, err := catalog.NewCatalogProvider(nil)
@@ -440,7 +481,7 @@ func TestGetDatasourceData_Success(t *testing.T) {
 		},
 	}
 
-	resp, err := svc.GetDatasourceData(context.Background(), dsID, map[string]string{"type": "tables"})
+	resp, err := svc.GetDatasourceData(context.Background(), dsID, apimodels.DatasourceDataRequest{Type: "tables", CreatedBy: "owner-user"})
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 
@@ -455,7 +496,7 @@ func TestDb2ForIDataProvider_ValidateDataRequest(t *testing.T) {
 	provider := NewDb2ForIDataProvider()
 
 	// Missing type.
-	err := provider.ValidateDataRequest(context.Background(), map[string]string{})
+	err := provider.ValidateDataRequest(context.Background(), apimodels.DatasourceDataRequest{})
 	require.Error(t, err)
 	valErr, ok := err.(*ValidationError)
 	require.True(t, ok)
@@ -463,7 +504,7 @@ func TestDb2ForIDataProvider_ValidateDataRequest(t *testing.T) {
 	assert.Equal(t, "Query parameter 'type' is required", valErr.Message)
 
 	// Invalid type.
-	err = provider.ValidateDataRequest(context.Background(), map[string]string{"type": "indexes"})
+	err = provider.ValidateDataRequest(context.Background(), apimodels.DatasourceDataRequest{Type: "indexes"})
 	require.Error(t, err)
 	valErr, ok = err.(*ValidationError)
 	require.True(t, ok)
@@ -471,11 +512,11 @@ func TestDb2ForIDataProvider_ValidateDataRequest(t *testing.T) {
 	assert.Contains(t, valErr.Message, "supported types for 'db2_for_i' are [tables, columns]")
 
 	// Valid tables.
-	err = provider.ValidateDataRequest(context.Background(), map[string]string{"type": "tables"})
+	err = provider.ValidateDataRequest(context.Background(), apimodels.DatasourceDataRequest{Type: "tables", CreatedBy: "owner-user"})
 	require.NoError(t, err)
 
 	// Columns missing table.
-	err = provider.ValidateDataRequest(context.Background(), map[string]string{"type": "columns"})
+	err = provider.ValidateDataRequest(context.Background(), apimodels.DatasourceDataRequest{Type: "columns"})
 	require.Error(t, err)
 	valErr, ok = err.(*ValidationError)
 	require.True(t, ok)
@@ -483,7 +524,7 @@ func TestDb2ForIDataProvider_ValidateDataRequest(t *testing.T) {
 	assert.Equal(t, "Parameter 'table' is required when type is 'columns'", valErr.Message)
 
 	// Columns with table.
-	err = provider.ValidateDataRequest(context.Background(), map[string]string{"type": "columns", "table": "ORDERS"})
+	err = provider.ValidateDataRequest(context.Background(), apimodels.DatasourceDataRequest{Type: "columns", Table: "ORDERS"})
 	require.NoError(t, err)
 }
 
