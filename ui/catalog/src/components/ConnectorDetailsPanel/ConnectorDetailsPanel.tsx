@@ -44,7 +44,10 @@ import {
   isRequiredWhenVisible,
 } from "@/components/AddDataSourceModal/schemaUtils";
 import type { ConnectorField } from "@/components/AddDataSourceModal/schemaUtils";
-import type { UpdateDataSourceAuthRequest } from "@/types/api.types";
+import type {
+  ConnectorApplication,
+  UpdateDataSourceAuthRequest,
+} from "@/types/api.types";
 import ConnectorFieldLabel from "@/components/AddDataSourceModal/ConnectorFieldLabel";
 import { normalizePrivateKey } from "@/components/AddDataSourceModal/datasourceTransform";
 import { calculateUptime } from "@/utils/time";
@@ -70,10 +73,28 @@ const SECTION_ORDER = [
   "Services",
 ] as const;
 
-const SERVICES_HEADERS = [
-  { key: "name", header: "Name" },
-  { key: "last_sync", header: "Last sync" },
-];
+// Matches the "last activity" timestamp a service reports, e.g. last_sync_at, last_trained_at
+const LAST_ACTIVITY_KEY = /^last_.+_at$/;
+
+// Finds the app's last-activity timestamp in its service_details
+function getLastActivity(app: ConnectorApplication): {
+  key: string;
+  value: string | null;
+} {
+  const details = app.service_details ?? {};
+  const key = Object.keys(details).find((k) => LAST_ACTIVITY_KEY.test(k));
+  if (key) {
+    const value = details[key];
+    return { key, value: typeof value === "string" ? value : null };
+  }
+  return { key: "last_sync_at", value: null };
+}
+
+// Turns "last_trained_at" into the column label "Last trained"
+function lastActivityLabel(key: string): string {
+  const words = key.replace(/_at$/, "").replace(/_/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
 
 const ConnectorDetailsPanel = ({
   open,
@@ -538,14 +559,22 @@ const ConnectorDetailsPanel = ({
     // Build rows for Carbon DataTable
     // app_type is carried on each row for custom cell rendering;
     // it is not in SERVICES_HEADERS so it won't produce its own column.
-    const rows = applications.map((app) => ({
+    const activities = applications.map(getLastActivity);
+    const rows = applications.map((app, index) => ({
       id: app.id,
       name: app.name,
       app_type: app.type,
-      last_sync: app.last_sync_at
-        ? `${calculateUptime(app.last_sync_at)} ago`
+      last_sync: activities[index].value
+        ? `${calculateUptime(activities[index].value)} ago`
         : (app.sync_status ?? "—"),
     }));
+    const servicesHeaders = [
+      { key: "name", header: "Name" },
+      {
+        key: "last_sync",
+        header: lastActivityLabel(activities[0]?.key ?? "last_sync_at"),
+      },
+    ];
 
     return (
       <Section level={3} className={styles.section}>
@@ -562,7 +591,7 @@ const ConnectorDetailsPanel = ({
             subtitle="This data source has no connected services."
           />
         ) : (
-          <DataTable rows={rows} headers={SERVICES_HEADERS} size="sm">
+          <DataTable rows={rows} headers={servicesHeaders} size="sm">
             {({
               rows: tableRows,
               headers,

@@ -42,6 +42,8 @@ interface DeploymentDetailsProps {
   onNameUpdate?: (newName: string) => void;
   /** Pre-select a side-nav section when the panel opens */
   defaultSection?: "details" | "services" | "integration" | "datasources";
+  /** Opens the deploy flow for a service's catalog id (used by the data sources notice) */
+  onDeployService?: (catalogId: string) => void;
 }
 
 const DeploymentDetails = ({
@@ -50,6 +52,7 @@ const DeploymentDetails = ({
   deploymentSource,
   onNameUpdate,
   defaultSection = "details",
+  onDeployService,
 }: DeploymentDetailsProps) => {
   const [activeSection, setActiveSection] = useState(defaultSection);
   const [datasourceCount, setDatasourceCount] = useState<number | null>(null);
@@ -59,6 +62,7 @@ const DeploymentDetails = ({
   >(undefined);
   const {
     acceptsDatasource,
+    datasource,
     error: datasourceSupportError,
     clearError: clearDatasourceSupportError,
   } = useDeploymentDatasourceSupport(deploymentSource, deployedCatalogIds);
@@ -77,6 +81,12 @@ const DeploymentDetails = ({
   const [certifiedBy, setCertifiedBy] = useState<string | null>(null);
   const [workerInfo, setWorkerInfo] = useState<ApplicationWorker | null>(null);
   const [testAssistantUrl, setTestAssistantUrl] = useState<string | null>(null);
+  // A service that fixes its data source at deploy time lists what it built
+  // from it (e.g. "Forecast model") instead of managed data source connections.
+  const datasourceTabLabel =
+    datasource?.allow_connect === false
+      ? `${deployment.type} model`
+      : "Data sources";
   const isDigitalAssistant =
     deploymentSource === PAGE_TITLES.DIGITAL_ASSISTANTS;
 
@@ -418,7 +428,7 @@ const DeploymentDetails = ({
           { key: "services", label: "Services" },
           { key: "integration", label: "Integration endpoints" },
           ...(acceptsDatasource
-            ? [{ key: "datasources", label: "Data sources" }]
+            ? [{ key: "datasources", label: datasourceTabLabel }]
             : []),
         ]}
         activeKey={activeSection}
@@ -697,6 +707,16 @@ const DeploymentDetails = ({
           <ApplicationDatasourcesTable
             applicationId={deployment.id}
             onDatasourceCountChange={(count) => setDatasourceCount(count)}
+            datasource={datasource}
+            title={datasourceTabLabel}
+            serviceType={
+              isDigitalAssistant ? undefined : deployedCatalogIds?.[0]
+            }
+            onDeployService={
+              onDeployService && deployedCatalogIds?.[0]
+                ? () => onDeployService(deployedCatalogIds[0])
+                : undefined
+            }
           />
         )}
 

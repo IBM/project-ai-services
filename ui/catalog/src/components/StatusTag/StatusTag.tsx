@@ -94,6 +94,27 @@ const STATUS_CONFIG = {
     icon: ErrorFilled,
     className: styles.statusTagSecondary,
   },
+  // ── Model training statuses (forwarded by the service in upper case) ────────
+  accepted: {
+    tagType: "blue" as const,
+    icon: InProgress,
+    className: styles.statusTagInfo,
+  },
+  training: {
+    tagType: "blue" as const,
+    icon: InProgress,
+    className: styles.statusTagInfo,
+  },
+  trained: {
+    tagType: "green" as const,
+    icon: CheckmarkFilled,
+    className: styles.statusTagSuccess,
+  },
+  failed: {
+    tagType: "red" as const,
+    icon: ErrorFilled,
+    className: styles.statusTagError,
+  },
 } as const;
 
 const DEFAULT_STATUS_CONFIG = {
@@ -107,10 +128,18 @@ interface StatusTagProps {
   className?: string;
 }
 
+// Services may forward statuses in capitals (e.g. "TRAINED"); show them as "Trained"
+const toDisplayStatus = (status: string): string =>
+  status.length > 1 && status === status.toUpperCase()
+    ? status.charAt(0) + status.slice(1).toLowerCase()
+    : status;
+
 // Renders a status as a colour-coded Carbon tag with an icon
 const StatusTag = ({ status, className }: StatusTagProps) => {
+  // Exact match first; services may forward the same status in a different case
   const config =
     STATUS_CONFIG[status as keyof typeof STATUS_CONFIG] ??
+    STATUS_CONFIG[status.toLowerCase() as keyof typeof STATUS_CONFIG] ??
     DEFAULT_STATUS_CONFIG;
 
   return (
@@ -122,7 +151,7 @@ const StatusTag = ({ status, className }: StatusTagProps) => {
         className ? `${config.className} ${className}` : config.className
       }
     >
-      {status}
+      {toDisplayStatus(status)}
     </Tag>
   );
 };

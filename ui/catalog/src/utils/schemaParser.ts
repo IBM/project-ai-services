@@ -1,10 +1,21 @@
-import type { JSONSchema, SchemaProperty } from "@/types/api.types";
+import type {
+  DatasourceDataSpec,
+  JSONSchema,
+  SchemaProperty,
+} from "@/types/api.types";
 
 export interface ParsedField {
   key: string;
   label: string;
   description?: string;
-  type: "text" | "password" | "number" | "boolean" | "dropdown" | "textarea";
+  type:
+    | "text"
+    | "password"
+    | "number"
+    | "boolean"
+    | "dropdown"
+    | "textarea"
+    | "array";
   defaultValue?: unknown;
   options?: Array<{ id: string; text: string; description?: string }>;
   validation?: {
@@ -19,6 +30,49 @@ export interface ParsedField {
   uiOnly?: boolean;
   controls?: string;
   controlledBy?: string;
+  /** True when the schema marks this field for the data-source step (x-ui-datasource-param). */
+  datasourceParam?: boolean;
+  /** Where the field's options are loaded from (x-datasource-data). */
+  datasourceData?: DatasourceDataSpec;
+}
+
+// Returns the schema fields marked x-ui-datasource-param (rendered on the data-source step)
+export function getDatasourceFields(schema: JSONSchema | null): ParsedField[] {
+  if (!schema) return [];
+  return parseSchema(schema).filter((field) => field.datasourceParam);
+}
+
+// Returns a copy of the schema without x-ui-datasource-param properties, so the configure step ignores them
+export function omitDatasourceParams(
+  schema: JSONSchema | null,
+): JSONSchema | null {
+  if (!schema?.properties) return schema;
+
+  const keep = (
+    properties: Record<string, SchemaProperty | undefined>,
+    required: string[] | undefined,
+  ) => {
+    const kept: Record<string, SchemaProperty | undefined> = {};
+    for (const [key, property] of Object.entries(properties)) {
+      if (!property?.["x-ui-datasource-param"]) kept[key] = property;
+    }
+    return {
+      properties: kept,
+      required: required?.filter((key) => key in kept),
+    };
+  };
+
+  const top = keep(schema.properties, schema.required);
+  const properties: Record<string, SchemaProperty | undefined> = {};
+  for (const [key, property] of Object.entries(top.properties)) {
+    if (property?.type === "object" && property.properties) {
+      const nested = keep(property.properties, property.required);
+      properties[key] = { ...property, ...nested };
+    } else {
+      properties[key] = property;
+    }
+  }
+  return { ...schema, properties, required: top.required };
 }
 
 // Parses a JSON Schema into a flat list of field definitions, recursively handling nested objects
@@ -79,7 +133,9 @@ function parseSchemaProperty(
     }));
   }
   // Handle format-based types
-  else if (property.format === "password") {
+  else if (property.type === "array") {
+    fieldType = "array";
+  } else if (property.format === "password") {
     fieldType = "password";
   } else if (property.format === "textarea" || property.type === "textarea") {
     fieldType = "textarea";
@@ -136,6 +192,8 @@ function parseSchemaProperty(
     uiOnly: property["x-ui-only"],
     controls: property["x-ui-controls"],
     controlledBy: property["x-ui-controlled-by"],
+    datasourceParam: property["x-ui-datasource-param"],
+    datasourceData: property["x-datasource-data"],
   };
 }
 
@@ -192,6 +250,7 @@ export function validateField(
     required &&
     (value === undefined ||
       value === null ||
+      (Array.isArray(value) && value.length === 0) ||
       (typeof value === "string" && value.trim() === ""))
   ) {
     return `Provide a valid ${lowerFirst(field.label)}`;
@@ -260,6 +319,8 @@ export function getFieldDefault(field: ParsedField): unknown {
       return false;
     case "number":
       return 0;
+    case "array":
+      return [];
     case "dropdown":
       return field.options?.[0]?.id || "";
     default:

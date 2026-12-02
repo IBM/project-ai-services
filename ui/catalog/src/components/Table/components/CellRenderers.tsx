@@ -46,8 +46,9 @@ export interface MessageCellProps extends SharedCellRendererProps {
   /**
    * Statuses that indicate a clean/healthy state — message is suppressed when
    * the row's status is in this list (or when the message is empty).
-   * Defaults to ["Running", "connected", "up to date"] — covers the deployments table
-   * (Running) and the connectors table (connected) and the application datasources table (up to date).
+   * Defaults to ["Running", "connected", "up to date", "TRAINED"] — covers the deployments table
+   * (Running), the connectors table (connected) and the application datasources table
+   * (up to date / TRAINED).
    */
   hideStatuses?: string[];
   /**
@@ -57,17 +58,23 @@ export interface MessageCellProps extends SharedCellRendererProps {
   errorStatuses?: string[];
 }
 
+// Case-insensitive status lookup, matching StatusTag (services may forward any case)
+const matchesStatus = (statuses: string[], status: string): boolean => {
+  const lower = status.toLowerCase();
+  return statuses.some((candidate) => candidate.toLowerCase() === lower);
+};
+
 export const MessageCell = ({
   value,
   rowData,
-  hideStatuses = ["Running", "connected", "up to date"],
-  errorStatuses = ["Error", "offline", "out of sync"],
+  hideStatuses = ["Running", "connected", "up to date", "TRAINED"],
+  errorStatuses = ["Error", "offline", "out of sync", "FAILED"],
 }: MessageCellProps) => {
   const message = String(value || "");
   const status = rowData?.status || "";
 
   // Hide message when the row is in a clean/healthy state or there is no message
-  if (hideStatuses.includes(status) || !message) {
+  if (matchesStatus(hideStatuses, status) || !message) {
     return <span></span>;
   }
 
@@ -75,7 +82,7 @@ export const MessageCell = ({
   let iconClassName: string;
 
   // Hard-failure statuses get the error icon; everything else gets the in-progress icon
-  if (errorStatuses.includes(status)) {
+  if (matchesStatus(errorStatuses, status)) {
     MessageIcon = ErrorFilled;
     iconClassName = sharedStyles.messageIconError;
   } else {

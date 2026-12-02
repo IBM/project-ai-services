@@ -140,6 +140,12 @@ const Services = () => {
         }}
         deploymentSource="Services"
         defaultSection={state.deploymentDefaultSection}
+        onDeployService={(catalogId) => {
+          // The deploy flow lives on the list view, so leave the details first
+          needsRefreshRef.current = true;
+          handleBackFromDetails();
+          handleDeploy(catalogId);
+        }}
         onNameUpdate={(newName) =>
           dispatch({
             type: "UPDATE_DEPLOYMENT_NAME",

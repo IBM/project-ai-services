@@ -19,14 +19,6 @@ interface CellRendererProps {
 
 type RendererFn = (props: CellRendererProps) => ReactElement | null;
 
-export const FilesCell = ({ value }: Pick<CellRendererProps, "value">) => (
-  <span>{String(value ?? "")}</span>
-);
-
-export const LastSyncCell = ({ value }: Pick<CellRendererProps, "value">) => (
-  <span>{String(value ?? "")}</span>
-);
-
 export const DeleteCell = ({ rowId, dispatch }: CellRendererProps) => (
   <Button
     hasIconOnly
@@ -42,8 +34,6 @@ export const DeleteCell = ({ rowId, dispatch }: CellRendererProps) => (
 
 export const CELL_RENDERERS: Record<string, RendererFn> = {
   status: StatusCell as RendererFn,
-  files: FilesCell as RendererFn,
-  last_sync: LastSyncCell as RendererFn,
   messages: MessageCell as RendererFn,
   actions: DeleteCell as RendererFn,
 };
