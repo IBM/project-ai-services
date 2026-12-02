@@ -29,6 +29,8 @@
 REPO_ROOT = os.path.abspath(os.path.join(config.main_dir, "..", "..", ".."))
 VENV = "hack/tilt/services/.venv"
 REQUIREMENTS = "hack/tilt/services/requirements.txt"
+# Installed on top of REQUIREMENTS for the forecast profile only: the training stack of a training run.
+FORECAST_REQUIREMENTS = "services/forecast/requirements.txt"
 
 # Default ports avoid browser-blocked (6000) and macOS AirPlay (5000, 7000) ports.
 #   llm        : needs the LLM model server (LLM_* env, CACHE_DIR)
@@ -224,29 +226,47 @@ def _service_env(ctx, name):
 
 
 def add_python_env(ctx):
-    # Created once. Picks the first Python >= 3.12 found unless --python_bin is given
-    # (the macOS system python3 3.9 is too old).
+    # Created once, with Python 3.12: the version of the service images (services/*/Containerfile). Some
+    # forecast pins (catboost==1.2.7) have no wheel for 3.13+. A venv of another version is recreated.
+    # Picks python3.12 unless --python_bin is given (the macOS system python3 3.9 is too old).
+    # The forecast profile also installs the training stack of services/forecast/requirements.txt, which the
+    # loader and worker subprocesses of a training run import. LightGBM needs libomp on macOS.
+    extra_req = FORECAST_REQUIREMENTS if ctx["profile"] == "forecast" else ""
+    deps = [os.path.join(REPO_ROOT, ctx["requirements"])]
+    if extra_req:
+        deps.append(os.path.join(REPO_ROOT, extra_req))
     local_resource(
         name="python-env",
         dir=REPO_ROOT,
         cmd="""
             set -e
+            IS_312='import sys; sys.exit(0 if sys.version_info[:2] == (3, 12) else 1)'
+            if [ -x {venv}/bin/python ] && ! {venv}/bin/python -c "$IS_312"; then
+                echo "{venv} is not Python 3.12: recreating it"
+                rm -rf {venv}
+            fi
             if [ ! -x {venv}/bin/python ]; then
                 PY="{py}"
                 if [ -z "$PY" ]; then
-                    for c in python3.12 python3.13 python3.14 python3; do
-                        if command -v "$c" >/dev/null 2>&1 && "$c" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)' >/dev/null 2>&1; then PY="$c"; break; fi
+                    for c in python3.12 python3; do
+                        if command -v "$c" >/dev/null 2>&1 && "$c" -c "$IS_312" >/dev/null 2>&1; then PY="$c"; break; fi
                     done
                 fi
-                if [ -z "$PY" ] || ! "$PY" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)'; then
-                    echo "ERROR: Python >= 3.12 is required; pass --python_bin=python3.12"
+                if [ -z "$PY" ] || ! "$PY" -c "$IS_312"; then
+                    echo "ERROR: Python 3.12 is required; pass --python_bin=python3.12 (brew install python@3.12)"
                     exit 1
                 fi
                 "$PY" -m venv {venv}
             fi
             {venv}/bin/pip install -q -r {req}
-        """.format(venv=ctx["venv"], py=ctx["python_bin"], req=ctx["requirements"]),
-        deps=[os.path.join(REPO_ROOT, ctx["requirements"])],
+            if [ -n "{extra}" ]; then
+                {venv}/bin/pip install -q --prefer-binary -r {extra}
+                if [ "$(uname)" = "Darwin" ] && [ ! -e /opt/homebrew/opt/libomp ] && [ ! -e /usr/local/opt/libomp ]; then
+                    echo "WARNING: libomp is missing, LightGBM cannot load without it: brew install libomp"
+                fi
+            fi
+        """.format(venv=ctx["venv"], py=ctx["python_bin"], req=ctx["requirements"], extra=extra_req),
+        deps=deps,
         labels=["setup"],
     )
 
