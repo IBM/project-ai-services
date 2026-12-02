@@ -294,6 +294,56 @@ func TestWaitForModelReady_Timeout(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "timeout waiting for model 'granite-llm' to be ready")
 }
+func TestWaitForModelReady_ClientErrorFailsFast(t *testing.T) {
+	origInterval, origTimeout := modelPollInterval, modelPollTimeout
+	modelPollInterval = 10 * time.Millisecond
+	modelPollTimeout = 5 * time.Second
+	t.Cleanup(func() {
+		modelPollInterval, modelPollTimeout = origInterval, origTimeout
+	})
+
+	setupRegisterServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"error":"model not found"}`))
+	})
+
+	client, err := catalogClient.NewModelClient(context.Background())
+	require.NoError(t, err)
+
+	start := time.Now()
+	err = waitForModelReady(context.Background(), client, "model-123", "granite-llm")
+	require.Error(t, err)
+	assert.Less(t, time.Since(start), modelPollTimeout)
+	assert.Contains(t, err.Error(), "failed to get status of model 'granite-llm'")
+	assert.NotContains(t, err.Error(), "timeout")
+
+	var httpErr *catalogClient.HTTPError
+	require.ErrorAs(t, err, &httpErr)
+	assert.Equal(t, http.StatusNotFound, httpErr.StatusCode)
+}
+
+func TestWaitForModelReady_TransientErrorReportedOnTimeout(t *testing.T) {
+	origInterval, origTimeout := modelPollInterval, modelPollTimeout
+	modelPollInterval = 10 * time.Millisecond
+	modelPollTimeout = 100 * time.Millisecond
+	t.Cleanup(func() {
+		modelPollInterval, modelPollTimeout = origInterval, origTimeout
+	})
+
+	setupRegisterServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"error":"boom"}`))
+	})
+
+	client, err := catalogClient.NewModelClient(context.Background())
+	require.NoError(t, err)
+	err = waitForModelReady(context.Background(), client, "model-123", "granite-llm")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "timeout waiting for model 'granite-llm' to be ready")
+	assert.Contains(t, err.Error(), "last error:")
+}
 
 func TestWaitForModelReady_ContextCancelled(t *testing.T) {
 	origInterval, origTimeout := modelPollInterval, modelPollTimeout

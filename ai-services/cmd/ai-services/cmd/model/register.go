@@ -230,32 +230,35 @@ func waitForModelReady(ctx context.Context, modelClient *catalogClient.ModelClie
 		Name:     fmt.Sprintf("model '%s'", name),
 	}
 
+	var lastErr error
+	aborted := false
+
 	err := cliUtils.PollUntil(ctx, opts, func(ctx context.Context) (bool, error) {
 		m, err := modelClient.GetModel(ctx, id)
 		if err != nil {
-			// Tolerate transient errors and keep polling.
-			return false, nil //nolint:nilerr
+			// Client errors (e.g. 401, 403, 404) will not resolve by retrying, so fail fast.
+			if cliUtils.IsPermanentPollError(err) {
+				aborted = true
+
+				return false, fmt.Errorf("failed to get status of model '%s': %w", name, err)
+			}
+
+			// Tolerate transient errors and keep polling, remembering the last one.
+			lastErr = err
+
+			return false, nil
 		}
 
 		s.UpdateMessage(fmt.Sprintf("%s (status: %s)", waitMsg, m.Status))
 
-		switch m.Status {
-		case catalogClient.ModelStatusRunning:
-			return true, nil
-		case catalogClient.ModelStatusError:
-			errMsg := m.Message
-			if errMsg == "" {
-				errMsg = "deployment failed"
-			}
-
-			return false, fmt.Errorf("model '%s' deployment failed: %s", name, errMsg)
-		case catalogClient.ModelStatusDeleting:
-			return false, fmt.Errorf("model '%s' is being deleted", name)
-		}
-
-		return false, nil
+		return evaluateModelStatus(name, m)
 	})
 	if err != nil {
+		// On timeout, surface the last transient error so the real cause is not hidden.
+		if !aborted && lastErr != nil && ctx.Err() == nil {
+			err = fmt.Errorf("%w (last error: %v)", err, lastErr)
+		}
+
 		s.Fail(fmt.Sprintf("Model '%s' registration failed: %v", name, err))
 
 		return err
@@ -264,6 +267,25 @@ func waitForModelReady(ctx context.Context, modelClient *catalogClient.ModelClie
 	s.Stop(fmt.Sprintf("Model '%s' is ready!", name))
 
 	return nil
+}
+
+// evaluateModelStatus maps a model status to the poll result: done, keep polling, or abort.
+func evaluateModelStatus(name string, m *catalogClient.ModelDetail) (bool, error) {
+	switch m.Status {
+	case catalogClient.ModelStatusRunning:
+		return true, nil
+	case catalogClient.ModelStatusError:
+		errMsg := m.Message
+		if errMsg == "" {
+			errMsg = "deployment failed"
+		}
+
+		return false, fmt.Errorf("model '%s' deployment failed: %s", name, errMsg)
+	case catalogClient.ModelStatusDeleting:
+		return false, fmt.Errorf("model '%s' is being deleted", name)
+	}
+
+	return false, nil
 }
 
 func registerError(name string, err error) error {
