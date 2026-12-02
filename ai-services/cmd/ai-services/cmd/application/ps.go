@@ -97,7 +97,7 @@ func renderApplicationPS(ctx context.Context, opts appTypes.ListOptions) error {
 	defer printer.CloseTableWriter()
 
 	// Set table headers and collapse indices based on output format
-	setApplicationPSTableHeaders(printer, opts.OutputWide)
+	cliUtils.SetPSTableHeaders(printer, "APPLICATION NAME", opts.OutputWide)
 
 	// Process each application ID
 	for _, app := range applicationList {
@@ -107,37 +107,11 @@ func renderApplicationPS(ctx context.Context, opts appTypes.ListOptions) error {
 			return fmt.Errorf("failed to fetch application: %w", err)
 		}
 
-		// Process services pods
-		for _, pod := range psResp.Services {
-			rows := cliUtils.BuildPodRowFromAPI(psResp.Name, psResp.WorkerName, psResp.Namespace, psResp.RuntimeType, pod, opts.OutputWide)
-			printer.AppendRow(rows...)
-		}
-
-		// Process components pods
-		for _, pod := range psResp.Components {
-			rows := cliUtils.BuildPodRowFromAPI(psResp.Name, psResp.WorkerName, psResp.Namespace, psResp.RuntimeType, pod, opts.OutputWide)
-			printer.AppendRow(rows...)
+		pods := append(psResp.Services, psResp.Components...)
+		for _, row := range cliUtils.BuildPSRows(psResp.Name, psResp.WorkerName, psResp.Namespace, psResp.RuntimeType, "", pods, opts.OutputWide) {
+			printer.AppendRow(row...)
 		}
 	}
 
 	return nil
-}
-
-// PS table column indices (shared across normal and wide output).
-const (
-	psColAppName   = 0
-	psColWorker    = 1
-	psColRuntime   = 2
-	psColNamespace = 3
-)
-
-// setApplicationPSTableHeaders sets the table headers and collapse indices based on output format.
-func setApplicationPSTableHeaders(printer *utils.Printer, outputWide bool) {
-	if outputWide {
-		printer.SetHeaders("APPLICATION NAME", "WORKER", "RUNTIME", "NAMESPACE", "POD ID", "POD NAME", "STATUS", "CREATED", "CONTAINERS")
-		printer.SetCollapseIndices(psColAppName, psColWorker, psColRuntime)
-	} else {
-		printer.SetHeaders("APPLICATION NAME", "WORKER", "RUNTIME", "NAMESPACE", "POD NAME", "STATUS")
-		printer.SetCollapseIndices(psColAppName, psColWorker, psColRuntime)
-	}
 }

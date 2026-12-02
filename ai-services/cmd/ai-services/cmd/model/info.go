@@ -10,7 +10,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/models"
 	catalogClient "github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
 	cliUtils "github.com/project-ai-services/ai-services/internal/pkg/cli/utils"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
@@ -66,7 +65,7 @@ func runInfo(ctx context.Context, name string) error {
 }
 
 // renderModelInfo formats the model detail as aligned key/value lines.
-func renderModelInfo(d *models.ModelDetail) string {
+func renderModelInfo(d *catalogClient.ModelDetail) string {
 	var b strings.Builder
 
 	field := func(key, value string) {
@@ -76,7 +75,7 @@ func renderModelInfo(d *models.ModelDetail) string {
 	field("Name", d.Name)
 	field("ID", d.ID)
 	field("Type", d.ComponentType.Name)
-	field("Deployment Type", string(d.DeploymentType))
+	field("Deployment Type", d.DeploymentType)
 	field("Provider", d.Provider.Name)
 	field("Model", d.Model)
 	field("Worker", fmt.Sprintf("%s (%s)", d.Worker.Name, d.Worker.RuntimeType))
@@ -94,7 +93,7 @@ func renderModelInfo(d *models.ModelDetail) string {
 		}
 	}
 
-	endpoints := utils.Filter(d.Endpoints, func(e models.ModelEndpoint) bool { return e.URL != "" })
+	endpoints := utils.Filter(d.Endpoints, func(e catalogClient.ModelEndpoint) bool { return e.URL != "" })
 	if len(endpoints) > 0 {
 		b.WriteString("Endpoints:\n")
 		for _, e := range endpoints {
@@ -114,7 +113,7 @@ func renderModelInfo(d *models.ModelDetail) string {
 
 // profileString returns the profile as "name (description)", falling back to the id when the
 // catalog no longer lists the profile and omitting the description when it is empty.
-func profileString(p *models.ModelProfile) string {
+func profileString(p *catalogClient.ModelProfile) string {
 	if p == nil {
 		return ""
 	}

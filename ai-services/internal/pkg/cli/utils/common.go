@@ -1,6 +1,7 @@
 package utils
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -45,19 +46,88 @@ func FetchApplications(ctx context.Context, appClient *catalogClient.Application
 	return []catalogTypes.Application{*application}, nil
 }
 
+// PS table column indices (shared across normal and wide output).
+const (
+	PSColResourceName = 0
+	PSColWorker       = 1
+	PSColRuntime      = 2
+)
+
+// psTableHeaders returns the PS table headers based on output format.
+func psTableHeaders(resourceHeader string, outputWide bool) []string {
+	if outputWide {
+		return []string{resourceHeader, "WORKER", "RUNTIME", "NAMESPACE", "POD ID", "POD NAME", "STATUS", "CREATED", "CONTAINERS"}
+	}
+
+	return []string{resourceHeader, "WORKER", "RUNTIME", "NAMESPACE", "POD NAME", "STATUS"}
+}
+
+// SetPSTableHeaders sets the table headers and collapse indices based on output format.
+func SetPSTableHeaders(printer *utils.Printer, resourceHeader string, outputWide bool) {
+	printer.SetHeaders(psTableHeaders(resourceHeader, outputWide)...)
+	printer.SetCollapseIndices(PSColResourceName, PSColWorker, PSColRuntime)
+}
+
+const (
+	emptyValue         = "-"
+	maxPodIDDisplayLen = 12
+)
+
+// BuildEmptyPSRow builds a single placeholder row with '-' for a resource that has no pods.
+func BuildEmptyPSRow(resourceName, workerName, namespace, runtimeType, status string, wideOutput bool) []string {
+	st := cmp.Or(status, emptyValue)
+	worker := cmp.Or(workerName, emptyValue)
+	runtime := cmp.Or(runtimeType, emptyValue)
+	ns := cmp.Or(namespace, emptyValue)
+
+	if wideOutput {
+		return []string{resourceName, worker, runtime, ns, emptyValue, emptyValue, st, emptyValue, emptyValue}
+	}
+
+	return []string{resourceName, worker, runtime, ns, emptyValue, st}
+}
+
+// BuildPSRows builds table rows for a PS response (one per pod, or a single placeholder row if pods is empty).
+func BuildPSRows(resourceName, workerName, namespace, runtimeType, fallbackStatus string, pods []catalogTypes.Pod, wideOutput bool) [][]string {
+	if len(pods) == 0 {
+		return [][]string{BuildEmptyPSRow(resourceName, workerName, namespace, runtimeType, fallbackStatus, wideOutput)}
+	}
+
+	rows := make([][]string, 0, len(pods))
+	for _, pod := range pods {
+		rows = append(rows, BuildPodRowFromAPI(resourceName, workerName, namespace, runtimeType, pod, wideOutput))
+	}
+
+	return rows
+}
+
 // BuildPodRowFromAPI builds a table row from API response data.
 func BuildPodRowFromAPI(appName, workerName, namespace, runtimeType string, pod catalogTypes.Pod, wideOutput bool) []string {
-	status := getPodStatusFromAPI(pod)
+	status := cmp.Or(getPodStatusFromAPI(pod), emptyValue)
+	worker := cmp.Or(workerName, emptyValue)
+	runtime := cmp.Or(runtimeType, emptyValue)
+	ns := cmp.Or(namespace, emptyValue)
+	podName := cmp.Or(pod.PodName, emptyValue)
 
 	// If wide option flag is not set, return normal columns only
 	if !wideOutput {
-		return []string{appName, workerName, runtimeType, namespace, pod.PodName, status}
+		return []string{appName, worker, runtime, ns, podName, status}
 	}
 
 	containerNames := getContainerNamesFromAPI(pod)
+	containers := emptyValue
+	if len(containerNames) > 0 {
+		containers = strings.Join(containerNames, ", ")
+	}
+
+	podID := pod.PodID
+	if len(podID) > maxPodIDDisplayLen {
+		podID = podID[:maxPodIDDisplayLen]
+	}
+	podID = cmp.Or(podID, emptyValue)
 
 	// Parse the Created string and convert to TimeAgo format
-	created := "N/A"
+	created := emptyValue
 	if pod.Created != "" {
 		parsedTime, err := time.Parse(catalogConstants.RFC3339WithTimezone, pod.Created)
 		if err == nil {
@@ -69,14 +139,14 @@ func BuildPodRowFromAPI(appName, workerName, namespace, runtimeType string, pod 
 
 	return []string{
 		appName,
-		workerName,
-		runtimeType,
-		namespace,
-		pod.PodID[:12],
-		pod.PodName,
+		worker,
+		runtime,
+		ns,
+		podID,
+		podName,
 		status,
 		created,
-		strings.Join(containerNames, ", "),
+		containers,
 	}
 }
 
