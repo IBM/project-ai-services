@@ -784,6 +784,10 @@ func TestSignWorkerCSR_IgnoresCSRSANs(t *testing.T) {
 func TestWorkerCertDNSNames(t *testing.T) {
 	meta := map[string]string{workerconstants.MetaKeyDomainSuffix: "10.0.0.5.nip.io"}
 	routeMeta := map[string]string{workerconstants.MetaKeyClusterHost: "caddy-ns.apps.example.com"}
+	hostMeta := func(h string) map[string]string { return map[string]string{workerconstants.MetaKeyClusterHost: h} }
+
+	// The control plane's own names: the gateway Route, its Caddy Route and the catalog Service.
+	reserved := []string{"gateway-ns.apps.cp.example.com", "caddy-ns.apps.cp.example.com", "catalog-api.ns.svc.cluster.local"}
 
 	tests := []struct {
 		name    string
@@ -798,16 +802,118 @@ func TestWorkerCertDNSNames(t *testing.T) {
 		{"openshift without a Caddy Route", types.RuntimeTypeOpenShift, map[string]string{}, nil},
 		{"openshift ignores the podman domain suffix", types.RuntimeTypeOpenShift, meta, nil},
 		{"openshift with a wildcard host", types.RuntimeTypeOpenShift, map[string]string{workerconstants.MetaKeyClusterHost: "*.example.com"}, nil},
+		{"openshift claiming the gateway Route host", types.RuntimeTypeOpenShift, hostMeta("gateway-ns.apps.cp.example.com"), nil},
+		{"openshift claiming the control-plane Caddy Route host", types.RuntimeTypeOpenShift, hostMeta("caddy-ns.apps.cp.example.com"), nil},
+		{"openshift claiming the catalog Service host", types.RuntimeTypeOpenShift, hostMeta("catalog-api.ns.svc.cluster.local"), nil},
+		{"openshift claiming a reserved host in another case", types.RuntimeTypeOpenShift, hostMeta("Gateway-NS.Apps.CP.Example.com"), nil},
+		{"openshift with a single-label host", types.RuntimeTypeOpenShift, hostMeta("caddy"), nil},
+		{"openshift lower-cases the SAN", types.RuntimeTypeOpenShift, hostMeta("Caddy-NS.Apps.Example.com"), []string{"caddy-ns.apps.example.com"}},
 		{"podman with wildcard domain suffix", types.RuntimeTypePodman, map[string]string{workerconstants.MetaKeyDomainSuffix: "*.example.com"}, nil},
 		{"podman with leading dot domain suffix", types.RuntimeTypePodman, map[string]string{workerconstants.MetaKeyDomainSuffix: ".example.com"}, nil},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := workerCertDNSNames("w1", tc.runtime, tc.meta)
+			got := workerCertDNSNames("w1", tc.runtime, tc.meta, reserved)
 			if !slices.Equal(got, tc.want) {
 				t.Errorf("workerCertDNSNames = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// TestGateway_Register_OpenShiftClusterHost checks that Register refuses, with InvalidArgument, an
+// OpenShift worker claiming a Route host the gateway will not certify, and certifies a valid one.
+func TestGateway_Register_OpenShiftClusterHost(t *testing.T) {
+	caKey, caCert, _, err := generateCA()
+	if err != nil {
+		t.Fatalf("generate CA: %v", err)
+	}
+
+	reserved := []string{"gateway-ns.apps.cp.example.com", "caddy-ns.apps.cp.example.com", "catalog-api.ns.svc.cluster.local"}
+
+	register := func(t *testing.T, host string) (*workerpb.RegisterResponse, error) {
+		t.Helper()
+
+		reg := registry.New(newFakeWorkerRepo())
+		token := preregister(t, reg, "w1")
+		gw := &Gateway{registry: reg, caCert: caCert, caKey: caKey, reservedHosts: reserved}
+
+		return gw.Register(context.Background(), &workerpb.RegisterRequest{
+			PreSharedToken: token,
+			RuntimeType:    string(types.RuntimeTypeOpenShift),
+			CsrPem:         makeTestCSR(t),
+			Metadata:       map[string]string{workerconstants.MetaKeyClusterHost: host},
+		})
+	}
+
+	for _, host := range []string{
+		"gateway-ns.apps.cp.example.com",
+		"caddy-ns.apps.cp.example.com",
+		"catalog-api.ns.svc.cluster.local",
+		"Gateway-NS.Apps.CP.Example.com",
+		"caddy",
+	} {
+		t.Run("rejects "+host, func(t *testing.T) {
+			_, err := register(t, host)
+			if status.Code(err) != codes.InvalidArgument {
+				t.Errorf("Register(%q) code = %v, want InvalidArgument (err=%v)", host, status.Code(err), err)
+			}
+		})
+	}
+
+	t.Run("certifies a valid worker Route host", func(t *testing.T) {
+		resp, err := register(t, "Caddy-NS.Apps.Worker.Example.com")
+		if err != nil {
+			t.Fatalf("Register: %v", err)
+		}
+
+		block, _ := pem.Decode(resp.GetTlsCertPem())
+		leaf, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			t.Fatalf("parse issued cert: %v", err)
+		}
+
+		if !slices.Equal(leaf.DNSNames, []string{"caddy-ns.apps.worker.example.com"}) {
+			t.Errorf("DNSNames = %v, want exactly the lower-cased worker host", leaf.DNSNames)
+		}
+	})
+}
+
+// TestServerCertSANs checks that the reserved names are read back from the server certificate, so
+// they are the same on first start and after a restart that only loads the PKI from disk.
+func TestServerCertSANs(t *testing.T) {
+	caKey, caCert, _, err := generateCA()
+	if err != nil {
+		t.Fatalf("generate CA: %v", err)
+	}
+
+	want := []string{"gateway-ns.apps.cp.example.com", "caddy-ns.apps.cp.example.com", "catalog-api.ns.svc.cluster.local"}
+
+	srvKey, srvDER, err := generateServerCert(caCert, caKey, want)
+	if err != nil {
+		t.Fatalf("generate server cert: %v", err)
+	}
+
+	keyDER, _ := x509.MarshalECPrivateKey(srvKey)
+	cert, err := tls.X509KeyPair(
+		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srvDER}),
+		pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}),
+	)
+	if err != nil {
+		t.Fatalf("build key pair: %v", err)
+	}
+
+	got, err := serverCertSANs(cert)
+	if err != nil {
+		t.Fatalf("serverCertSANs: %v", err)
+	}
+
+	if !slices.Equal(got, want) {
+		t.Errorf("serverCertSANs = %v, want %v", got, want)
+	}
+
+	if _, err := serverCertSANs(tls.Certificate{}); err == nil {
+		t.Error("serverCertSANs of an empty certificate: want an error")
 	}
 }
 

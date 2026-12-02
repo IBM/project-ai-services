@@ -36,6 +36,23 @@ func isValidDomainSuffix(suffix string) bool {
 	return domainSuffixRegex.MatchString(suffix)
 }
 
+// validateClusterHost reports whether a worker-claimed Route host may go into its certificate: it
+// must be well-formed, fully qualified, and not one of the control plane's own names (reserved),
+// otherwise a worker could make the control plane dial and verify itself as that worker.
+func validateClusterHost(host string, reserved []string) bool {
+	if !isValidDomainSuffix(host) || !strings.Contains(host, ".") {
+		return false
+	}
+
+	for _, r := range reserved {
+		if strings.EqualFold(host, r) {
+			return false
+		}
+	}
+
+	return true
+}
+
 // workerCertDNSNames returns the DNS SANs the gateway embeds in a worker's
 // certificate. They are derived from the token-bound worker name and the
 // worker's reported metadata, never from the CSR, so a worker cannot claim
@@ -43,8 +60,10 @@ func isValidDomainSuffix(suffix string) bool {
 // hostname the control-plane Caddy uses as ServerName when dialing the worker's
 // private ingress: <name>.<domain suffix> for a Podman worker and, for an
 // OpenShift worker, the host its Caddy Route was assigned. An OpenShift worker
-// without a Caddy reports no host and gets no SAN.
-func workerCertDNSNames(workerName string, runtimeType types.RuntimeType, meta map[string]string) []string {
+// without a Caddy reports no host and gets no SAN. reservedHosts are the control
+// plane's own names (the gateway server certificate SANs), which an OpenShift
+// worker may not claim.
+func workerCertDNSNames(workerName string, runtimeType types.RuntimeType, meta map[string]string, reservedHosts []string) []string {
 	if !isValidWorkerName(workerName) {
 		return nil
 	}
@@ -59,11 +78,12 @@ func workerCertDNSNames(workerName string, runtimeType types.RuntimeType, meta m
 		return []string{workerName + "." + domainSuffix}
 	case types.RuntimeTypeOpenShift:
 		host := meta[workerconstants.MetaKeyClusterHost]
-		if !isValidDomainSuffix(host) {
+		if !validateClusterHost(host, reservedHosts) {
 			return nil
 		}
 
-		return []string{host}
+		// Lower-cased to match the registry's ingress host uniqueness check.
+		return []string{strings.ToLower(host)}
 	default:
 		return nil
 	}
