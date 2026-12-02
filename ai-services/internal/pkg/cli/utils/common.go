@@ -1,8 +1,11 @@
 package utils
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
@@ -13,6 +16,12 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 	"github.com/project-ai-services/ai-services/internal/pkg/runtime/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/utils"
+)
+
+// Deletion polling settings; variables so that tests can shorten them.
+var (
+	deletionPollInterval = 5 * time.Second
+	deletionMaxAttempts  = 12
 )
 
 // FetchApplications retrieves either all applications or a specific application by name.
@@ -37,19 +46,88 @@ func FetchApplications(ctx context.Context, appClient *catalogClient.Application
 	return []catalogTypes.Application{*application}, nil
 }
 
+// PS table column indices (shared across normal and wide output).
+const (
+	PSColResourceName = 0
+	PSColWorker       = 1
+	PSColRuntime      = 2
+)
+
+// psTableHeaders returns the PS table headers based on output format.
+func psTableHeaders(resourceHeader string, outputWide bool) []string {
+	if outputWide {
+		return []string{resourceHeader, "WORKER", "RUNTIME", "NAMESPACE", "POD ID", "POD NAME", "STATUS", "CREATED", "CONTAINERS"}
+	}
+
+	return []string{resourceHeader, "WORKER", "RUNTIME", "NAMESPACE", "POD NAME", "STATUS"}
+}
+
+// SetPSTableHeaders sets the table headers and collapse indices based on output format.
+func SetPSTableHeaders(printer *utils.Printer, resourceHeader string, outputWide bool) {
+	printer.SetHeaders(psTableHeaders(resourceHeader, outputWide)...)
+	printer.SetCollapseIndices(PSColResourceName, PSColWorker, PSColRuntime)
+}
+
+const (
+	emptyValue         = "-"
+	maxPodIDDisplayLen = 12
+)
+
+// BuildEmptyPSRow builds a single placeholder row with '-' for a resource that has no pods.
+func BuildEmptyPSRow(resourceName, workerName, namespace, runtimeType, status string, wideOutput bool) []string {
+	st := cmp.Or(status, emptyValue)
+	worker := cmp.Or(workerName, emptyValue)
+	runtime := cmp.Or(runtimeType, emptyValue)
+	ns := cmp.Or(namespace, emptyValue)
+
+	if wideOutput {
+		return []string{resourceName, worker, runtime, ns, emptyValue, emptyValue, st, emptyValue, emptyValue}
+	}
+
+	return []string{resourceName, worker, runtime, ns, emptyValue, st}
+}
+
+// BuildPSRows builds table rows for a PS response (one per pod, or a single placeholder row if pods is empty).
+func BuildPSRows(resourceName, workerName, namespace, runtimeType, fallbackStatus string, pods []catalogTypes.Pod, wideOutput bool) [][]string {
+	if len(pods) == 0 {
+		return [][]string{BuildEmptyPSRow(resourceName, workerName, namespace, runtimeType, fallbackStatus, wideOutput)}
+	}
+
+	rows := make([][]string, 0, len(pods))
+	for _, pod := range pods {
+		rows = append(rows, BuildPodRowFromAPI(resourceName, workerName, namespace, runtimeType, pod, wideOutput))
+	}
+
+	return rows
+}
+
 // BuildPodRowFromAPI builds a table row from API response data.
 func BuildPodRowFromAPI(appName, workerName, namespace, runtimeType string, pod catalogTypes.Pod, wideOutput bool) []string {
-	status := getPodStatusFromAPI(pod)
+	status := cmp.Or(getPodStatusFromAPI(pod), emptyValue)
+	worker := cmp.Or(workerName, emptyValue)
+	runtime := cmp.Or(runtimeType, emptyValue)
+	ns := cmp.Or(namespace, emptyValue)
+	podName := cmp.Or(pod.PodName, emptyValue)
 
 	// If wide option flag is not set, return normal columns only
 	if !wideOutput {
-		return []string{appName, workerName, runtimeType, namespace, pod.PodName, status}
+		return []string{appName, worker, runtime, ns, podName, status}
 	}
 
 	containerNames := getContainerNamesFromAPI(pod)
+	containers := emptyValue
+	if len(containerNames) > 0 {
+		containers = strings.Join(containerNames, ", ")
+	}
+
+	podID := pod.PodID
+	if len(podID) > maxPodIDDisplayLen {
+		podID = podID[:maxPodIDDisplayLen]
+	}
+	podID = cmp.Or(podID, emptyValue)
 
 	// Parse the Created string and convert to TimeAgo format
-	created := "N/A"
+	created := emptyValue
 	if pod.Created != "" {
 		parsedTime, err := time.Parse(catalogConstants.RFC3339WithTimezone, pod.Created)
 		if err == nil {
@@ -61,14 +139,14 @@ func BuildPodRowFromAPI(appName, workerName, namespace, runtimeType string, pod 
 
 	return []string{
 		appName,
-		workerName,
-		runtimeType,
-		namespace,
-		pod.PodID[:12],
-		pod.PodName,
+		worker,
+		runtime,
+		ns,
+		podID,
+		podName,
 		status,
 		created,
-		strings.Join(containerNames, ", "),
+		containers,
 	}
 }
 
@@ -165,4 +243,37 @@ func ConfirmUninstall(ctx context.Context, pods []types.Pod, autoYes bool) (bool
 	}
 
 	return true, nil
+}
+
+// ResourceFetcher fetches a resource from the catalog. A nil error means the resource still exists.
+// The fetcher is also the place to report progress (log or spinner update) on each poll.
+type ResourceFetcher func(ctx context.Context) error
+
+// WaitForDeletion polls the resource until the catalog reports it as not found (HTTP 404).
+// The kind (e.g. "Application", "Model") is used in error messages.
+func WaitForDeletion(ctx context.Context, kind string, fetch ResourceFetcher) error {
+	timer := time.NewTimer(deletionPollInterval)
+	defer timer.Stop()
+
+	for range deletionMaxAttempts {
+		if err := fetch(ctx); err != nil {
+			// Not found (HTTP 404) means the resource is successfully deleted.
+			var httpErr *catalogClient.HTTPError
+			if errors.As(err, &httpErr) && httpErr.StatusCode == http.StatusNotFound {
+				return nil
+			}
+
+			return fmt.Errorf("failed to fetch %s: %w", strings.ToLower(kind), err)
+		}
+
+		// Resource still exists, wait before next poll, but honour context cancellation.
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-timer.C:
+			timer.Reset(deletionPollInterval)
+		}
+	}
+
+	return fmt.Errorf("timeout waiting for %s deletion after %v", strings.ToLower(kind), time.Duration(deletionMaxAttempts)*deletionPollInterval)
 }

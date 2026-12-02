@@ -1,5 +1,11 @@
 import { useId } from "react";
-import { Modal, TextInput, InlineNotification } from "@carbon/react";
+import {
+  Modal,
+  TextInput,
+  InlineNotification,
+  SkeletonText,
+  TextInputSkeleton,
+} from "@carbon/react";
 import styles from "./DeleteConfirmNameModal.module.scss";
 
 export interface DeleteConfirmNameModalProps {
@@ -7,6 +13,8 @@ export interface DeleteConfirmNameModalProps {
   isOpen: boolean;
   /** True while the async delete call is in-flight. Disables all controls. */
   isDeleting: boolean;
+  /** True while data needed before confirming is loading. Shows a skeleton body and disables confirm. @default false */
+  isLoading?: boolean;
   /** The exact name the user must type to unlock the Remove button. */
   itemName: string;
   /** Current value of the confirmation text input, controlled by parent. */
@@ -42,6 +50,7 @@ export interface DeleteConfirmNameModalProps {
 const DeleteConfirmNameModal = ({
   isOpen,
   isDeleting,
+  isLoading = false,
   itemName,
   confirmValue,
   modalLabel,
@@ -72,7 +81,7 @@ const DeleteConfirmNameModal = ({
       }
       secondaryButtonText="Cancel"
       danger
-      primaryButtonDisabled={!nameMatches || isDeleting}
+      primaryButtonDisabled={!nameMatches || isDeleting || isLoading}
       onRequestClose={() => {
         if (!isDeleting) {
           onClose();
@@ -85,39 +94,52 @@ const DeleteConfirmNameModal = ({
       }}
       onRequestSubmit={onConfirm}
     >
-      <div className={styles.modalBody}>
-        {errorMessage && (
-          <InlineNotification
-            kind="error"
-            title={errorNotificationTitle}
-            subtitle={errorMessage}
-            lowContrast
-            hideCloseButton
-            className={styles.errorNotification}
-          />
+      <div
+        className={styles.modalBody}
+        aria-busy={isLoading}
+        aria-live="polite"
+      >
+        {isLoading ? (
+          <>
+            <SkeletonText paragraph lineCount={3} />
+            <TextInputSkeleton />
+          </>
+        ) : (
+          <>
+            {errorMessage && (
+              <InlineNotification
+                kind="error"
+                title={errorNotificationTitle}
+                subtitle={errorMessage}
+                lowContrast
+                hideCloseButton
+                className={styles.errorNotification}
+              />
+            )}
+
+            {showInfoNotification && (
+              <InlineNotification
+                kind="info"
+                title={infoNotificationTitle}
+                subtitle={infoNotificationSubtitle}
+                lowContrast
+                hideCloseButton
+                className={styles.inlineNotification}
+              />
+            )}
+
+            <p className={styles.warningText}>{warningText}</p>
+
+            <TextInput
+              id={inputId}
+              labelText={`Type "${itemName}" to confirm`}
+              value={confirmValue}
+              onChange={(e) => onConfirmValueChange(e.target.value)}
+              disabled={isDeleting}
+              autoComplete="off"
+            />
+          </>
         )}
-
-        {showInfoNotification && (
-          <InlineNotification
-            kind="info"
-            title={infoNotificationTitle}
-            subtitle={infoNotificationSubtitle}
-            lowContrast
-            hideCloseButton
-            className={styles.inlineNotification}
-          />
-        )}
-
-        <p className={styles.warningText}>{warningText}</p>
-
-        <TextInput
-          id={inputId}
-          labelText={`Type "${itemName}" to confirm`}
-          value={confirmValue}
-          onChange={(e) => onConfirmValueChange(e.target.value)}
-          disabled={isDeleting}
-          autoComplete="off"
-        />
       </div>
     </Modal>
   );

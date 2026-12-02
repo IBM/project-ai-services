@@ -36,26 +36,57 @@ func isValidDomainSuffix(suffix string) bool {
 	return domainSuffixRegex.MatchString(suffix)
 }
 
+// validateClusterHost reports whether a worker-claimed Route host may go into its certificate: it
+// must be well-formed, fully qualified, and not one of the control plane's own names (reserved),
+// otherwise a worker could make the control plane dial and verify itself as that worker.
+func validateClusterHost(host string, reserved []string) bool {
+	if !isValidDomainSuffix(host) || !strings.Contains(host, ".") {
+		return false
+	}
+
+	for _, r := range reserved {
+		if strings.EqualFold(host, r) {
+			return false
+		}
+	}
+
+	return true
+}
+
 // workerCertDNSNames returns the DNS SANs the gateway embeds in a worker's
 // certificate. They are derived from the token-bound worker name and the
-// worker's reported domain suffix, never from the CSR, so a worker cannot claim
+// worker's reported metadata, never from the CSR, so a worker cannot claim
 // another node's identity. Go TLS ignores the CN, so the SAN must cover the
 // hostname the control-plane Caddy uses as ServerName when dialing the worker's
-// private ingress.
-func workerCertDNSNames(workerName string, runtimeType types.RuntimeType, meta map[string]string) []string {
-	if runtimeType != types.RuntimeTypePodman {
-		return nil
-	}
+// private ingress: <name>.<domain suffix> for a Podman worker and, for an
+// OpenShift worker, the host its Caddy Route was assigned. An OpenShift worker
+// without a Caddy reports no host and gets no SAN. reservedHosts are the control
+// plane's own names (the gateway server certificate SANs), which an OpenShift
+// worker may not claim.
+func workerCertDNSNames(workerName string, runtimeType types.RuntimeType, meta map[string]string, reservedHosts []string) []string {
 	if !isValidWorkerName(workerName) {
 		return nil
 	}
 
-	domainSuffix := meta[workerconstants.MetaKeyDomainSuffix]
-	if !isValidDomainSuffix(domainSuffix) {
+	switch runtimeType {
+	case types.RuntimeTypePodman:
+		domainSuffix := meta[workerconstants.MetaKeyDomainSuffix]
+		if !isValidDomainSuffix(domainSuffix) {
+			return nil
+		}
+
+		return []string{workerName + "." + domainSuffix}
+	case types.RuntimeTypeOpenShift:
+		host := meta[workerconstants.MetaKeyClusterHost]
+		if !validateClusterHost(host, reservedHosts) {
+			return nil
+		}
+
+		// Lower-cased to match the registry's ingress host uniqueness check.
+		return []string{strings.ToLower(host)}
+	default:
 		return nil
 	}
-
-	return []string{workerName + "." + domainSuffix}
 }
 
 // signWorkerCSR validates and signs a PEM-encoded CSR using the gateway CA,
