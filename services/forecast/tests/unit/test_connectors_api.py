@@ -7,7 +7,7 @@ PostgreSQL. Tests cover:
    FAILED), body validation, encrypted storage and the scheduler call
  - GET /v1/connectors and GET /v1/connectors/{id}: paging, name filter, safe fields
  - PUT /v1/connectors/{id}: partial merge, re-encryption, validation, rejected fields
- - GET /v1/connectors/{id}/metrics: versions and training summary
+ - GET /v1/connectors/{id}/jobs: versions and training summary
  - Encryption helpers: round trip, allowlist, nonce
 """
 
@@ -699,13 +699,13 @@ def test_put_rejects_type_and_service_settings(client, db, body):
 
 
 # ---------------------------------------------------------------------------
-# GET /v1/connectors/{connector_id}/metrics
+# GET /v1/connectors/{connector_id}/jobs
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.unit
 def test_metrics_unknown_connector_is_404(client, db):
-    response = client.get(f"/v1/connectors/{CONNECTOR_ID}/metrics")
+    response = client.get(f"/v1/connectors/{CONNECTOR_ID}/jobs")
 
     assert response.status_code == 404
     _assert_envelope(response.json(), "RESOURCE_NOT_FOUND", 404)
@@ -733,7 +733,7 @@ def test_metrics_summarizes_the_retained_jobs(client, db):
         ),
     ]
 
-    response = client.get(f"/v1/connectors/{CONNECTOR_ID}/metrics")
+    response = client.get(f"/v1/connectors/{CONNECTOR_ID}/jobs")
 
     assert response.status_code == 200
     body = response.json()
@@ -754,7 +754,7 @@ def test_metrics_summarizes_the_retained_jobs(client, db):
 def test_metrics_without_jobs_has_empty_training_summary(client, db):
     db.get_connector.return_value = _stored_row()
 
-    response = client.get(f"/v1/connectors/{CONNECTOR_ID}/metrics")
+    response = client.get(f"/v1/connectors/{CONNECTOR_ID}/jobs")
 
     assert response.status_code == 200
     assert response.json()["training"] == {
@@ -772,7 +772,7 @@ def test_metrics_with_a_finished_job_without_a_result_has_no_duration(client, db
     db.get_connector.return_value = _stored_row()
     db.list_jobs.return_value = [_job(1, "COMPLETED")]
 
-    response = client.get(f"/v1/connectors/{CONNECTOR_ID}/metrics")
+    response = client.get(f"/v1/connectors/{CONNECTOR_ID}/jobs")
 
     assert response.status_code == 200
     training = response.json()["training"]
@@ -792,7 +792,7 @@ def test_metrics_failed_newest_job_without_training_seconds_has_no_duration(clie
         ),
     ]
 
-    response = client.get(f"/v1/connectors/{CONNECTOR_ID}/metrics")
+    response = client.get(f"/v1/connectors/{CONNECTOR_ID}/jobs")
 
     assert response.status_code == 200
     training = response.json()["training"]
@@ -1110,7 +1110,7 @@ def test_database_error_on_metrics_returns_database_error(client, db):
         "SELECT connector", {}, Exception("connection lost")
     )
 
-    response = client.get(f"/v1/connectors/{CONNECTOR_ID}/metrics")
+    response = client.get(f"/v1/connectors/{CONNECTOR_ID}/jobs")
 
     assert response.status_code == 500
     _assert_envelope(response.json(), "DATABASE_ERROR", 500)

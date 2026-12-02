@@ -138,8 +138,9 @@ app = FastAPI(
 )
 
 register_exception_handlers(app)
-app.include_router(connectors.router, prefix="/v1/connectors", tags=["connectors"], include_in_schema=False)
-app.include_router(forecast_routes.router, prefix="/v1/forecast", tags=["forecast"])
+# POST and PATCH /v1/connectors are called by the catalog only: they are hidden from the schema per route.
+app.include_router(connectors.router, prefix="/v1/connectors", tags=["connectors"])
+app.include_router(forecast_routes.router, prefix="/v1/connectors", tags=["forecast"])
 
 
 # ------------------------------------------------------------------ #

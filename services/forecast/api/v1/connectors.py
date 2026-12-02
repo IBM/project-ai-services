@@ -9,11 +9,11 @@ invalid (both a certificate and allow_insecure_connection, or neither), or its s
 cannot be encrypted (no usable DB_ENCRYPTION_KEY).
 
 Endpoints:
-  POST   /v1/connectors
+  POST   /v1/connectors                       (called by the catalog only, not in swagger)
   GET    /v1/connectors
   GET    /v1/connectors/{connector_id}
-  PUT    /v1/connectors/{connector_id}
-  GET    /v1/connectors/{connector_id}/metrics   (developer use only)
+  PUT    /v1/connectors/{connector_id}        (called by the catalog only, not in swagger)
+  GET    /v1/connectors/{connector_id}/jobs
 """
 
 from typing import Optional
@@ -30,8 +30,8 @@ from forecast.db.connection import get_db_session
 from forecast.models import (
     ConnectorCreateRequest,
     ConnectorCreateResponse,
+    ConnectorJobsResponse,
     ConnectorListResponse,
-    ConnectorMetricsResponse,
     ConnectorResponse,
     ConnectorUpdateRequest,
     ConnectorVersions,
@@ -62,6 +62,7 @@ logger = get_logger("forecast_connectors")
 
 @router.post(
     "",
+    include_in_schema=False,
     status_code=status.HTTP_202_ACCEPTED,
     response_model=ConnectorCreateResponse,
     responses={
@@ -237,6 +238,7 @@ def get_connector(connector_id: UUID) -> ConnectorResponse:
 
 @router.put(
     "/{connector_id}",
+    include_in_schema=False,
     status_code=status.HTTP_200_OK,
     responses={
         400: http_error_responses[400],
@@ -295,32 +297,32 @@ def update_connector(
 
 
 # ---------------------------------------------------------------------------
-# GET /v1/connectors/{connector_id}/metrics
+# GET /v1/connectors/{connector_id}/jobs
 # ---------------------------------------------------------------------------
 
 
 @router.get(
-    "/{connector_id}/metrics",
-    response_model=ConnectorMetricsResponse,
+    "/{connector_id}/jobs",
+    response_model=ConnectorJobsResponse,
     responses={404: http_error_responses[404], 500: http_error_responses[500]},
-    summary="Connector metrics (developer use only)",
+    summary="Training jobs of a connector",
     description=(
-        "Training and availability metrics of one connector, for debugging and capacity "
-        "checks. The fields can change without notice and are not part of the stable API."
+        "Training history and status of one connector: the ready versions, the training "
+        "summary and the job history, newest first."
     ),
-    response_description="Connector metrics",
+    response_description="Training jobs of the connector",
 )
-def get_connector_metrics(connector_id: UUID) -> ConnectorMetricsResponse:
+def get_connector_jobs(connector_id: UUID) -> ConnectorJobsResponse:
     """Return the ready versions, training summary and job history of a connector."""
     cid = str(connector_id)
-    with handle_database_errors("getting metrics for", cid), get_db_session() as session:
+    with handle_database_errors("getting jobs for", cid), get_db_session() as session:
         if connectors_db.get_connector(session, cid) is None:
-            logger.warning(f"Metrics: connector {cid} not found")
+            logger.warning(f"Jobs: connector {cid} not found")
             APIError.raise_error(ErrorCode.RESOURCE_NOT_FOUND, f"Connector {cid!r} not found")
         versions = connectors_db.list_ready_versions(session, cid)
         jobs = connectors_db.list_jobs(session, cid)
 
-    return ConnectorMetricsResponse(
+    return ConnectorJobsResponse(
         connector_id=cid,
         versions=ConnectorVersions(ready=versions),
         training=training_summary(jobs),

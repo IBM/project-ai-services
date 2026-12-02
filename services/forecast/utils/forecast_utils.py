@@ -64,21 +64,6 @@ def validate_version(session: Session, cid: str, version: Optional[int]) -> int:
     return forecaster.version
 
 
-def resolve_default(version: Optional[int]) -> tuple[str, int, list[str]]:
-    """Return the id, the version to use and the input columns of the default connector.
-
-    Blocking (database), so the endpoints call it through ``run_in_threadpool``.
-    """
-    with handle_database_errors("getting default forecaster"), get_db_session() as session:
-        connector = connectors_db.get_default_connector(session)
-        if connector is None:
-            logger.warning("Forecast default: no connector found")
-            APIError.raise_error(ErrorCode.RESOURCE_NOT_FOUND, "No connector found")
-
-        cid = str(connector.id)
-        return cid, validate_version(session, cid, version), connector.input_columns or []
-
-
 def resolve_connector(cid: str, version: Optional[int]) -> tuple[int, list[str]]:
     """Return the version to use and the input columns of a connector.
 

@@ -90,7 +90,7 @@ def list_item(row: ConnectorListRow) -> ConnectorListItem:
 
 
 def job_item(row: JobRow) -> JobItem:
-    """Format a job database row into the metrics job history item."""
+    """Format a job database row into the jobs history item."""
     return JobItem(
         seq=row.seq,
         status=row.status,
@@ -188,7 +188,7 @@ def merge_connection_details(cid: str, config: dict, supplied: dict) -> dict:
     """
     try:
         # Only the fields that stay are decrypted, so an unreadable stored
-        # secret does not block a PUT that replaces it.
+        # secret does not block an update that replaces it.
         kept = decrypt_secrets(
             {
                 k: v
@@ -219,7 +219,7 @@ def merge_connection_details(cid: str, config: dict, supplied: dict) -> dict:
         )
 
     # A working connector must not be turned into one that cannot connect: refuse the update
-    # and change nothing. (POST stores such a connector as FAILED, but a PUT cannot repair that.)
+    # and change nothing. (POST stores such a connector as FAILED, but an update cannot repair that.)
     tls_problem = validate_tls_settings(merged.model_dump())
     if tls_problem:
         logger.warning(f"Update of connector {cid} rejected: {tls_problem}")
