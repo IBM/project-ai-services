@@ -130,3 +130,172 @@ def test_stop_scheduler_is_safe_before_start_and_twice(store):
     asyncio.run(scenario())
 
     assert scheduler._scheduler is None
+
+
+# ---------------------------------------------------------------------------
+# Cron jobs, startup registration and skipped runs
+# ---------------------------------------------------------------------------
+
+OTHER_ID = "0b8f6a4e-1d7c-4c53-9a39-5f0e4c1a2b11"
+
+
+@pytest.fixture
+def scheduled(monkeypatch):
+    """The connectors that the database says have a schedule."""
+    rows = []
+    monkeypatch.setattr(scheduler.runs, "list_scheduled_connectors", lambda: rows)
+    return rows
+
+
+def paused(scenario):
+    """Run ``scenario(sched)`` on a started scheduler that is paused, so that the jobs stay in the store."""
+
+    async def main():
+        sched = scheduler.start_scheduler(object())
+        try:
+            sched.pause()
+            return scenario(sched)
+        finally:
+            scheduler.stop_scheduler()
+
+    return asyncio.run(main())
+
+
+def test_a_schedule_registers_a_cron_job_next_to_the_first_training(store, fired):
+    def scenario(sched):
+        scheduler.register_connector_job(CONNECTOR_ID, "daily")
+        return {job.id: job for job in sched.get_jobs()}
+
+    jobs = paused(scenario)
+
+    assert set(jobs) == {f"train-first-{CONNECTOR_ID}", f"train-cron-{CONNECTOR_ID}"}
+    cron = jobs[f"train-cron-{CONNECTOR_ID}"]
+    assert cron.args == (CONNECTOR_ID,)
+    assert cron.misfire_grace_time == scheduler.MISFIRE_GRACE_S and cron.max_instances == 1
+
+
+def test_no_schedule_means_only_the_first_training(store, fired):
+    def scenario(sched):
+        scheduler.register_connector_job(CONNECTOR_ID, None)
+        return [job.id for job in sched.get_jobs()]
+
+    assert paused(scenario) == [f"train-first-{CONNECTOR_ID}"]
+
+
+@pytest.mark.parametrize(
+    "schedule, expected",
+    [
+        ("hourly", "2026-12-01 14:00:00+00:00"),
+        ("daily", "2026-12-02 00:00:00+00:00"),
+        ("weekly", "2026-12-07 00:00:00+00:00"),  # The next Monday.
+        ("monthly", "2027-01-01 00:00:00+00:00"),
+        ("yearly", "2027-01-01 00:00:00+00:00"),
+        ("Daily", "2026-12-02 00:00:00+00:00"),  # The database compares in lower case, so the API may keep the case.
+    ],
+)
+def test_each_cadence_fires_in_utc(store, fired, schedule, expected):
+    from datetime import datetime, timezone
+
+    now = datetime(2026, 12, 1, 13, 41, tzinfo=timezone.utc)
+
+    def scenario(sched):
+        scheduler.register_connector_job(CONNECTOR_ID, schedule)
+        cron = sched.get_job(f"train-cron-{CONNECTOR_ID}")
+        return cron.trigger.get_next_fire_time(None, now)
+
+    fire = paused(scenario)
+
+    assert str(fire) == expected
+
+
+def test_the_cron_job_fires_the_training_of_its_connector(store, fired, monkeypatch):
+    from apscheduler.triggers.cron import CronTrigger
+
+    # Every second instead of every hour, so that the test does not wait.
+    monkeypatch.setitem(scheduler.CRON_FIELDS, "hourly", {"second": "*"})
+
+    async def scenario():
+        scheduler.start_scheduler(object())
+        try:
+            scheduler.register_connector_job(CONNECTOR_ID, "hourly")
+            return await until(lambda: len(fired) >= 2, seconds=5)
+        finally:
+            scheduler.stop_scheduler()
+
+    assert asyncio.run(scenario())
+    assert fired[:2] == [CONNECTOR_ID, CONNECTOR_ID]  # The first training, then a cron run.
+
+
+def test_startup_registers_a_cron_job_only_for_a_connector_that_has_none(store, fired, scheduled):
+    from datetime import datetime, timedelta, timezone
+
+    scheduled.extend([(CONNECTOR_ID, "daily"), (OTHER_ID, "weekly")])
+
+    def scenario(sched):
+        scheduler.register_connector_job(CONNECTOR_ID, "daily")
+        stored = sched.get_job(f"train-cron-{CONNECTOR_ID}")
+        sched.modify_job(stored.id, next_run_time=datetime.now(timezone.utc) + timedelta(hours=5))
+        kept = sched.get_job(stored.id).next_run_time
+
+        scheduler.register_missing_cron_jobs()
+
+        return kept, sched.get_job(stored.id).next_run_time, sched.get_job(f"train-cron-{OTHER_ID}")
+
+    kept, after, added = paused(scenario)
+
+    assert after == kept  # The job that existed keeps its stored next run time.
+    assert added is not None and added.args == (OTHER_ID,)
+
+
+def test_startup_registers_nothing_for_a_connector_without_a_schedule(store, fired, scheduled):
+    def scenario(sched):
+        scheduler.register_missing_cron_jobs()
+        return sched.get_jobs()
+
+    assert paused(scenario) == []
+
+
+def test_startup_goes_on_when_one_connector_cannot_be_scheduled(store, fired, scheduled, caplog):
+    scheduled.extend([(CONNECTOR_ID, "fortnightly"), (OTHER_ID, "daily")])
+
+    def scenario(sched):
+        scheduler.register_missing_cron_jobs()
+        return [job.id for job in sched.get_jobs()]
+
+    with caplog.at_level("ERROR"):
+        ids = paused(scenario)
+
+    assert ids == [f"train-cron-{OTHER_ID}"]
+    assert CONNECTOR_ID in caplog.text
+
+
+def test_startup_registration_needs_a_running_scheduler(store, scheduled):
+    with pytest.raises(RuntimeError, match="not running"):
+        scheduler.register_missing_cron_jobs()
+
+
+def test_a_run_missed_while_the_api_was_down_is_skipped_and_logged_with_the_reason(store, fired, caplog):
+    from datetime import datetime, timedelta, timezone
+
+    async def scenario():
+        sched = scheduler.start_scheduler(object())
+        try:
+            late = datetime.now(timezone.utc) - timedelta(seconds=scheduler.MISFIRE_GRACE_S + 30)
+            sched.add_job(
+                scheduler.TRAIN_FUNCTION,
+                trigger="date",
+                run_date=late,
+                args=[CONNECTOR_ID],
+                id="late",
+                misfire_grace_time=scheduler.MISFIRE_GRACE_S,
+                # APScheduler runs a job that is already late at once, in the first wakeup, and skips it there.
+            )
+            return await until(lambda: "skipped" in caplog.text)
+        finally:
+            scheduler.stop_scheduler()
+
+    with caplog.at_level("WARNING"):
+        assert asyncio.run(scenario())
+
+    assert fired == []
+    assert "Run of late due at" in caplog.text and "API was down" in caplog.text

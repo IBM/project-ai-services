@@ -74,6 +74,14 @@ class FakeRuns:
         self.start_error = None
         self.started = []  # The connectors whose job was started.
         self.complete_error = None
+        self.pruned = []  # (connector_id, keep) of each prune.
+        self.prune_error = None
+
+    def prune_jobs(self, connector_id, keep):
+        if self.prune_error:
+            raise self.prune_error
+        self.pruned.append((connector_id, keep))
+        return 0
 
     def start_job(self, connector_id):
         if self.start_error:
@@ -250,7 +258,7 @@ def test_the_fake_database_has_the_signatures_of_the_real_module():
     for name in fakes:
         real = getattr(real_runs, name)  # AttributeError: the fake has a function that the module lacks.
         assert list(inspect.signature(real).parameters) == list(inspect.signature(getattr(FakeRuns, name)).parameters)[1:], name
-    used = {"start_job", "start_attempt", "read_load_job", "read_training_job", "set_result", "set_message", "mark_completed", "mark_failed"}
+    used = {"start_job", "start_attempt", "read_load_job", "read_training_job", "set_result", "set_message", "mark_completed", "mark_failed", "prune_jobs"}
     assert used <= set(fakes)
 
 
@@ -992,3 +1000,43 @@ def test_a_database_that_cannot_record_the_failure_does_not_raise(env, caplog):
         run_training()
 
     assert "Could not mark job 7 FAILED" in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# Pruning of the run history
+# ---------------------------------------------------------------------------
+
+
+def test_the_run_history_is_pruned_to_the_retention_count_after_a_successful_run(env, monkeypatch):
+    monkeypatch.setattr(settings.forecast, "forecaster_retention_count", 3)
+
+    run_training()
+
+    assert env.runs.completed is not None
+    assert env.runs.pruned == [(CONNECTOR_ID, 3)]
+
+
+def test_the_run_history_is_pruned_after_a_failed_run_too(env):
+    env.script(loader=(FAILS, FAILS))
+
+    run_training()
+
+    assert env.runs.failed is not None
+    assert env.runs.pruned == [(CONNECTOR_ID, settings.forecast.forecaster_retention_count)]
+
+
+def test_a_run_that_did_not_start_prunes_nothing(env):
+    env.runs.start_error = RuntimeError("database down")
+
+    run_training()
+
+    assert env.runs.pruned == []
+
+
+def test_a_failed_prune_does_not_fail_the_run(env):
+    env.runs.prune_error = RuntimeError("database down")
+
+    run_training()
+
+    assert env.runs.completed == (JOB_ID, 1)
+    assert env.runs.failed is None

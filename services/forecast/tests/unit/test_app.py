@@ -698,3 +698,35 @@ def test_worker_parses_the_job_file_the_input_and_the_output():
     assert (args.job_file, args.data_path, args.output_dir) == (
         Path("run/job.json"), Path("data.parquet"), Path("out/model")
     )
+
+
+@pytest.mark.unit
+def test_boot_recovery_finishes_before_the_scheduler_starts_and_cron_jobs_are_registered_after():
+    import forecast.app as forecast_app
+
+    order = []
+    with patch.object(forecast_app, "close_db_connections"), patch.object(
+        forecast_app, "recover", side_effect=lambda: order.append("recover")
+    ), patch.object(
+        forecast_app, "start_scheduler", side_effect=lambda engine: order.append("start_scheduler")
+    ), patch.object(
+        forecast_app, "register_missing_cron_jobs", side_effect=lambda: order.append("register_cron_jobs")
+    ):
+        with TestClient(forecast_app.app):
+            pass
+
+    assert order == ["recover", "start_scheduler", "register_cron_jobs"]
+
+
+@pytest.mark.unit
+def test_the_scheduler_does_not_start_when_boot_recovery_fails():
+    import forecast.app as forecast_app
+
+    with patch.object(forecast_app, "close_db_connections"), patch.object(
+        forecast_app, "recover", side_effect=RuntimeError("database down")
+    ), patch.object(forecast_app, "start_scheduler") as start:
+        with pytest.raises(RuntimeError, match="database down"):
+            with TestClient(forecast_app.app):
+                pass
+
+    start.assert_not_called()

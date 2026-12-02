@@ -262,6 +262,18 @@ async def _publish_and_load(connector_id: str, job_id: int, attempts: int) -> No
     # Retention (Story 10) is applied here, after the forecaster is loaded and recorded.
 
 
+def _prune(connector_id: str, job_id: int) -> None:
+    """Keep the newest FORECASTER_RETENTION_COUNT finished jobs of the connector and delete the older ones."""
+    try:
+        deleted = runs.prune_jobs(connector_id, settings.forecast.forecaster_retention_count)
+    except Exception:
+        # The history just stays longer: the next run prunes it again.
+        logger.exception("Job %s: could not prune the run history of connector %s", job_id, connector_id)
+        return
+    if deleted:
+        logger.info("Job %s: pruned %s finished job(s) of connector %s", job_id, deleted, connector_id)
+
+
 def _fail(job_id: int, message: str, attempts: int) -> None:
     try:
         runs.mark_failed(job_id, message[:_MAX_MESSAGE_CHARS], attempts)
@@ -289,8 +301,7 @@ async def run_training(connector_id: str) -> None:
                 logger.exception("Training of connector %s skipped: its job could not be started", connector_id)
             return
         except Exception:
-            # No job was inserted, so nothing was started. The connector keeps its status. Boot recovery
-            # (Story 8) starts the first training again for a connector that is still ACCEPTED.
+            # No job was inserted, so nothing was started. The connector keeps its status.
             logger.exception("Training of connector %s skipped: its job could not be started", connector_id)
             return
 
@@ -314,3 +325,4 @@ async def run_training(connector_id: str) -> None:
             _fail(job_id, _UNEXPECTED_FAILURE.format(name=type(exc).__name__), attempts)
         finally:
             shutil.rmtree(_scratch(job_id), ignore_errors=True)
+            _prune(connector_id, job_id)
