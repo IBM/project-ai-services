@@ -556,16 +556,24 @@ class StderrMonitor:
     This catches errors that don't raise Python exceptions but print to stderr.
     """
     
-    def __init__(self, logger: logging.Logger, diagnostic_logger: DiagnosticLogger):
+    def __init__(
+        self,
+        logger: logging.Logger,
+        diagnostic_logger: DiagnosticLogger,
+        ignore_patterns: Optional[list] = None,
+    ):
         """
         Initialize stderr monitor.
         
         Args:
             logger: Logger instance for warnings
             diagnostic_logger: DiagnosticLogger instance for detailed dumps
+            ignore_patterns: Known-harmless stderr messages (bytes). A line containing one of them
+                is still passed through to stderr but never triggers a diagnostic dump.
         """
         self.logger = logger
         self.diagnostic_logger = diagnostic_logger
+        self.ignore_patterns = list(ignore_patterns or [])
         self.original_stderr = sys.stderr
         self._stop_event = threading.Event()
         self._monitor_thread: Optional[threading.Thread] = None
@@ -654,6 +662,10 @@ class StderrMonitor:
                     except:
                         pass
                     
+                    # Skip known-harmless messages
+                    if any(ignored in line for ignored in self.ignore_patterns):
+                        continue
+
                     # Check for error patterns
                     for pattern in self.error_patterns:
                         if pattern in line:
@@ -754,7 +766,9 @@ class SignalHandler:
         os.kill(os.getpid(), signum)
 
 
-def setup_comprehensive_crash_handler(logger: logging.Logger) -> tuple:
+def setup_comprehensive_crash_handler(
+    logger: logging.Logger, ignore_stderr_patterns: Optional[list] = None
+) -> tuple:
     """Set up comprehensive crash handling with three layers.
 
     1. Python exception handler (sys.excepthook)
@@ -763,6 +777,8 @@ def setup_comprehensive_crash_handler(logger: logging.Logger) -> tuple:
     
     Args:
         logger: Logger instance to use for diagnostics
+        ignore_stderr_patterns: Known-harmless stderr messages (bytes) that must not trigger a
+            diagnostic dump. Empty by default, so a service opts in to what it ignores.
     
     Returns:
         Tuple of (diagnostic_logger, stderr_monitor, signal_handler)
@@ -785,7 +801,7 @@ def setup_comprehensive_crash_handler(logger: logging.Logger) -> tuple:
     diagnostic_logger = setup_crash_handler(logger)
     
     # Layer 2: stderr monitor for C-level errors
-    stderr_monitor = StderrMonitor(logger, diagnostic_logger)
+    stderr_monitor = StderrMonitor(logger, diagnostic_logger, ignore_patterns=ignore_stderr_patterns)
     stderr_monitor.start()
     
     # Layer 3: Signal handler for fatal signals

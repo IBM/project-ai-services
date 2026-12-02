@@ -13,6 +13,7 @@ export interface ModelDeploymentRow {
   id: string;
   name: string;
   status: string;
+  deploymentType: "local" | "remote";
   createdAt: string;
   model: string;
   componentType: string;

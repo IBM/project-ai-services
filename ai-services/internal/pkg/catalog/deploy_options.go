@@ -8,7 +8,6 @@ import (
 
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 	dbmodels "github.com/project-ai-services/ai-services/internal/pkg/catalog/db/models"
-	"github.com/project-ai-services/ai-services/internal/pkg/catalog/models"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 )
@@ -398,13 +397,6 @@ func (p *CatalogProvider) GetComponentProviderParams(ctx context.Context, compon
 	if err := json.NewDecoder(schemaData).Decode(&schema); err != nil {
 		return nil, fmt.Errorf("failed to parse schema: %w", err)
 	}
-
-	// Models are defined once in the provider-root models.yaml and injected into the schema's model field.
-	list, err := models.List(itemFS, componentPath)
-	if err != nil {
-		return nil, err
-	}
-	models.InjectIntoSchema(schema, list)
 
 	return schema, nil
 }

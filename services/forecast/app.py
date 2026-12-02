@@ -37,7 +37,16 @@ from forecast.utils.encryption import EncryptionKeyError, validate_cipher  # noq
 from forecast.utils.http_client import close_client  # noqa: E402
 
 logger = get_logger("forecast_server")
-diagnostic_logger, stderr_monitor, signal_handler = setup_comprehensive_crash_handler(logger)
+# AutoGluon probes for GPUs with `import torch`. Torch is not installed on purpose (only LightGBM and
+# CatBoost are trained), AutoGluon falls back to 0 GPUs and logs this line, which is not a crash.
+# The training worker inherits this process's stderr, so the monitor would report it as one.
+_TORCH_PROBE_MESSAGE = (
+    b"Failed to import torch or check CUDA availability!"
+    b"Please ensure you have the correct version of PyTorch installed by running `pip install -U torch`"
+)
+diagnostic_logger, stderr_monitor, signal_handler = setup_comprehensive_crash_handler(
+    logger, ignore_stderr_patterns=[_TORCH_PROBE_MESSAGE]
+)
 
 SERVICE_PORT = 8500
 
