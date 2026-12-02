@@ -97,7 +97,7 @@ def _create_body(**overrides):
         "connection_details": {
             "host": "ibmi.example.com",
             "port": 8471,
-            "database": "PRODDB",
+            "schema": "SALES",
             "username": "forecast_ro",
             "password": "s3cret",
             "certificate": CERTIFICATE,
@@ -143,7 +143,7 @@ def _stored_row(
     details = {
         "host": host,
         "port": 8471,
-        "database": "PRODDB",
+        "schema": "SALES",
         "username": "forecast_ro",
         "password": password,
     }
@@ -310,8 +310,8 @@ def test_rejected_create_is_logged_without_secrets(client, db, caplog):
         {"schedule": "daily"},
         {"training": _settings()},
         {"params": _settings()},
-        {"connection_details": {"host": "h", "database": "d", "username": "u", "password": "p", "extra": 1}},
-        {"connection_details": {"host": "h", "database": "d", "username": "u"}},
+        {"connection_details": {"host": "h", "schema": "d", "username": "u", "password": "p", "extra": 1}},
+        {"connection_details": {"host": "h", "schema": "d", "username": "u"}},
         {"service_settings": _service_settings(schedule="hourly-ish")},
         {"service_settings": _service_settings(inputColumns=[{"name": "A"}])},
         {"service_settings": _service_settings(inputColumns=[])},
@@ -319,6 +319,9 @@ def test_rejected_create_is_logged_without_secrets(client, db, caplog):
         {"service_settings": _service_settings(targetColumn="C' OR 1=1")},
         {"service_settings": _service_settings(inputColumns=["BAD NAME"])},
         {"service_settings": _service_settings(table="T\n")},
+        {"service_settings": _service_settings(table="SALES.ORDERS")},  # the schema is in connection_details
+        {"service_settings": _service_settings(table=".ORDERS")},
+        {"service_settings": _service_settings(table="T" * 129)},
         {"service_settings": {}},
         {"service_settings": {"other": _settings()}},
         {"service_settings": _settings()},
@@ -404,7 +407,7 @@ def test_create_without_a_usable_key_is_202_and_stored_as_failed_without_the_sec
     # Only the fields that are shown in a response are kept: nothing can be encrypted, and the
     # password and the certificate are never stored in plain text.
     assert kwargs["config"] == {
-        "host": "ibmi.example.com", "port": 8471, "database": "PRODDB", "username": "forecast_ro",
+        "host": "ibmi.example.com", "port": 8471, "schema": "SALES", "username": "forecast_ro",
         "allow_insecure_connection": False,
     }
     assert "s3cret" not in caplog.text and "s3cret" not in response.text and "s3cret" not in kwargs["message"]
@@ -543,7 +546,7 @@ def test_get_returns_safe_details_only(client, db):
     assert body["connection_details"] == {
         "host": "ibmi.example.com",
         "port": 8471,
-        "database": "PRODDB",
+        "schema": "SALES",
         "username": "forecast_ro",
         "allow_insecure_connection": True,
     }
@@ -611,7 +614,7 @@ def test_put_null_port_clears_the_port(client, db):
     assert response.status_code == 200
     stored = decrypt_secrets(db.update_connector.call_args.kwargs["config"])
     assert stored == {
-        "host": "ibmi.example.com", "port": None, "database": "PRODDB",
+        "host": "ibmi.example.com", "port": None, "schema": "SALES",
         "username": "forecast_ro", "password": "s3cret", "allow_insecure_connection": True,
     }
 
@@ -809,14 +812,14 @@ def test_metrics_failed_newest_job_without_training_seconds_has_no_duration(clie
 @pytest.mark.unit
 def test_only_the_secrets_are_encrypted():
     details = {
-        "host": "h", "port": 1, "database": "d", "username": "u", "password": "p",
+        "host": "h", "port": 1, "schema": "d", "username": "u", "password": "p",
         "allow_insecure_connection": True, "certificate": CERTIFICATE,
     }
 
     stored = encrypt_secrets(details)
 
-    assert {k: stored[k] for k in ("host", "port", "database", "username", "allow_insecure_connection")} == {
-        "host": "h", "port": 1, "database": "d", "username": "u", "allow_insecure_connection": True,
+    assert {k: stored[k] for k in ("host", "port", "schema", "username", "allow_insecure_connection")} == {
+        "host": "h", "port": 1, "schema": "d", "username": "u", "allow_insecure_connection": True,
     }
     assert stored["password"] != "p"
     assert stored["certificate"] != CERTIFICATE
@@ -834,12 +837,12 @@ def test_encryption_uses_a_fresh_nonce_each_time():
 @pytest.mark.unit
 def test_safe_connection_details_drops_everything_else():
     stored = {
-        "host": "h", "port": 1, "database": "d", "username": "u", "allow_insecure_connection": True,
+        "host": "h", "port": 1, "schema": "d", "username": "u", "allow_insecure_connection": True,
         "password": "cipher", "certificate": "cipher", "legacy_token": "x",
     }
 
     assert safe_connection_details(stored) == {
-        "host": "h", "port": 1, "database": "d", "username": "u", "allow_insecure_connection": True,
+        "host": "h", "port": 1, "schema": "d", "username": "u", "allow_insecure_connection": True,
     }
 
 
@@ -1154,7 +1157,7 @@ def test_invalid_put_is_logged_without_the_secret(client, db, caplog):
 @pytest.mark.unit
 @pytest.mark.parametrize(
     "details",
-    [{"host": 123}, {"port": "x"}, {"database": ["d"]}],
+    [{"host": 123}, {"port": "x"}, {"schema": ["d"]}],
 )
 def test_put_with_a_wrong_type_is_400_like_any_invalid_value(client, db, details):
     db.get_connector.return_value = _stored_row()
@@ -1279,7 +1282,7 @@ def test_create_rejects_invalid_host_characters(client, db, invalid_host):
     "field,value",
     [
         ("host", "a" * 256),
-        ("database", "a" * 129),
+        ("schema", "a" * 129),
         ("username", "a" * 129),
         ("password", "a" * 1025),
     ],
@@ -1365,7 +1368,7 @@ def _assert_stored_as_failed(db, response, message):
     assert kwargs["connector_id"] == CONNECTOR_ID
     assert kwargs["message"] == message
     # Only the fields that are shown in a response are kept: never the password or the certificate.
-    assert set(kwargs["config"]) <= {"host", "port", "database", "username", "allow_insecure_connection"}
+    assert set(kwargs["config"]) <= {"host", "port", "schema", "username", "allow_insecure_connection"}
     return kwargs
 
 
@@ -1496,7 +1499,7 @@ def test_decrypt_value_failures_raise_decryption_error():
     [
         {"host": "new-host.example.com"},
         {"port": 9000},
-        {"database": "OTHERDB"},
+        {"schema": "OTHERDB"},
         {"username": "other_user"},
     ],
 )
@@ -1510,7 +1513,7 @@ def test_put_changing_the_target_without_password_fails_400(client, db, change):
     assert response.status_code == 400
     _assert_envelope(response.json(), "INVALID_REQUEST", 400)
     assert (
-        "Password must be supplied when host, port, database, username, "
+        "Password must be supplied when host, port, schema, username, "
         "allow_insecure_connection or certificate changes"
     ) in response.json()["error"]["message"]
     db.update_connector.assert_not_called()
