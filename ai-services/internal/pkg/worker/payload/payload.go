@@ -68,10 +68,12 @@ type DownloadModel struct {
 
 // CheckModelDownload is the wire payload for COMMAND_TYPE_CHECK_MODEL_DOWNLOAD.
 // ContainerID is the ID returned by the COMMAND_TYPE_DOWNLOAD_MODEL command.
-// The worker polls the container until it exits and returns an error if the
-// exit code was non-zero.
+// The worker checks the container once and replies immediately with whether it has
+// exited, failing the command if the exit code was non-zero. With Abort set it instead
+// force-removes the container, which stops a download that is still running.
 type CheckModelDownload struct {
 	ContainerID string `json:"container_id"`
+	Abort       bool   `json:"abort,omitempty"`
 }
 
 // ─── Network ──────────────────────────────────────────────────────────────────

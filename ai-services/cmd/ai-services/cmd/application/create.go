@@ -16,6 +16,7 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/cli/appcreate"
 	appFlags "github.com/project-ai-services/ai-services/internal/pkg/cli/constants/application"
 	cliutils "github.com/project-ai-services/ai-services/internal/pkg/cli/utils"
+	"github.com/project-ai-services/ai-services/internal/pkg/constants"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 	runtimeTypes "github.com/project-ai-services/ai-services/internal/pkg/runtime/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/utils"
@@ -26,7 +27,11 @@ import (
 const (
 	// Polling configuration.
 	pollInterval = 20 * time.Second
-	pollTimeout  = 20 * time.Minute
+	// pollTimeout covers the whole create: model downloads (which run while the application
+	// is in the Downloading state) followed by the deployment itself (Deploying state).
+	// It must be at least the sum of both phase limits, otherwise a slow download could
+	// leave the CLI giving up while the server is still deploying.
+	pollTimeout = constants.ModelDownloadTimeout + constants.HelmTimeout
 )
 
 // Variables for flags placeholder.
@@ -259,15 +264,16 @@ func buildCatalogPayload(ctx context.Context, appClient *catalogClient.Applicati
 // pollApplicationStatus polls the application status until it's ready or fails.
 func pollApplicationStatus(ctx context.Context, appClient *catalogClient.ApplicationClient, appName, id string) error {
 	logger.Infof("Waiting for application '%s' to be ready...\n", appName)
-	var deployingPhaseStart time.Time
 
 	ticker := time.NewTicker(pollInterval)
 	defer ticker.Stop()
 
+	timeout := time.After(pollTimeout)
+
 	for {
 		select {
-		case <-ctx.Done():
-			return fmt.Errorf("context cancelled while waiting for application '%s': %w", appName, ctx.Err())
+		case <-timeout:
+			return fmt.Errorf("timeout waiting for application '%s' to be ready", appName)
 
 		case <-ticker.C:
 			app, err := appClient.GetApplicationWithRefresh(ctx, id)
@@ -275,11 +281,7 @@ func pollApplicationStatus(ctx context.Context, appClient *catalogClient.Applica
 				return fmt.Errorf("failed to get application status: %w", err)
 			}
 
-			if !deployingPhaseStart.IsZero() && time.Since(deployingPhaseStart) > pollTimeout {
-				return fmt.Errorf("timeout waiting for application '%s' to be ready", appName)
-			}
-
-			done, err := handleApplicationStatus(ctx, app, appName, &deployingPhaseStart)
+			done, err := handleApplicationStatus(ctx, app, appName)
 			if err != nil {
 				return err
 			}
@@ -291,7 +293,7 @@ func pollApplicationStatus(ctx context.Context, appClient *catalogClient.Applica
 }
 
 // handleApplicationStatus handles the application status and returns (done, error).
-func handleApplicationStatus(ctx context.Context, app *catalogTypes.Application, appName string, deployingPhaseStart *time.Time) (bool, error) {
+func handleApplicationStatus(ctx context.Context, app *catalogTypes.Application, appName string) (bool, error) {
 	switch app.Status {
 	case "Running":
 		logger.Infof("Application '%s' is ready!\n", appName)
@@ -313,9 +315,6 @@ func handleApplicationStatus(ctx context.Context, app *catalogTypes.Application,
 	case "Downloading", "Deploying":
 		// Still in progress, continue polling.
 		logger.Infof("Deploying application: %s, Status: %s, Message: %s\n", appName, app.Status, app.Message)
-		if app.Status == "Deploying" && deployingPhaseStart.IsZero() {
-			*deployingPhaseStart = time.Now()
-		}
 
 		return false, nil
 

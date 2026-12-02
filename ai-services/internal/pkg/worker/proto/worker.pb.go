@@ -82,10 +82,11 @@ const (
 	CommandType_COMMAND_TYPE_CANCEL CommandType = 37
 	// Delete all Kubernetes secrets matching a label selector on an OpenShift worker.
 	CommandType_COMMAND_TYPE_DELETE_SECRETS CommandType = 38
-	// Wait for a previously-started model download container to exit.
+	// Check a previously-started model download container.
 	// The control plane sends the container ID returned by COMMAND_TYPE_DOWNLOAD_MODEL;
-	// the worker blocks until the container exits and fails the command if the
-	// exit code was non-zero.
+	// the worker replies immediately with whether the container has exited and fails
+	// the command if the exit code was non-zero. With abort set it removes the
+	// container instead. The control plane calls this in a loop.
 	CommandType_COMMAND_TYPE_CHECK_MODEL_DOWNLOAD CommandType = 39
 )
 

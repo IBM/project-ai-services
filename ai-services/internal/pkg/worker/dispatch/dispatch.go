@@ -368,7 +368,7 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 			return nil, err
 		}
 
-		// Return the container ID so the control plane can poll completion via
+		// Return the container ID so the control plane can check completion via
 		// COMMAND_TYPE_CHECK_MODEL_DOWNLOAD.
 		return marshalOr(containerID, nil)
 
@@ -378,9 +378,15 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 			return nil, fmt.Errorf("decode check_model_download payload: %w", err)
 		}
 
-		// WaitForModelDownload polls the container until it exits and returns
-		// an error if the exit code was non-zero.
-		return nil, helpers.WaitForModelDownload(ctx, req.ContainerID)
+		if req.Abort {
+			return nil, helpers.AbortModelDownload(req.ContainerID)
+		}
+
+		// Reply immediately: true once the container has exited successfully, false while
+		// it is still running, an error if it failed. The control plane owns the polling loop.
+		done, err := helpers.PollModelDownload(req.ContainerID)
+
+		return marshalOr(done, err)
 
 	// ── Caddy proxy management ────────────────────────────────────────────────
 

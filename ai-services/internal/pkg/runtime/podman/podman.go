@@ -507,32 +507,51 @@ func (pc *PodmanClient) StartContainerWithSpec(ctx context.Context, s *specgen.S
 	return containerID, nil
 }
 
-// WaitForContainerExit polls the container until it has exited, removes it, and returns an
-// error if the exit code was non-zero.
+// CheckContainerExit inspects the container once and returns immediately. It reports done=false
+// while the container is still running. Once the container has exited it is removed, and the
+// returned error is non-nil if the exit code was non-zero.
+func (pc *PodmanClient) CheckContainerExit(containerID string) (bool, error) {
+	data, err := containers.Inspect(pc.Context, containerID, nil)
+	if err != nil {
+		return false, fmt.Errorf("failed to inspect container %s: %w", containerID, err)
+	}
+
+	if !hasExited(data.State) {
+		return false, nil
+	}
+
+	_, _ = containers.Remove(pc.Context, containerID, nil)
+
+	return true, exitCodeError(containerID, data.State)
+}
+
+// WaitForContainerExit blocks, polling CheckContainerExit, until the container has exited.
 //
 // If ctx is cancelled or its deadline passes, the container is force-removed (which stops it)
 // and an error wrapping ctx.Err() is returned, so callers can tell it from a container failure.
 func (pc *PodmanClient) WaitForContainerExit(ctx context.Context, containerID string, pollInterval time.Duration) error {
 	for {
-		data, err := containers.Inspect(pc.Context, containerID, nil)
-		if err != nil {
-			return fmt.Errorf("failed to inspect container %s: %w", containerID, err)
-		}
-
-		if hasExited(data.State) {
-			_, _ = containers.Remove(pc.Context, containerID, nil)
-
-			return exitCodeError(containerID, data.State)
+		done, err := pc.CheckContainerExit(containerID)
+		if done || err != nil {
+			return err
 		}
 
 		select {
 		case <-ctx.Done():
-			_, _ = containers.Remove(pc.Context, containerID, new(containers.RemoveOptions).WithForce(true))
+			_ = pc.RemoveContainer(containerID)
 
 			return fmt.Errorf("wait for container %s aborted: %w", containerID, ctx.Err())
 		case <-time.After(pollInterval):
 		}
 	}
+}
+
+// RemoveContainer force-removes the container, which stops it if it is running.
+// A container that no longer exists is not an error.
+func (pc *PodmanClient) RemoveContainer(containerID string) error {
+	_, err := containers.Remove(pc.Context, containerID, new(containers.RemoveOptions).WithForce(true).WithIgnore(true))
+
+	return err
 }
 
 func (pc *PodmanClient) ListRoutes(_ context.Context, _ string) ([]types.Route, error) {
