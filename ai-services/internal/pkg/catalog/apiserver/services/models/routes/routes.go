@@ -37,10 +37,11 @@ const (
 	cpSecretDir      = "/etc/secret/" + catalogconstants.CatalogMTLSSecretName
 )
 
-// DomainResolver resolves the private ingress host and port of a worker from what it reported when
-// it registered.
+// DomainResolver resolves the private ingress host, address and port of a worker from what it
+// reported when it registered.
 type DomainResolver interface {
 	PrivateIngressHost(name string) (string, error)
+	PrivateIngressAddress(name string) string
 	PrivateIngressPort(name string) string
 }
 
@@ -93,16 +94,11 @@ func PathPrefix(workerName string, componentID uuid.UUID) string {
 // the control plane uses for the model: the egress host and port followed by the route prefix,
 // so "http://<returned>/v1" is the model's API base.
 func (m *Manager) Register(ctx context.Context, rt runtime.Runtime, workerName string, componentID uuid.UUID, upstream string) (string, error) {
-	// The worker certificate carries this host as its SAN, so it is both the name dialed and the
-	// name verified.
-	workerHost, err := m.workers.PrivateIngressHost(workerName)
+	// The worker certificate carries workerHost as its SAN, so it is the name verified. It is also
+	// the name dialed, unless the worker was joined with --address and that IP is dialed instead.
+	workerHost, dialHost, workerPort, err := m.workerTarget(workerName)
 	if err != nil {
 		return "", err
-	}
-
-	workerPort := m.workers.PrivateIngressPort(workerName)
-	if workerPort == "" {
-		workerPort = proxy.DefaultPrivateIngressPort
 	}
 
 	egressHost, err := m.cpEgressHost()
@@ -134,7 +130,7 @@ func (m *Manager) Register(ctx context.Context, rt runtime.Runtime, workerName s
 	if err := cp.RegisterEgressRoute(ctx, proxy.EgressRoute{
 		ID:                     EgressRouteID(componentID),
 		PathPrefix:             prefix,
-		DialUpstream:           workerHost + ":" + workerPort,
+		DialUpstream:           dialHost + ":" + workerPort,
 		ClientCertPath:         workerconstants.GatewayPKIDir + "/" + cpClientCertFile,
 		EncryptedClientKeyPath: workerconstants.GatewayPKIDir + "/" + cpClientKeyFile,
 		SecretFilePath:         cpSecretDir + "/" + mtlsSecretKey,
@@ -150,6 +146,27 @@ func (m *Manager) Register(ctx context.Context, rt runtime.Runtime, workerName s
 	}
 
 	return fmt.Sprintf("%s:%s%s", egressHost, proxy.PrivateEgressPort, prefix), nil
+}
+
+// workerTarget returns the host name to verify in the worker certificate, the host to dial (the
+// worker's --address when it has one, the verified name otherwise) and the private ingress port.
+func (m *Manager) workerTarget(workerName string) (verifyHost, dialHost, port string, err error) {
+	verifyHost, err = m.workers.PrivateIngressHost(workerName)
+	if err != nil {
+		return "", "", "", err
+	}
+
+	dialHost = verifyHost
+	if address := m.workers.PrivateIngressAddress(workerName); address != "" {
+		dialHost = address
+	}
+
+	port = m.workers.PrivateIngressPort(workerName)
+	if port == "" {
+		port = proxy.DefaultPrivateIngressPort
+	}
+
+	return verifyHost, dialHost, port, nil
 }
 
 // Unregister removes both routes of a model. A route that does not exist is not an error, so it

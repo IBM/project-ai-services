@@ -153,3 +153,31 @@ func TestRegisterMetadata(t *testing.T) {
 		}, meta)
 	})
 }
+
+func TestWithAddresses(t *testing.T) {
+	t.Run("a worker joined with --address reports it and the control-plane IP", func(t *testing.T) {
+		t.Setenv(workerconstants.WorkerAddressEnvVar, "10.0.0.9")
+
+		meta := withAddresses(context.Background(), map[string]string{}, "10.0.0.1:9191")
+
+		assert.Equal(t, "10.0.0.9", meta[workerconstants.MetaKeyAddress])
+		assert.Equal(t, "10.0.0.1", meta[workerconstants.MetaKeyControlPlaneAddress])
+	})
+
+	t.Run("without --address nothing is added", func(t *testing.T) {
+		t.Setenv(workerconstants.WorkerAddressEnvVar, "")
+
+		meta := withAddresses(context.Background(), map[string]string{"k": "v"}, "10.0.0.1:9191")
+
+		assert.Equal(t, map[string]string{"k": "v"}, meta)
+	})
+
+	t.Run("an unresolvable gateway still reports the worker address", func(t *testing.T) {
+		t.Setenv(workerconstants.WorkerAddressEnvVar, "10.0.0.9")
+
+		meta := withAddresses(context.Background(), map[string]string{}, "no-port")
+
+		assert.Equal(t, "10.0.0.9", meta[workerconstants.MetaKeyAddress])
+		assert.NotContains(t, meta, workerconstants.MetaKeyControlPlaneAddress)
+	})
+}

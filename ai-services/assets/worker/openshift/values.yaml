@@ -3,6 +3,9 @@ worker:
   runtime: "openshift"
   token: ""
   gatewayAddr: ""
+  # address is an IP the control plane dials this worker at (`worker join --address`); empty means it
+  # dials the host of the worker's Route.
+  address: ""
   # @generate:password length=32, special=false
   mtlsEncryptionKey: ""
   resources:

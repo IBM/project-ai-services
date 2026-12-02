@@ -199,7 +199,7 @@ func register(ctx context.Context, opts workertypes.GrpcStreamOptions, rt types.
 		PreSharedToken: opts.Token,
 		RuntimeType:    rt.String(),
 		CsrPem:         csrPEM,
-		Metadata:       registerMetadata(ctx, rt, ingressHost),
+		Metadata:       withAddresses(ctx, registerMetadata(ctx, rt, ingressHost), opts.GatewayAddr),
 	})
 	if err != nil {
 		return "", fmt.Errorf("worker join: register RPC: %w", err)
@@ -246,6 +246,46 @@ func registerMetadata(ctx context.Context, rt types.RuntimeType, ingressHost str
 	}
 
 	return meta
+}
+
+// withAddresses adds the addresses of a worker joined with --address to meta: its own, and the
+// control plane's (resolved from the gateway host it joined through). Both Caddys can then dial an
+// IP and still verify the host name in the other side's certificate, so neither name has to
+// resolve from the other side's Caddy.
+func withAddresses(ctx context.Context, meta map[string]string, gatewayAddr string) map[string]string {
+	address := os.Getenv(workerconstants.WorkerAddressEnvVar)
+	if address == "" {
+		return meta
+	}
+
+	meta[workerconstants.MetaKeyAddress] = address
+
+	if cp := resolveHostIP(gatewayAddr); cp != "" {
+		meta[workerconstants.MetaKeyControlPlaneAddress] = cp
+	} else {
+		logger.WarningfCtx(ctx, "worker join: could not resolve the IP of %q; this worker's Caddy will dial the control-plane host name", gatewayAddr)
+	}
+
+	return meta
+}
+
+// resolveHostIP returns an IP of the host in a host:port address, or "" when there is none.
+func resolveHostIP(hostPort string) string {
+	host, _, err := net.SplitHostPort(hostPort)
+	if err != nil {
+		return ""
+	}
+
+	if net.ParseIP(host) != nil {
+		return host
+	}
+
+	ips, err := net.LookupIP(host)
+	if err != nil || len(ips) == 0 {
+		return ""
+	}
+
+	return ips[0].String()
 }
 
 // ─── command-stream loop ──────────────────────────────────────────────────────

@@ -152,6 +152,7 @@ const (
 	SSLCertFlag            = "ssl-cert"
 	SSLKeyFlag             = "ssl-key"
 	AddHostFlag            = "add-host"
+	AddressFlag            = "address"
 	SkipLocalWorkerFlag    = "skip-local-worker"
 	WorkerGatewayPortFlag  = "workergateway-port"
 	TimeoutFlag            = "timeout"

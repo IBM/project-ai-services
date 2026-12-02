@@ -51,6 +51,7 @@ var (
 	sslCertPath        string
 	sslKeyPath         string
 	addHosts           []string
+	workerAddress      string
 )
 
 var cmd = &cobra.Command{
@@ -147,6 +148,10 @@ func validateWorkerJoinFlags(ctx context.Context) error {
 		}
 	}
 
+	if workerAddress != "" && net.ParseIP(workerAddress) == nil {
+		return fmt.Errorf("invalid --%s value %q: not a valid IP address", constants.AddressFlag, workerAddress)
+	}
+
 	return checkNotLocalWorker(ctx)
 }
 
@@ -240,6 +245,7 @@ func joinRunE(cmd *cobra.Command, args []string) error {
 		Options: workertypes.Options{
 			CommonWorkerOptions: workertypes.CommonWorkerOptions{
 				HostAliases: parseAddHosts(addHosts),
+				Address:     workerAddress,
 			},
 			BaseDir:            baseDir,
 			HTTPSPort:          httpsPort,
@@ -279,6 +285,13 @@ func initJoinPodmanFlags(c *cobra.Command) {
 			"Format: DOMAIN:IP\n"+
 			"Note: Supported for podman runtime only.\n"+
 			"Example: --add-host catalog-worker-gateway.example.com:10.20.188.75\n")
+
+	c.Flags().StringVar(&workerAddress, constants.AddressFlag, "",
+		"IP address the control plane uses to reach this worker's private ingress.\n"+
+			"Set it when the worker's host name (<name>.<domain suffix>, or the OpenShift Route host) does not\n"+
+			"resolve from the control plane. The host name is still the one verified in the certificate.\n"+
+			"For OpenShift, use the IP of the ingress router.\n"+
+			"Example: --address 10.20.181.184\n")
 }
 
 func newJoinCmd() *cobra.Command {

@@ -34,6 +34,9 @@ type Resolver interface {
 	// worker and, for an OpenShift worker, the host its Caddy Route was assigned, as it reported
 	// at registration.
 	PrivateIngressHost(name string) (string, error)
+	// PrivateIngressAddress returns the IP the named worker was joined with (--address), which the
+	// control plane dials instead of resolving PrivateIngressHost. It is empty when none was given.
+	PrivateIngressAddress(name string) string
 	// PrivateIngressPort returns the private ingress port the named worker reported when it registered,
 	// or proxy.DefaultPrivateIngressPort if unset.
 	PrivateIngressPort(name string) string
@@ -159,6 +162,20 @@ func (r *registryResolver) PrivateIngressHost(name string) (string, error) {
 	}
 
 	return name + "." + suffix, nil
+}
+
+// PrivateIngressAddress returns the IP the named worker reported with --address, or "" if none.
+func (r *registryResolver) PrivateIngressAddress(name string) string {
+	if r.registry == nil {
+		return ""
+	}
+
+	meta, ok := r.registry.WorkerMetadata(name)
+	if !ok {
+		return ""
+	}
+
+	return meta[workerconstants.MetaKeyAddress]
 }
 
 // PrivateIngressPort returns the private ingress port the named worker reported, or proxy.DefaultPrivateIngressPort if unset.

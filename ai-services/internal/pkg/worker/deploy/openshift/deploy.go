@@ -91,6 +91,10 @@ func prepareValues(tp templates.Template, opts workertypes.OpenshiftWorkerOption
 		argParams[workerconstants.ArgParamCaddyEnabled] = "true"
 	}
 
+	if opts.Address != "" {
+		argParams[workerconstants.ArgParamWorkerAddress] = opts.Address
+	}
+
 	// Load values from chart with overrides
 	values, err := tp.LoadValues(workerconstants.WorkerAppTemplate, nil, argParams)
 	if err != nil {

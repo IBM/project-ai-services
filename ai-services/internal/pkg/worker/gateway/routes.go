@@ -74,7 +74,11 @@ func (g *Gateway) registerLiteLLMEgress(ctx context.Context, workerName string, 
 
 	host, port, err := liteLLMIngressAddr(ctx, g.runtimeType)
 	if err == nil {
-		err = workerroutes.RegisterLiteLLMEgress(ctx, proxyFor(g, workerName), workerName, host, port)
+		// A worker joined with --address reports an IP of the control plane to dial, so its Caddy
+		// does not have to resolve the control-plane host name.
+		meta, _ := g.registry.WorkerMetadata(workerName)
+
+		err = workerroutes.RegisterLiteLLMEgress(ctx, proxyFor(g, workerName), workerName, host, meta[workerconstants.MetaKeyControlPlaneAddress], port)
 	}
 
 	if err != nil && ctx.Err() == nil {

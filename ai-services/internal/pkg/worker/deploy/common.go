@@ -38,6 +38,7 @@ func DeployWorker(ctx context.Context, opts workertypes.DeployOpts) error {
 			Setup: workertypes.Options{
 				CommonWorkerOptions: workertypes.CommonWorkerOptions{
 					HostAliases: opts.HostAliases,
+					Address:     opts.Address,
 				},
 				BaseDir:            aiServicesDir,
 				HTTPSPort:          opts.HTTPSPort,

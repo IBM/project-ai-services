@@ -70,6 +70,18 @@ func TestPrivateIngressHost(t *testing.T) {
 	})
 }
 
+func TestPrivateIngressAddress(t *testing.T) {
+	reg := metaRegistry{meta: map[string]map[string]string{
+		"w1": {workerconstants.MetaKeyAddress: "10.0.0.9"},
+		"w2": {},
+	}}
+
+	assert.Equal(t, "10.0.0.9", NewResolver(reg).PrivateIngressAddress("w1"))
+	assert.Empty(t, NewResolver(reg).PrivateIngressAddress("w2"), "no --address: the name is dialed")
+	assert.Empty(t, NewResolver(reg).PrivateIngressAddress("nope"))
+	assert.Empty(t, NewResolver(nil).PrivateIngressAddress("w1"))
+}
+
 func TestDomainSuffix(t *testing.T) {
 	reg := metaRegistry{meta: map[string]map[string]string{
 		"w1": {

@@ -3,6 +3,9 @@ worker:
   runtime: "podman"
   token: ""
   gatewayAddr: ""
+  # address is an IP the control plane dials this worker at (`worker join --address`); empty means it
+  # dials <name>.<domain suffix>.
+  address: ""
   # @generate:password length=32, special=false
   mtlsEncryptionKey: ""
   podman:

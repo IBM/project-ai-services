@@ -50,6 +50,10 @@ func (f *fakeWorkerResolver) PrivateIngressHost(name string) (string, error) {
 	return name + ".nip.io", f.err
 }
 
+func (f *fakeWorkerResolver) PrivateIngressAddress(_ string) string {
+	return ""
+}
+
 func (f *fakeWorkerResolver) PrivateIngressPort(_ string) string {
 	return "8080"
 }

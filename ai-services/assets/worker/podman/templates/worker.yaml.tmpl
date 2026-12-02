@@ -61,6 +61,10 @@ spec:
           value: "{{ .DomainSuffix }}"
         - name: GATEWAY_ADDR
           value: "{{ .Values.worker.gatewayAddr }}"
+        {{- if .Values.worker.address }}
+        - name: WORKER_ADDRESS
+          value: "{{ .Values.worker.address }}"
+        {{- end }}
       volumeMounts:
         - name: podman-socket
           mountPath: {{ .Values.worker.podman.uri }}

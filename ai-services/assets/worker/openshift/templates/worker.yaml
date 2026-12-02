@@ -57,6 +57,10 @@ spec:
                 secretKeyRef:
                   name: worker-mtls-encryption-secret
                   key: mtls-encryption-key
+            {{- if .Values.worker.address }}
+            - name: WORKER_ADDRESS
+              value: "{{ .Values.worker.address }}"
+            {{- end }}
             {{- if .Values.caddy.enabled }}
             # The worker Caddy runs in its own pod; its Admin API is reached through the caddy Service.
             - name: CADDY_ADMIN_URL

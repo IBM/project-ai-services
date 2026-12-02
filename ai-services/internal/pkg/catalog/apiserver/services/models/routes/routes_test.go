@@ -47,7 +47,11 @@ type fakeDomains struct {
 	err    error
 	// host overrides the dialed host; by default it is <worker>.<suffix>, as for a Podman worker.
 	host string
+	// address is the IP the worker was joined with (--address); empty means none.
+	address string
 }
+
+func (f fakeDomains) PrivateIngressAddress(string) string { return f.address }
 
 func (f fakeDomains) PrivateIngressHost(name string) (string, error) {
 	if f.err != nil {
@@ -111,6 +115,17 @@ func TestRegister(t *testing.T) {
 		require.Len(t, ocCP.egress, 1)
 		assert.Equal(t, "caddy-w1.apps.example.com:443", ocCP.egress[0].DialUpstream)
 		assert.Equal(t, "caddy-w1.apps.example.com", ocCP.egress[0].ServerName, "SNI must match the passthrough route host")
+	})
+
+	t.Run("a worker joined with --address is dialed at that IP and verified by name", func(t *testing.T) {
+		adCP, adWK := &fakeProxy{}, &fakeProxy{}
+		adM := newTestManager(fakeDomains{suffix: "example.com", address: "10.0.0.9"}, adCP, adWK)
+
+		_, err := adM.Register(context.Background(), nil, "w1", id, "model-pod:8000")
+		require.NoError(t, err)
+		require.Len(t, adCP.egress, 1)
+		assert.Equal(t, "10.0.0.9:9443", adCP.egress[0].DialUpstream)
+		assert.Equal(t, "w1.example.com", adCP.egress[0].ServerName)
 	})
 
 	t.Run("custom worker private ingress port", func(t *testing.T) {

@@ -86,6 +86,21 @@ const (
 	// plane dials it, using it as the SNI. Empty for a worker without Caddy.
 	MetaKeyClusterHost = "clusterHost"
 
+	// MetaKeyAddress is the worker metadata key for an IP the control plane can dial the worker's
+	// private ingress at, set with `worker join --address`. It only replaces the dial target: the
+	// name verified in the worker certificate stays <name>.<suffix> or clusterHost. Empty means the
+	// control plane dials that name, which then has to resolve from the control-plane Caddy.
+	MetaKeyAddress = "address"
+
+	// MetaKeyControlPlaneAddress is the worker metadata key for an IP of the control plane, which
+	// the worker resolves from the gateway host it joined through. The worker's Caddy dials it to
+	// reach LiteLLM, while the control-plane host name is still the name it verifies.
+	MetaKeyControlPlaneAddress = "controlPlaneAddress"
+
+	// WorkerAddressEnvVar carries the --address value into the worker pod, which reports it when it
+	// registers.
+	WorkerAddressEnvVar = "WORKER_ADDRESS"
+
 	// MetaKeyPrivateIngressPort is the worker metadata key for the worker's private ingress port.
 	MetaKeyPrivateIngressPort = "privateIngressPort"
 
@@ -103,6 +118,7 @@ const (
 	ArgParamWorkerToken       = "worker.token"
 	ArgParamWorkerGatewayAddr = "worker.gatewayAddr"
 	ArgParamCaddyEnabled      = "caddy.enabled"
+	ArgParamWorkerAddress     = "worker.address"
 	ArgParamWorkerPodmanURI   = "worker.podman.uri"
 	ArgParamWorkerAuthFile    = "worker.podman.authFileContent"
 

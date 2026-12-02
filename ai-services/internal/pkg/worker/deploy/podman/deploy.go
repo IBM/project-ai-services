@@ -290,7 +290,7 @@ func buildArgParams(opts workertypes.PodmanWorkerOptions) (map[string]string, er
 		return nil, fmt.Errorf("failed to read Caddyfile: %w", err)
 	}
 
-	return map[string]string{
+	args := map[string]string{
 		constants.ArgParamCaddyHTTPSPort:          strconv.Itoa(opts.Setup.HTTPSPort),
 		constants.ArgParamCaddyPrivateIngressPort: strconv.Itoa(opts.Setup.PrivateIngressPort),
 		constants.ArgParamCaddyFileContent:        utils.IndentString(caddyFileContent, utils.CaddyFileIndent),
@@ -300,7 +300,13 @@ func buildArgParams(opts workertypes.PodmanWorkerOptions) (map[string]string, er
 		workerconstants.ArgParamWorkerGatewayAddr: opts.GatewayAddr,
 		workerconstants.ArgParamWorkerPodmanURI:   strings.TrimPrefix(podmanURI, "unix://"),
 		workerconstants.ArgParamWorkerAuthFile:    authFileBase64,
-	}, nil
+	}
+
+	if opts.Setup.Address != "" {
+		args[workerconstants.ArgParamWorkerAddress] = opts.Setup.Address
+	}
+
+	return args, nil
 }
 
 // renderAndDeploy renders a single pod template and deploys it.

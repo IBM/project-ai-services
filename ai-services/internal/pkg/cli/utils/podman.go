@@ -294,6 +294,7 @@ type PodmanOptions struct {
 	DomainName         string
 	GatewayAddr        string
 	WorkerGatewayPort  int
+	WorkerAddress      string
 }
 
 // ExtractPodConfigFromEnv populates PodmanOptions from the container environment variables.
@@ -316,6 +317,10 @@ func ExtractPodConfigFromEnv(env map[string]string, opts *PodmanOptions) {
 
 	if value, ok := env["GATEWAY_ADDR"]; ok {
 		opts.GatewayAddr = value
+	}
+
+	if value, ok := env["WORKER_ADDRESS"]; ok {
+		opts.WorkerAddress = value
 	}
 
 	if value, ok := env["WORKER_GATEWAY_PORT"]; ok {

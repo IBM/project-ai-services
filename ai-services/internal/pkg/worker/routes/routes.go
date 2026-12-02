@@ -19,14 +19,20 @@ const (
 )
 
 // LiteLLMEgressRoute builds the worker-side route that forwards LiteLLM calls over mTLS to the
-// control-plane private ingress, dialed at host:port. host is also the name verified against the
-// gateway server certificate, so it has to be one of that certificate's SANs and one the worker's
-// Caddy can resolve.
-func LiteLLMEgressRoute(host, port string) proxy.EgressRoute {
+// control-plane private ingress. host is the name verified against the gateway server certificate,
+// so it has to be one of that certificate's SANs. The route dials address:port when address is set
+// (an IP, so the worker's Caddy needs no name resolution), and host:port otherwise, in which case
+// the worker's Caddy has to resolve host.
+func LiteLLMEgressRoute(host, address, port string) proxy.EgressRoute {
+	dialHost := host
+	if address != "" {
+		dialHost = address
+	}
+
 	return proxy.EgressRoute{
 		ID:                     workerconstants.LiteLLMEgressRouteID,
 		PathPrefix:             workerconstants.LiteLLMPathPrefix,
-		DialUpstream:           host + ":" + port,
+		DialUpstream:           dialHost + ":" + port,
 		ClientCertPath:         workerconstants.WorkerTLSDir + "/tls.crt",
 		EncryptedClientKeyPath: workerconstants.WorkerTLSDir + "/tls.key",
 		SecretFilePath:         workerconstants.WorkerMTLSKeyPath,
@@ -36,11 +42,11 @@ func LiteLLMEgressRoute(host, port string) proxy.EgressRoute {
 }
 
 // RegisterLiteLLMEgress registers the LiteLLM egress route on the worker's Caddy so services on
-// the worker can reach LiteLLM through the control plane, which is dialed at host:port. Registering
-// an existing route is a no-op, so it is safe on every (re)connect. It retries until the worker's
-// Caddy answers or ctx ends (the stream closed).
-func RegisterLiteLLMEgress(ctx context.Context, pm proxy.ProxyManager, workerName, host, port string) error {
-	route := LiteLLMEgressRoute(host, port)
+// the worker can reach LiteLLM through the control plane (see LiteLLMEgressRoute for host and
+// address). Registering an existing route is a no-op, so it is safe on every (re)connect. It
+// retries until the worker's Caddy answers or ctx ends (the stream closed).
+func RegisterLiteLLMEgress(ctx context.Context, pm proxy.ProxyManager, workerName, host, address, port string) error {
+	route := LiteLLMEgressRoute(host, address, port)
 
 	var err error
 

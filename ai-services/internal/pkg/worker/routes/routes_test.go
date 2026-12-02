@@ -30,7 +30,7 @@ func (r *recordingProxy) RegisterEgressRoute(_ context.Context, route proxy.Egre
 }
 
 func TestLiteLLMEgressRoute(t *testing.T) {
-	r := LiteLLMEgressRoute("catalog-worker-gateway.example.com", "9444")
+	r := LiteLLMEgressRoute("catalog-worker-gateway.example.com", "", "9444")
 
 	assert.Equal(t, workerconstants.LiteLLMEgressRouteID, r.ID)
 	assert.Equal(t, workerconstants.LiteLLMPathPrefix, r.PathPrefix)
@@ -42,10 +42,17 @@ func TestLiteLLMEgressRoute(t *testing.T) {
 	assert.Equal(t, "/etc/secret/worker-mtls-encryption-secret/mtls-encryption-key", r.SecretFilePath)
 }
 
+func TestLiteLLMEgressRoute_Address(t *testing.T) {
+	r := LiteLLMEgressRoute("catalog-worker-gateway.example.com", "10.0.0.7", "9444")
+
+	assert.Equal(t, "10.0.0.7:9444", r.DialUpstream, "the IP is dialed")
+	assert.Equal(t, "catalog-worker-gateway.example.com", r.ServerName, "the name is still the one verified")
+}
+
 func TestRegisterLiteLLMEgress(t *testing.T) {
 	t.Run("success on first attempt", func(t *testing.T) {
 		rp := &recordingProxy{}
-		err := RegisterLiteLLMEgress(context.Background(), rp, "w1", "caddy.apps.example.com", "443")
+		err := RegisterLiteLLMEgress(context.Background(), rp, "w1", "caddy.apps.example.com", "", "443")
 		require.NoError(t, err)
 		require.Len(t, rp.egress, 1)
 		assert.Equal(t, "caddy.apps.example.com:443", rp.egress[0].DialUpstream)
@@ -55,7 +62,7 @@ func TestRegisterLiteLLMEgress(t *testing.T) {
 		rp := &recordingProxy{errs: []error{errors.New("temporarily down")}}
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel() // cancel immediately to avoid sleeping in test
-		err := RegisterLiteLLMEgress(ctx, rp, "w1", "caddy.apps.example.com", "443")
+		err := RegisterLiteLLMEgress(ctx, rp, "w1", "caddy.apps.example.com", "", "443")
 		require.Error(t, err)
 	})
 }

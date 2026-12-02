@@ -35,6 +35,10 @@ type CommonWorkerOptions struct {
 	// into the worker pod. Each entry is supplied via --add-host=DOMAIN:IP on
 	// the CLI and is rendered into the pod spec's hostAliases field.
 	HostAliases []HostAlias
+
+	// Address is an optional IP the control plane dials the worker's private ingress at, instead of
+	// resolving the worker's host name. Supplied via --address on the CLI.
+	Address string
 }
 
 // OpenshiftWorkerOptions carries everything needed to join a worker to the catalog control plane.
