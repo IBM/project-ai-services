@@ -224,12 +224,14 @@ def create_job(
 
 
 def _document_message(doc) -> Optional[str]:
-    """Build the human-readable message shown for shadow (already_exists / skipped) docs."""
+    """Build the human-readable message shown for shadow (already_exists / skipped) or failed docs."""
     metadata = doc.doc_metadata or {}
     if doc.status == DocStatus.ALREADY_EXISTS.value:
         return f"already exists: ingested as {metadata.get('existing_doc_name')}"
     if doc.status == DocStatus.SKIPPED.value:
         return f"skipped: duplicate of in progress {metadata.get('existing_doc_name')}"
+    if doc.status == DocStatus.FAILED.value and getattr(doc, "error", None):
+        return doc.error
     return None
 
 

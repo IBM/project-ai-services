@@ -349,6 +349,7 @@ async def _process_new_files(
     """
     staging_base = settings.digitize.staging_dir / "connectors"
     batch_failed = False
+    failed_doc_reasons: list[str] = []
     invalid_files: list[str] = []
 
     for batch_number, batch_offset in enumerate(range(0, len(ingest_list), _BATCH_SIZE), start=1):
@@ -452,6 +453,10 @@ async def _process_new_files(
                     f"document(s) failed ingestion"
                 )
                 batch_failed = True
+                for doc in job_stats.get("failed_docs", []):
+                    doc_name = doc.get("name", "document")
+                    doc_msg = doc.get("message")
+                    failed_doc_reasons.append(f"{doc_name}: {doc_msg}" if doc_msg else doc_name)
 
         except asyncio.CancelledError:
             raise
@@ -467,8 +472,9 @@ async def _process_new_files(
             cleanup_staging_directory(batch_dir_name, staging_base, ignore_errors=True)
 
     if batch_failed:
+        details = f" ({'; '.join(failed_doc_reasons)})" if failed_doc_reasons else ""
         raise RuntimeError(
-            f"One or more documents failed to sync. See more details in digitize jobs "
+            f"One or more documents failed to sync{details}. See more details in digitize jobs "
             f"Connector-{connector_name}-{sync_seq}-*"
         )
 
