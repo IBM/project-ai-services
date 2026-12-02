@@ -1,7 +1,6 @@
 package utils
 
 import (
-<<<<<<< HEAD
 	"context"
 	"errors"
 	"net/http"
@@ -12,6 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	catalogClient "github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
+	catalogTypes "github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
+	"github.com/project-ai-services/ai-services/internal/pkg/utils"
 )
 
 // setDeletionPolling overrides the polling settings for the duration of a test.
@@ -73,13 +74,7 @@ func TestWaitForDeletion_ContextCancelled(t *testing.T) {
 	err := WaitForDeletion(ctx, "Model", func(context.Context) error { return nil })
 
 	assert.ErrorIs(t, err, context.Canceled)
-=======
-	"testing"
-
-	catalogTypes "github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
-	"github.com/project-ai-services/ai-services/internal/pkg/utils"
-	"github.com/stretchr/testify/assert"
-)
+}
 
 func TestSetPSTableHeaders(t *testing.T) {
 	t.Run("normal output", func(t *testing.T) {
@@ -99,7 +94,6 @@ func TestSetPSTableHeaders(t *testing.T) {
 			SetPSTableHeaders(printer, "APPLICATION NAME", true)
 		})
 	})
->>>>>>> cb8d1aa7 (using utils for header)
 }
 
 func TestBuildEmptyPSRow(t *testing.T) {
