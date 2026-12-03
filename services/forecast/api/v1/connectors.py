@@ -34,7 +34,6 @@ from forecast.models import (
     ConnectorListResponse,
     ConnectorResponse,
     ConnectorUpdateRequest,
-    ConnectorVersions,
 )
 from forecast.training.scheduler import register_connector_job
 from forecast.utils.api_utils import (
@@ -46,7 +45,7 @@ from forecast.utils.api_utils import (
     merge_connection_details,
     sqlstate,
     validate_tls_settings,
-    training_summary,
+    overall_job_stats,
 )
 from forecast.utils.encryption import EncryptionKeyError, encrypt_secrets, safe_connection_details
 
@@ -307,25 +306,23 @@ def update_connector(
     responses={404: http_error_responses[404], 500: http_error_responses[500]},
     summary="Training jobs of a connector",
     description=(
-        "Training history and status of one connector: the ready versions, the training "
-        "summary and the job history, newest first."
+        "Training history of one connector: the overall job statistics and the retained "
+        "job history, newest first."
     ),
     response_description="Training jobs of the connector",
 )
 def get_connector_jobs(connector_id: UUID) -> ConnectorJobsResponse:
-    """Return the ready versions, training summary and job history of a connector."""
+    """Return the overall job statistics and the retained job history of a connector."""
     cid = str(connector_id)
     with handle_database_errors("getting jobs for", cid), get_db_session() as session:
         connector = connectors_db.get_connector(session, cid)
         if connector is None:
             logger.warning(f"Jobs: connector {cid} not found")
             APIError.raise_error(ErrorCode.RESOURCE_NOT_FOUND, f"Connector {cid!r} not found")
-        versions = connectors_db.list_ready_versions(session, cid)
         jobs = connectors_db.list_jobs(session, cid)
 
     return ConnectorJobsResponse(
         connector_id=cid,
-        versions=ConnectorVersions(ready=versions),
-        training=training_summary(connector, jobs),
+        overall_job_stats=overall_job_stats(connector),
         jobs=[job_item(job) for job in jobs],
     )

@@ -18,7 +18,7 @@ FAILED too, so a RUNNING row never blocks later trainings.
 
 Neither the data loader nor the training worker has database access. The API tells the loader what to
 read in ``load.json`` and the worker what to train in ``job.json`` and, after each ends, copies what
-it reported in ``failure.json`` (and the worker's ``result.json``) to jobs.message and jobs.result
+it reported in ``failure.json`` (and the worker's ``result.json``) to jobs.message and jobs.training_metrics
 (forecast.utils.job_files). A process that was killed, or that died before it could report, leaves no
 message, so the API writes one. Both inherit the API's environment without the database settings. The
 loader keeps the encryption key, which it needs to decrypt the connector's secrets, and the worker does
@@ -178,7 +178,7 @@ async def _attempt(job_id: int) -> Optional[AttemptFailure]:
     # The files are read once the process is gone, so nothing is written to them any more.
     result = await asyncio.to_thread(job_files.read_result, scratch)
     if result:
-        runs.set_result(job_id, result)
+        runs.set_training_metrics(job_id, result)
     elif worker.ok:
         # The job still completes, but without metrics: say so, because nothing else shows it.
         logger.warning("Job %s: the training worker exited 0 but left no usable %s", job_id, job_files.RESULT_FILE)
@@ -246,13 +246,15 @@ async def _publish_and_load(connector_id: str, job_id: int, attempts: int) -> No
     Raises:
         TritonLoadError: Triton could not load the forecaster.
     """
-    name = forecaster_name(connector_id, job_id)
+    # The worker named the model the same way: nothing else trains for this connector in between.
+    version = runs.next_version(connector_id)
+    name = forecaster_name(connector_id, version)
     published = await asyncio.to_thread(
         publish, settings.forecast.model_repo_path, job_id, name, _scratch(job_id) / "model"
     )
     try:
         await _load_with_retries(name, job_id)
-        runs.mark_completed(job_id, attempts)
+        runs.mark_completed(job_id, version, attempts)
     except BaseException:
         try:
             await unload_model(name)

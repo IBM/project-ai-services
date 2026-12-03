@@ -43,8 +43,8 @@ class TestSchemaFile:
             "connector_id", "source_table", "target_column", "input_columns", "schedule",
         },
         "jobs": {
-            "seq", "connector_id", "status", "message", "result",
-            "created_at", "started_at", "finished_at",
+            "seq", "connector_id", "status", "message", "training_metrics",
+            "started_at", "finished_at", "updated_at",
         },
         "forecasters": {"connector_id", "job_id", "version", "metrics", "status", "created_at"},
     }
@@ -55,7 +55,7 @@ class TestSchemaFile:
 
     def test_jobs_keeps_row_count_in_result_not_a_column(self):
         assert "total_rows" not in _table_columns("jobs")
-        for key in ("rows_read", "algorithm", "training_seconds", "attempts"):
+        for key in ("rows_read", "training_seconds", "attempts", "model_version"):
             assert re.search(rf"^--\s+{key}\s", SCHEMA, re.M), key
 
     def test_expected_tables(self):

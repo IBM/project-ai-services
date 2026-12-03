@@ -64,10 +64,10 @@ class JobRow:
     seq: int
     status: str
     message: Optional[str]
-    result: Optional[dict[str, Any]]
-    created_at: datetime
+    training_metrics: Optional[dict[str, Any]]
     started_at: Optional[datetime]
     finished_at: Optional[datetime]
+    updated_at: datetime
 
 
 # A lock that a stuck transaction holds fails after this time instead of blocking forever.
@@ -244,17 +244,6 @@ def update_connector(
     session.execute(stmt)
 
 
-def list_ready_versions(session: Session, connector_id: str) -> list[int]:
-    """Return the versions of the connector forecasters that are loaded into Triton, newest first."""
-    cid_uuid = _as_uuid(connector_id)
-    stmt = (
-        select(Forecaster.version)
-        .where(Forecaster.connector_id == cid_uuid, Forecaster.status == ForecasterStatus.READY)
-        .order_by(Forecaster.version.desc())
-    )
-    return list(session.scalars(stmt).all())
-
-
 def _forecaster_select() -> Select:
     """Select the version, metrics and creation time of forecasters."""
     return select(Forecaster.version, Forecaster.metrics, Forecaster.created_at)
@@ -305,10 +294,10 @@ def list_jobs(session: Session, connector_id: str) -> list[JobRow]:
             Job.seq,
             Job.status,
             Job.message,
-            Job.result,
-            Job.created_at,
+            Job.training_metrics,
             Job.started_at,
             Job.finished_at,
+            Job.updated_at,
         )
         .where(Job.connector_id == cid_uuid)
         .order_by(Job.seq.desc())

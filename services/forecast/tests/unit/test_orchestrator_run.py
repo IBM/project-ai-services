@@ -32,7 +32,8 @@ pytestmark = pytest.mark.unit
 
 CONNECTOR_ID = str(UUID("c9e66790-7425-40de-944b-e07fc1f90ae7"))
 JOB_ID = 7
-NAME = f"fc_{CONNECTOR_ID}_{JOB_ID}"
+MODEL_VERSION = 6  # Not the job id: failed and skipped jobs use up a job id, not a version.
+NAME = f"fc_{CONNECTOR_ID}_{MODEL_VERSION}"
 
 OK = ProcessResult(exit_code=0)
 FAILS = ProcessResult(exit_code=EXIT_FAILURE)
@@ -43,6 +44,7 @@ KILLED = ProcessResult(exit_code=-9)
 
 TRAINING_JOB = TrainingJob(
     job_id=JOB_ID,
+    model_version=MODEL_VERSION,
     connector_id=UUID(CONNECTOR_ID),
     source_table="ORDERS",
     target_column="LATE",
@@ -61,7 +63,7 @@ class FakeRuns:
 
     def __init__(self):
         self.message = None  # jobs.message
-        self.result = None  # jobs.result
+        self.result = None  # jobs.training_metrics
         self.written_messages = []
         self.written_results = []
         self.attempt_starts = 0
@@ -77,7 +79,7 @@ class FakeRuns:
         self.retiring = []  # What mark_retiring returns: the versions that retention has to finish.
         self.retiring_error = None
         self.retention_calls = []  # (connector_id, keep)
-        self.deleted = []  # The versions of the forecaster rows that were deleted.
+        self.deleted = []  # The versions whose forecaster row was deleted.
         self.evictions = []  # (connector_id, keep) of each eviction of finished jobs.
         self.evict_error = None
 
@@ -117,7 +119,7 @@ class FakeRuns:
             raise self.job_error
         return self.job
 
-    def set_result(self, job_id, result):
+    def set_training_metrics(self, job_id, result):
         self.result = result
         self.written_results.append(result)
 
@@ -125,10 +127,13 @@ class FakeRuns:
         self.message = message
         self.written_messages.append(message)
 
-    def mark_completed(self, job_id, attempts):
+    def next_version(self, connector_id, session=None):
+        return MODEL_VERSION
+
+    def mark_completed(self, job_id, version, attempts):
         if self.complete_error:
             raise self.complete_error
-        self.completed = (job_id, attempts)
+        self.completed = (job_id, version, attempts)
 
     def mark_failed(self, job_id, message, attempts):
         self.failed = (job_id, message, attempts)
@@ -285,8 +290,8 @@ def test_the_fake_database_has_the_signatures_of_the_real_module():
         real = getattr(real_runs, name)  # AttributeError: the fake has a function that the module lacks.
         assert list(inspect.signature(real).parameters) == list(inspect.signature(getattr(FakeRuns, name)).parameters)[1:], name
     used = {
-        "start_job", "start_attempt", "read_load_job", "read_training_job", "set_result", "set_message",
-        "mark_completed", "mark_failed", "mark_retiring", "delete_forecaster", "evict_jobs",
+        "start_job", "start_attempt", "read_load_job", "read_training_job", "set_training_metrics", "set_message",
+        "next_version", "mark_completed", "mark_failed", "mark_retiring", "delete_forecaster", "evict_jobs",
     }
     assert used <= set(fakes)
 
@@ -299,7 +304,7 @@ def test_the_fake_database_has_the_signatures_of_the_real_module():
 def test_a_successful_run_publishes_loads_and_completes_the_job(env):
     run_training()
 
-    assert env.runs.completed == (JOB_ID, 1)
+    assert env.runs.completed == (JOB_ID, MODEL_VERSION, 1)
     assert env.runs.failed is None
     assert env.loaded == [NAME]
     assert env.unloaded == []
@@ -393,6 +398,7 @@ def test_the_job_file_tells_the_worker_what_to_train(env):
     (worker,) = env.processes.of("training worker")
     assert worker.job == {
         "job_id": JOB_ID,
+        "model_version": MODEL_VERSION,
         "connector_id": CONNECTOR_ID,
         "source_table": "ORDERS",
         "target_column": "LATE",
@@ -468,7 +474,7 @@ def test_what_the_worker_reported_is_stored_in_jobs_result(env):
     run_training()
 
     assert env.runs.result == env.processes.result
-    assert env.runs.completed == (JOB_ID, 1)
+    assert env.runs.completed == (JOB_ID, MODEL_VERSION, 1)
 
 
 def test_the_result_of_a_failed_worker_is_kept_too(env):
@@ -509,7 +515,7 @@ def test_a_result_file_that_cannot_be_used_is_ignored_and_the_job_still_complete
         run_training()
 
     assert env.runs.written_results == []
-    assert env.runs.completed == (JOB_ID, 1)
+    assert env.runs.completed == (JOB_ID, MODEL_VERSION, 1)
     assert "Job 7: the training worker exited 0 but left no usable result.json" in caplog.text
 
 
@@ -619,7 +625,7 @@ def test_a_run_inserts_the_running_job_of_the_connector(env):
     run_training()
 
     assert env.runs.started == [CONNECTOR_ID]
-    assert env.runs.completed == (JOB_ID, 1)
+    assert env.runs.completed == (JOB_ID, MODEL_VERSION, 1)
 
 
 def test_a_second_running_job_in_the_database_is_skipped(env, caplog):
@@ -704,7 +710,7 @@ def test_a_failed_attempt_is_run_again_after_the_retry_delay(env):
 
     assert [call.name for call in env.processes.calls] == ["data loader", "data loader", "training worker"]
     assert env.sleeps == [5]
-    assert env.runs.completed == (JOB_ID, 2)
+    assert env.runs.completed == (JOB_ID, MODEL_VERSION, 2)
     assert env.loaded == [NAME]
 
 
@@ -829,7 +835,7 @@ def test_a_load_that_fails_once_is_retried_without_training_again(env):
 
     run_training()
 
-    assert env.runs.completed == (JOB_ID, 1)  # The attempts of the training, not the loads.
+    assert env.runs.completed == (JOB_ID, MODEL_VERSION, 1)  # The attempts of the training, not the loads.
     assert env.runs.failed is None
     assert env.loaded == [NAME]
     assert env.load_model.calls == 2
@@ -923,7 +929,7 @@ def test_retention_runs_after_the_load_with_the_configured_count(env, monkeypatc
 
     assert env.runs.retention_calls == [(CONNECTOR_ID, 3)]
     assert env.retired == [] and env.runs.deleted == []  # Nothing is beyond the count.
-    assert env.runs.completed == (JOB_ID, 1)
+    assert env.runs.completed == (JOB_ID, MODEL_VERSION, 1)
 
 
 def test_retention_retires_the_oldest_first_in_the_order_of_the_design(env):
@@ -932,12 +938,12 @@ def test_retention_retires_the_oldest_first_in_the_order_of_the_design(env):
 
     run_training()
 
-    # Unloaded, with the directory still there, and only then removed, with its row.
+    # Unloaded, with the directory still there, and only then removed and marked deleted.
     assert env.retired == [(name, True) for name in OLD_NAMES]
     assert env.runs.deleted == OLD_VERSIONS
     assert all(not (env.repository / name).exists() for name in OLD_NAMES)
     assert (env.repository / NAME / "1" / "model.onnx").is_file()  # The new forecaster stays.
-    assert env.runs.completed == (JOB_ID, 1) and env.runs.failed is None
+    assert env.runs.completed == (JOB_ID, MODEL_VERSION, 1) and env.runs.failed is None
 
 
 def test_a_forecaster_that_triton_does_not_unload_keeps_its_directory_and_stays_retiring(env):
@@ -949,7 +955,7 @@ def test_a_forecaster_that_triton_does_not_unload_keeps_its_directory_and_stays_
 
     assert env.runs.deleted == []
     assert all((env.repository / name).exists() for name in OLD_NAMES)
-    assert env.runs.completed == (JOB_ID, 1) and env.runs.failed is None  # The new forecaster is served.
+    assert env.runs.completed == (JOB_ID, MODEL_VERSION, 1) and env.runs.failed is None  # The new forecaster is served.
     assert env.unloaded == []  # The new forecaster is not unloaded.
     assert (env.repository / NAME).exists()
 
@@ -959,7 +965,7 @@ def test_a_failure_of_the_retention_does_not_fail_the_job(env, caplog):
 
     run_training()
 
-    assert env.runs.completed == (JOB_ID, 1) and env.runs.failed is None
+    assert env.runs.completed == (JOB_ID, MODEL_VERSION, 1) and env.runs.failed is None
     assert (env.repository / NAME).exists()
     assert any("Retention of connector" in r.getMessage() for r in caplog.records)
 
@@ -969,7 +975,7 @@ def test_finished_jobs_beyond_twice_the_retention_count_are_evicted_when_the_job
 
     run_training()
 
-    assert env.runs.completed == (JOB_ID, 1)
+    assert env.runs.completed == (JOB_ID, MODEL_VERSION, 1)
     assert env.runs.evictions == [(CONNECTOR_ID, 6)]
 
 
@@ -987,7 +993,7 @@ def test_a_failure_of_the_job_eviction_does_not_fail_the_job(env, caplog):
 
     run_training()
 
-    assert env.runs.completed == (JOB_ID, 1) and env.runs.failed is None
+    assert env.runs.completed == (JOB_ID, MODEL_VERSION, 1) and env.runs.failed is None
     assert any("Eviction of the jobs" in r.getMessage() for r in caplog.records)
 
 
