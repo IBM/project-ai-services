@@ -9,4 +9,5 @@ export {
   TONE_CONFIG,
   DEFAULT_STATUS_MAP,
   DEFAULT_STATUS_CONFIG,
+  getStatusTone,
 } from "./StatusTag";

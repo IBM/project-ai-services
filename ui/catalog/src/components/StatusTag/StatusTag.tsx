@@ -113,6 +113,41 @@ export interface StatusTagProps {
   className?: string;
 }
 
+// Resolves the tone ("success", "error", "info", "in_progress", "secondary") for a status
+export const getStatusTone = (
+  status: string,
+  tone?: StatusTone,
+  statusMap?: Record<string, StatusTone | StatusTagConfig>,
+): StatusTone | undefined => {
+  if (tone && TONE_CONFIG[tone]) {
+    return tone;
+  }
+
+  const normalized = status.toLowerCase();
+
+  if (statusMap) {
+    const override = statusMap[status] ?? statusMap[normalized];
+    if (typeof override === "string" && TONE_CONFIG[override as StatusTone]) {
+      return override as StatusTone;
+    }
+  }
+
+  if (TONE_CONFIG[normalized as StatusTone]) {
+    return normalized as StatusTone;
+  }
+
+  const defaultEntry =
+    DEFAULT_STATUS_MAP[status] ?? DEFAULT_STATUS_MAP[normalized];
+  if (
+    typeof defaultEntry === "string" &&
+    TONE_CONFIG[defaultEntry as StatusTone]
+  ) {
+    return defaultEntry as StatusTone;
+  }
+
+  return undefined;
+};
+
 // Resolves tagType, icon, and className based on tone, override statusMap, and default mappings
 const resolveStatusConfig = (
   status: string,

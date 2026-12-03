@@ -4,6 +4,7 @@ import { ErrorFilled, InProgress, Delete } from "@carbon/icons-react";
 import StatusTag, {
   type StatusTone,
   type StatusTagConfig,
+  getStatusTone,
 } from "@/components/StatusTag";
 import sharedStyles from "@/components/Table/table.shared.module.scss";
 
@@ -75,15 +76,13 @@ export const StatusCell = ({
 export interface MessageCellProps extends SharedCellRendererProps {
   /**
    * Statuses that indicate a clean/healthy state — message is suppressed when
-   * the row's status is in this list (or when the message is empty).
-   * Defaults to ["Running", "connected", "up to date", "TRAINED"] — covers the deployments table
-   * (Running), the connectors table (connected) and the application datasources table
-   * (up to date / TRAINED).
+   * the row's status is in this list, when its tone is "success", or when the message is empty.
+   * Defaults to generic healthy statuses: ["Running", "connected"].
    */
   hideStatuses?: string[];
   /**
    * Statuses that warrant the error icon instead of the in-progress icon.
-   * Defaults to ["Error", "offline"] to preserve existing behaviour for the deployments table.
+   * Defaults to generic error statuses: ["Error", "offline"].
    */
   errorStatuses?: string[];
 }
@@ -94,25 +93,29 @@ const matchesStatus = (statuses: string[], status: string): boolean => {
   return statuses.some((candidate) => candidate.toLowerCase() === lower);
 };
 
+// Renders the messages column with an appropriate icon (or hides it when healthy)
 export const MessageCell = ({
   value,
   rowData,
-  hideStatuses = ["Running", "connected", "up to date", "TRAINED"],
-  errorStatuses = ["Error", "offline", "out of sync", "FAILED"],
+  hideStatuses = ["Running", "connected"],
+  errorStatuses = ["Error", "offline"],
 }: MessageCellProps) => {
   const message = String(value || "");
   const status = rowData?.status || "";
+  const tone =
+    ((rowData?.tone ?? rowData?.status_tone) as StatusTone | undefined) ??
+    getStatusTone(status, undefined, rowData?.statusMap);
 
-  // Hide message when the row is in a clean/healthy state or there is no message
-  if (matchesStatus(hideStatuses, status) || !message) {
+  // Hide message when the row is in a clean/healthy state (success tone or matched status) or message is empty
+  if (tone === "success" || matchesStatus(hideStatuses, status) || !message) {
     return <span></span>;
   }
 
   let MessageIcon;
   let iconClassName: string;
 
-  // Hard-failure statuses get the error icon; everything else gets the in-progress icon
-  if (matchesStatus(errorStatuses, status)) {
+  // Hard-failure statuses (or error tone) get the error icon; everything else gets the in-progress icon
+  if (tone === "error" || matchesStatus(errorStatuses, status)) {
     MessageIcon = ErrorFilled;
     iconClassName = sharedStyles.messageIconError;
   } else {
