@@ -17,7 +17,11 @@ import {
 } from "@carbon/react";
 import { ProductiveCard } from "@carbon/ibm-products";
 import { Edit, Information } from "@carbon/icons-react";
-import type { JSONSchema, ServiceDeployOptions } from "@/types/api.types";
+import type {
+  DatasourceUiCopy,
+  JSONSchema,
+  ServiceDeployOptions,
+} from "@/types/api.types";
 import {
   getDatasourceFields,
   getFieldDefault,
@@ -40,26 +44,17 @@ import {
 
 const NOT_SET = "Not set";
 
-// Card copy the backend does not provide (it only supplies field titles and descriptions)
-const SOURCE_CARD_TITLE = "Train model from data source";
-const DATASET_HEADING = "Training dataset";
-const DATASET_DESCRIPTION =
-  "Select a table and columns for the training dataset.";
-const PREFS_CARD_TITLE = "Retraining preferences";
-const PREFS_CARD_DESCRIPTION =
-  "Keep forecasts current by retraining the model when new data is added to your table.";
+// Neutral card copy used when the service's metadata provides none
+const DEFAULT_SOURCE_CARD_TITLE = "Data source";
+const DEFAULT_PREFS_CARD_TITLE = "Preferences";
 
-// Short labels for the read-only view, keyed by schema field
-const SUMMARY_LABELS: Record<string, string> = {
-  retrainOnNewData: "Automatic retraining",
-  schedule: "Check frequency",
-};
-
-// Label for a field in the read-only view, without the "(optional)" hint
-function summaryLabel(field: ParsedField): string {
-  return (
-    SUMMARY_LABELS[field.key] ?? field.label.replace(/\s*\(optional\)$/i, "")
-  );
+// Label for a field in the read-only view: the service's short label, else the schema title without "(optional)"
+function summaryLabel(field: ParsedField, copy?: DatasourceUiCopy): string {
+  const labels: Record<string, string | undefined> = {
+    retrainOnNewData: copy?.summary_label_retrain_on_new_data,
+    schedule: copy?.summary_label_schedule,
+  };
+  return labels[field.key] ?? field.label.replace(/\s*\(optional\)$/i, "");
 }
 
 interface ServiceDatasourceStepProps {
@@ -88,7 +83,7 @@ function formatValue(value: unknown): string {
 // Card with a read-only summary and an Edit / Cancel + Apply form, like the service config card
 const DatasourceCard: FC<{
   title: string;
-  description: string;
+  description?: string;
   isEditing: boolean;
   onEdit: () => void;
   onApply: () => void;
@@ -108,7 +103,7 @@ const DatasourceCard: FC<{
   <ProductiveCard
     title={title}
     description={description}
-    className={styles.serviceConfigCard}
+    className={`${styles.serviceConfigCard} ${stepStyles.datasourceCard}`}
   >
     <div className={styles.cardEditAction}>
       {isEditing ? (
@@ -260,6 +255,7 @@ export const ServiceDatasourceStep: FC<ServiceDatasourceStepProps> = ({
   );
 
   const selectionRequired = deployOptions.datasource?.required === true;
+  const copy = deployOptions.datasource?.ui;
   const serviceConfig = formData.services[serviceId];
   const params = useMemo(
     () => serviceConfig?.params ?? {},
@@ -489,17 +485,16 @@ export const ServiceDatasourceStep: FC<ServiceDatasourceStepProps> = ({
   const connectorLabel = (
     <div className={styles.labelWithInfo}>
       <span>Data source</span>
-      <Toggletip align="top">
-        <ToggletipButton label="Additional information">
-          <Information />
-        </ToggletipButton>
-        <ToggletipContent>
-          <p>
-            {deployOptions.name} requires a database connection. Only connectors
-            with a database source will appear in the list.
-          </p>
-        </ToggletipContent>
-      </Toggletip>
+      {copy?.source_card_connector_tooltip && (
+        <Toggletip align="top">
+          <ToggletipButton label="Additional information">
+            <Information />
+          </ToggletipButton>
+          <ToggletipContent>
+            <p>{copy.source_card_connector_tooltip}</p>
+          </ToggletipContent>
+        </Toggletip>
+      )}
     </div>
   );
 
@@ -555,8 +550,11 @@ export const ServiceDatasourceStep: FC<ServiceDatasourceStepProps> = ({
 
       <div className={styles.formSection}>
         <DatasourceCard
-          title={SOURCE_CARD_TITLE}
-          description={`Connect to source location to access data where they reside, with ${deployOptions.name.toLowerCase()} options to customize model predictions.`}
+          title={copy?.source_card_title ?? DEFAULT_SOURCE_CARD_TITLE}
+          description={
+            copy?.source_card_description ??
+            `Connect a data source for ${deployOptions.name}.`
+          }
           isEditing={editingSource}
           onEdit={handleEditSource}
           onApply={handleApplySource}
@@ -570,7 +568,7 @@ export const ServiceDatasourceStep: FC<ServiceDatasourceStepProps> = ({
               {sourceFields.map((field) => (
                 <SummaryRow
                   key={field.key}
-                  label={summaryLabel(field)}
+                  label={summaryLabel(field, copy)}
                   value={formatValue(params[field.key])}
                 />
               ))}
@@ -582,14 +580,22 @@ export const ServiceDatasourceStep: FC<ServiceDatasourceStepProps> = ({
               <div className={stepStyles.fullRow}>
                 {renderConnectorSelect()}
               </div>
-              {sourceFields.length > 0 && (
-                <div className={stepStyles.fullRow}>
-                  <h3 className={stepStyles.groupHeading}>{DATASET_HEADING}</h3>
-                  <p className={stepStyles.groupDescription}>
-                    {DATASET_DESCRIPTION}
-                  </p>
-                </div>
-              )}
+              {sourceFields.length > 0 &&
+                (copy?.source_card_dataset_heading ||
+                  copy?.source_card_dataset_description) && (
+                  <div className={stepStyles.fullRow}>
+                    {copy.source_card_dataset_heading && (
+                      <h3 className={stepStyles.groupHeading}>
+                        {copy.source_card_dataset_heading}
+                      </h3>
+                    )}
+                    {copy.source_card_dataset_description && (
+                      <p className={stepStyles.groupDescription}>
+                        {copy.source_card_dataset_description}
+                      </p>
+                    )}
+                  </div>
+                )}
               {sourceFields.map((field) => (
                 // Multi-selects and optional fields take a full row; required fields pair up
                 <div
@@ -616,8 +622,8 @@ export const ServiceDatasourceStep: FC<ServiceDatasourceStepProps> = ({
 
         {prefFields.length > 0 && (
           <DatasourceCard
-            title={PREFS_CARD_TITLE}
-            description={PREFS_CARD_DESCRIPTION}
+            title={copy?.preferences_card_title ?? DEFAULT_PREFS_CARD_TITLE}
+            description={copy?.preferences_card_description}
             isEditing={editingPrefs}
             onEdit={handleEditPrefs}
             onApply={handleApplyPrefs}
@@ -627,7 +633,7 @@ export const ServiceDatasourceStep: FC<ServiceDatasourceStepProps> = ({
               .map((field) => (
                 <SummaryRow
                   key={field.key}
-                  label={summaryLabel(field)}
+                  label={summaryLabel(field, copy)}
                   value={prefSummaryValue(field)}
                 />
               ))}

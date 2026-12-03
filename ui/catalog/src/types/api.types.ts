@@ -120,6 +120,23 @@ export interface DeployOptionsComponent {
   providers: Provider[];
 }
 
+/** Display copy for a service's data source screens, declared in its metadata.yaml. All fields are optional. */
+export interface DatasourceUiCopy {
+  source_card_title?: string;
+  source_card_description?: string;
+  source_card_connector_tooltip?: string;
+  source_card_dataset_heading?: string;
+  source_card_dataset_description?: string;
+  preferences_card_title?: string;
+  preferences_card_description?: string;
+  summary_label_retrain_on_new_data?: string;
+  summary_label_schedule?: string;
+  details_tab_label?: string;
+  details_notice_title?: string;
+  details_notice_subtitle?: string;
+  details_notice_action_label?: string;
+}
+
 /** Datasource policy of a service (deploy options `datasource`), declared in its metadata.yaml. */
 export interface DatasourceSettings {
   required: boolean;
@@ -127,6 +144,7 @@ export interface DatasourceSettings {
   allow_disconnect?: boolean;
   supported_providers?: string[];
   max_connections?: number;
+  ui?: DatasourceUiCopy;
 }
 
 export interface DeployOptionsService {

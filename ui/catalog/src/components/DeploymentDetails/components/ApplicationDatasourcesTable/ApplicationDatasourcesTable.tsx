@@ -66,9 +66,10 @@ interface RenderCellProps {
   rowData?: ApplicationDatasourceRow;
 }
 
-const FIXED_SOURCE_TITLE = "Train a new model with new data";
-const FIXED_SOURCE_SUBTITLE =
-  "To train on a different data source, deploy a new instance of this service.";
+// Neutral notice copy used when the service's metadata provides none
+const DEFAULT_FIXED_SOURCE_TITLE =
+  "This service uses the data source chosen at deploy time";
+const DEFAULT_FIXED_SOURCE_ACTION_LABEL = "Deploy service";
 
 // Renders one table cell using the column's renderer, or plain text
 const renderCell = ({
@@ -128,6 +129,8 @@ const ApplicationDatasourcesTable = ({
   // The service fixes its data source at deploy time: the table lists what it
   // built from that source rather than connections the user manages.
   const fixedSource = !allowConnect;
+  const copy = datasource?.ui;
+  const noticeTitle = copy?.details_notice_title ?? DEFAULT_FIXED_SOURCE_TITLE;
   const [state, dispatch] = useReducer(appReducer, INITIAL_STATE);
   const [isConnectModalOpen, setIsConnectModalOpen] = useState(false);
 
@@ -398,9 +401,12 @@ const ApplicationDatasourcesTable = ({
                             kind="info"
                             lowContrast
                             hideCloseButton
-                            title={FIXED_SOURCE_TITLE}
-                            subtitle={FIXED_SOURCE_SUBTITLE}
-                            actionButtonLabel="Deploy service"
+                            title={noticeTitle}
+                            subtitle={copy?.details_notice_subtitle}
+                            actionButtonLabel={
+                              copy?.details_notice_action_label ??
+                              DEFAULT_FIXED_SOURCE_ACTION_LABEL
+                            }
                             onActionButtonClick={onDeployService}
                             className={styles.fixedSourceNotice}
                           />
@@ -409,8 +415,8 @@ const ApplicationDatasourcesTable = ({
                             kind="info"
                             lowContrast
                             hideCloseButton
-                            title={FIXED_SOURCE_TITLE}
-                            subtitle={FIXED_SOURCE_SUBTITLE}
+                            title={noticeTitle}
+                            subtitle={copy?.details_notice_subtitle}
                             className={styles.fixedSourceNotice}
                           />
                         ))}

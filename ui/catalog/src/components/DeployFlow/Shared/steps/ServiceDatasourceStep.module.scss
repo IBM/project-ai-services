@@ -1,5 +1,10 @@
 @use "carbonTokens" as *;
 
+:global(.c4p--card).datasourceCard :global(.c4p--card__description) {
+  max-inline-size: 40rem;
+  margin-block-start: $spacing-02;
+}
+
 .fields {
   display: flex;
   flex-direction: column;

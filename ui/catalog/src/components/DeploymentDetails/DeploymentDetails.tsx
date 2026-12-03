@@ -81,12 +81,8 @@ const DeploymentDetails = ({
   const [certifiedBy, setCertifiedBy] = useState<string | null>(null);
   const [workerInfo, setWorkerInfo] = useState<ApplicationWorker | null>(null);
   const [testAssistantUrl, setTestAssistantUrl] = useState<string | null>(null);
-  // A service that fixes its data source at deploy time lists what it built
-  // from it (e.g. "Forecast model") instead of managed data source connections.
   const datasourceTabLabel =
-    datasource?.allow_connect === false
-      ? `${deployment.type} model`
-      : "Data sources";
+    datasource?.ui?.details_tab_label ?? "Data sources";
   const isDigitalAssistant =
     deploymentSource === PAGE_TITLES.DIGITAL_ASSISTANTS;
 
