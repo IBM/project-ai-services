@@ -1465,6 +1465,22 @@ func TestGatewayValues(t *testing.T) {
 		assert.Equal(t, "http://ai-services--caddy:8080/litellm/tokenize/"+access.ComponentID.String(), got["tokenize_endpoint"])
 	})
 
+	t.Run("a remote worker on OpenShift reaches the gateway through its Caddy egress under /litellm", func(t *testing.T) {
+		svc := NewModelService(nil, nil, nil, nil, nil, setupTestCatalogProvider(t), "")
+		svc.keys = keys.NewManager(&mockLiteLLMClient{})
+		remote := access
+		remote.Runtime = runtimeTypes.RuntimeTypeOpenShift
+		remote.WorkerName = "worker-1"
+
+		got, err := svc.GatewayValues(context.Background(), remote)
+
+		require.NoError(t, err)
+		assert.Equal(t, "caddy", got["host"])
+		assert.Equal(t, "8080", got["port"])
+		assert.Equal(t, "/litellm", got["path"])
+		assert.Equal(t, "http://caddy:8080/litellm/tokenize/"+access.ComponentID.String(), got["tokenize_endpoint"])
+	})
+
 	t.Run("fails without a model", func(t *testing.T) {
 		svc := NewModelService(nil, nil, nil, nil, nil, setupTestCatalogProvider(t), "")
 		svc.keys = keys.NewManager(&mockLiteLLMClient{})

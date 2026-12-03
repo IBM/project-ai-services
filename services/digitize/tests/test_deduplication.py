@@ -162,6 +162,18 @@ class TestJobDocumentSummaryMessage:
         summary = JobDocumentSummary(id="d1", name="f.pdf", status="completed")
         assert summary.model_dump()["message"] is None
 
+    def test_document_message_failed_returns_error(self):
+        from digitize.utils.db import _document_message
+        from unittest.mock import Mock
+        doc = Mock(status="failed", doc_metadata={}, error="Vector database storage limit reached")
+        assert _document_message(doc) == "Vector database storage limit reached"
+
+    def test_document_message_failed_without_error_returns_none(self):
+        from digitize.utils.db import _document_message
+        from unittest.mock import Mock
+        doc = Mock(status="failed", doc_metadata={}, error=None)
+        assert _document_message(doc) is None
+
 
 # ============================================================================
 # 2. utils/jobs.py tests

@@ -44,13 +44,13 @@ KILLED = ProcessResult(exit_code=-9)
 TRAINING_JOB = TrainingJob(
     job_id=JOB_ID,
     connector_id=UUID(CONNECTOR_ID),
-    source_table="SALES.ORDERS",
+    source_table="ORDERS",
     target_column="LATE",
     input_names=["REGION", "QUANTITY"],
 )
 LOAD_JOB = LoadJob(
     connector_id=UUID(CONNECTOR_ID),
-    source_table="SALES.ORDERS",
+    source_table="ORDERS",
     columns=["REGION", "QUANTITY", "LATE"],
     connection_details={"host": "h", "password": "encrypted"},
 )
@@ -309,12 +309,12 @@ def test_the_loader_gets_the_load_file_and_the_job_file_the_worker(env):
     loader, worker = env.processes.calls
     assert loader.load == {
         "connector_id": CONNECTOR_ID,
-        "source_table": "SALES.ORDERS",
+        "source_table": "ORDERS",
         "columns": ["REGION", "QUANTITY", "LATE"],  # The input columns, then the target.
         "connection_details": {"host": "h", "password": "encrypted"},  # Still encrypted.
     }
     assert loader.load_mode == 0o600
-    assert worker.job["source_table"] == "SALES.ORDERS"
+    assert worker.job["source_table"] == "ORDERS"
     assert "connection_details" not in worker.job  # The worker never sees the connector.
 
 
@@ -357,7 +357,7 @@ def test_the_job_file_tells_the_worker_what_to_train(env):
     assert worker.job == {
         "job_id": JOB_ID,
         "connector_id": CONNECTOR_ID,
-        "source_table": "SALES.ORDERS",
+        "source_table": "ORDERS",
         "target_column": "LATE",
         "input_names": ["REGION", "QUANTITY"],
     }
@@ -389,13 +389,13 @@ def test_the_job_says_that_it_is_training_once_the_data_is_loaded(env):
 
 
 def test_the_job_does_not_say_that_it_is_training_when_the_loader_failed(env):
-    env.script(loader=[(FAILS_FOR_GOOD, "Table SALES.ORDERS does not exist")])
+    env.script(loader=[(FAILS_FOR_GOOD, "Table ORDERS does not exist")])
 
     run_training()
 
     assert env.processes.of("training worker") == []
     assert orchestrator._TRAINING not in env.runs.written_messages
-    assert env.runs.failed == (JOB_ID, "Table SALES.ORDERS does not exist", 1)
+    assert env.runs.failed == (JOB_ID, "Table ORDERS does not exist", 1)
 
 
 def test_a_failed_worker_replaces_the_progress_text_and_each_attempt_sets_it_again(env):
@@ -435,13 +435,13 @@ def test_what_the_worker_reported_is_stored_in_jobs_result(env):
 
 
 def test_the_result_of_a_failed_worker_is_kept_too(env):
-    env.script(worker=[(FAILS_FOR_GOOD, "Table SALES.ORDERS has no rows")])
+    env.script(worker=[(FAILS_FOR_GOOD, "Table ORDERS has no rows")])
     env.processes.result = {"rows_read": 0}
 
     run_training()
 
     assert env.runs.result == {"rows_read": 0}
-    assert env.runs.failed == (JOB_ID, "Table SALES.ORDERS has no rows", 1)
+    assert env.runs.failed == (JOB_ID, "Table ORDERS has no rows", 1)
 
 
 def test_only_the_keys_that_the_api_knows_are_stored(env):
@@ -484,7 +484,7 @@ def test_there_is_no_warning_about_the_result_when_the_worker_reported_one(env, 
 
 
 def test_a_failed_worker_without_a_result_gets_no_warning_about_it(env, caplog):
-    env.script(worker=[(FAILS_FOR_GOOD, "Table SALES.ORDERS has no rows")])
+    env.script(worker=[(FAILS_FOR_GOOD, "Table ORDERS has no rows")])
     env.processes.result = None
 
     with caplog.at_level("WARNING"):
@@ -494,12 +494,12 @@ def test_a_failed_worker_without_a_result_gets_no_warning_about_it(env, caplog):
 
 
 def test_a_failure_the_worker_reported_becomes_the_message_of_the_job(env):
-    env.script(worker=[(FAILS_FOR_GOOD, "Column PRICE is missing in the data of table SALES.ORDERS")])
+    env.script(worker=[(FAILS_FOR_GOOD, "Column PRICE is missing in the data of table ORDERS")])
 
     run_training()
 
-    assert env.runs.failed == (JOB_ID, "Column PRICE is missing in the data of table SALES.ORDERS", 1)
-    assert env.runs.message == "Column PRICE is missing in the data of table SALES.ORDERS"
+    assert env.runs.failed == (JOB_ID, "Column PRICE is missing in the data of table ORDERS", 1)
+    assert env.runs.message == "Column PRICE is missing in the data of table ORDERS"
     assert len(env.processes.of("training worker")) == 1  # Exit code 3 is not retried.
 
 
@@ -649,13 +649,13 @@ def test_a_run_that_fires_during_a_training_is_skipped_not_held_back(env, monkey
 
 
 def test_a_failure_that_would_only_repeat_is_not_retried(env):
-    env.script(loader=[(FAILS_FOR_GOOD, "Table SALES.ORDERS does not exist")])
+    env.script(loader=[(FAILS_FOR_GOOD, "Table ORDERS does not exist")])
 
     run_training()
 
     assert len(env.processes.of("data loader")) == 1
     assert env.processes.of("training worker") == []
-    assert env.runs.failed == (JOB_ID, "Table SALES.ORDERS does not exist", 1)
+    assert env.runs.failed == (JOB_ID, "Table ORDERS does not exist", 1)
     assert env.sleeps == []
     assert env.loaded == [] and list(env.repository.iterdir()) == []
 

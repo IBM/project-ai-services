@@ -92,7 +92,7 @@ export const StepZero: React.FC<StepZeroProps> = ({
                     {service.certified_by && (
                       <div className={styles.certifiedBadge}>
                         <Badge size={16} />
-                        <span>{service.certified_by} certified</span>
+                        <span>{service.certified_by}</span>
                       </div>
                     )}
                     <p className={styles.serviceTileDescription}>

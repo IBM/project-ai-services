@@ -67,7 +67,7 @@ class DBTableNotFoundError(DataLoaderError):
 
 
 class InvalidTableReferenceError(DataLoaderError):
-    """Raised when a table reference is not in the form 'TABLE' or 'SCHEMA.TABLE'."""
+    """Raised when a table name matches several tables of the schema that differ only by case."""
 
     is_permanent_failure: bool = True
 

@@ -1,10 +1,11 @@
 import numpy as np
 import hashlib
 from tqdm import tqdm
-from opensearchpy import OpenSearch, helpers
+from opensearchpy import OpenSearch, helpers, exceptions as os_exc
+from opensearchpy.helpers import BulkIndexError
 
 from common.misc_utils import get_logger
-from common.vector_db import VectorStore, VectorStoreNotReadyError
+from common.vector_db import VectorStore, VectorStoreNotReadyError, VectorStoreErrorInfo
 from common.retry_utils import retry_on_transient_error
 from common.settings import settings
 
@@ -15,6 +16,127 @@ logger = get_logger("OpenSearch")
 #   2 - current: metadata fields flattened to the top level
 # Must match the version written by the catalog restore scripts (ai-services).
 SCHEMA_VERSION = 2
+
+# Alias for backwards compatibility
+OpenSearchErrorInfo = VectorStoreErrorInfo
+
+# Map OpenSearch `error.type` / `root_cause[].type` directly to structured errors
+_ERROR_TYPE_MAP: dict[str, VectorStoreErrorInfo] = {
+    "index_create_block_exception": OpenSearchErrorInfo(
+        code="VECTOR_DB_STORAGE_FULL",
+        summary="Vector database storage limit reached",
+        message="Vector database storage limit reached (index creation blocked). Free up disk space or adjust OpenSearch watermarks.",
+        retryable=False,
+    ),
+    "cluster_block_exception": OpenSearchErrorInfo(
+        code="VECTOR_DB_READ_ONLY",
+        summary="Vector database is in read-only mode",
+        message="Vector database is blocking writes (likely due to disk watermark limits). Free up disk space to resume indexing.",
+        retryable=False,
+    ),
+    "mapper_parsing_exception": OpenSearchErrorInfo(
+        code="VECTOR_SCHEMA_MISMATCH",
+        summary="Vector dimension or schema mismatch",
+        message="Vector dimension or index mapping does not match the configured embedding model.",
+        retryable=False,
+    ),
+    "circuit_breaking_exception": OpenSearchErrorInfo(
+        code="VECTOR_DB_OVERLOADED",
+        summary="Vector database out of memory",
+        message="Vector database memory circuit breaker tripped. Retry later or scale OpenSearch resources.",
+        retryable=True,
+    ),
+    "es_rejected_execution_exception": OpenSearchErrorInfo(
+        code="VECTOR_DB_OVERLOADED",
+        summary="Vector database is overloaded",
+        message="Vector database rejected the request due to high load. Retry shortly.",
+        retryable=True,
+    ),
+}
+
+
+def _extract_error_types(exc: os_exc.TransportError) -> set[str]:
+    """Extract structured error types from an OpenSearch TransportError."""
+    types: set[str] = set()
+    if exc.error:
+        types.add(str(exc.error).lower())
+
+    if isinstance(exc.info, dict):
+        err_body = exc.info.get("error")
+        if isinstance(err_body, dict):
+            if err_body.get("type"):
+                types.add(str(err_body["type"]).lower())
+            for cause in err_body.get("root_cause", []):
+                if isinstance(cause, dict) and cause.get("type"):
+                    types.add(str(cause["type"]).lower())
+
+    # Fallback check against raw message string for nested block codes
+    raw_str = f"{exc} {exc.info} {exc.args}".lower()
+    if "index_create_block_exception" in raw_str or "forbidden/10" in raw_str:
+        types.add("index_create_block_exception")
+    elif "read_only_allow_delete" in raw_str or "forbidden/12" in raw_str:
+        types.add("cluster_block_exception")
+    elif "illegal_argument_exception" in raw_str:
+        types.add("illegal_argument_exception")
+
+    return types
+
+
+def classify_opensearch_error(exc: Exception) -> VectorStoreErrorInfo:
+    """Classify an OpenSearch exception into a structured, user-safe error."""
+    # 1. Connection / Timeout (always retryable)
+    if isinstance(exc, (os_exc.ConnectionError, os_exc.ConnectionTimeout)):
+        return VectorStoreErrorInfo(
+            code="VECTOR_DB_UNREACHABLE",
+            summary="Unable to connect to vector database",
+            message="Unable to connect to the vector database. Ensure OpenSearch is running and reachable.",
+            retryable=True,
+        )
+
+    # 2. Bulk indexing failures (extract first item's error type)
+    if isinstance(exc, BulkIndexError) and exc.errors:
+        first_err = next(iter(exc.errors[0].values()), {}).get("error", {})
+        err_type = str(first_err.get("type", "")).lower()
+        if err_type in _ERROR_TYPE_MAP:
+            return _ERROR_TYPE_MAP[err_type]
+
+    # 3. Structured TransportError inspection (covers 401, 403, 400, 429, 5xx)
+    if isinstance(exc, os_exc.TransportError):
+        error_types = _extract_error_types(exc)
+
+        # Check specific OpenSearch error types first (handles 403 cluster blocks before generic 403)
+        for err_type in error_types:
+            if err_type in _ERROR_TYPE_MAP:
+                return _ERROR_TYPE_MAP[err_type]
+
+        # Dimension mismatch sometimes surfaces as illegal_argument_exception
+        full_exc_text = f"{exc} {exc.info} {exc.args}".lower()
+        if "illegal_argument_exception" in error_types and "dimension" in full_exc_text:
+            return _ERROR_TYPE_MAP["mapper_parsing_exception"]
+
+        # AuthN / AuthZ (only reached if not a cluster_block_exception)
+        if isinstance(exc, os_exc.AuthenticationException) or exc.status_code == 401:
+            return VectorStoreErrorInfo(
+                code="VECTOR_DB_AUTH_FAILED",
+                summary="Vector database authentication failed",
+                message="Vector database authentication failed. Verify the configured OpenSearch credentials.",
+                retryable=False,
+            )
+        if isinstance(exc, os_exc.AuthorizationException) or exc.status_code == 403:
+            return VectorStoreErrorInfo(
+                code="VECTOR_DB_PERMISSION_DENIED",
+                summary="Vector database permission denied",
+                message="Vector database permission denied. The configured user lacks required index privileges.",
+                retryable=False,
+            )
+
+    # 4. Safe generic fallback (never leak raw driver internals to UI)
+    return VectorStoreErrorInfo(
+        code="VECTOR_DB_INDEX_FAILED",
+        summary="Failed to index document",
+        message="Failed to index document into the vector database. Check backend logs for details.",
+        retryable=False,
+    )
 
 
 def generate_chunk_id(doc_id: str, page_content: str) -> np.int64:
@@ -34,6 +156,10 @@ class OpensearchNotReadyError(VectorStoreNotReadyError):
     pass
 
 class OpensearchVectorStore(VectorStore):
+    def classify_error(self, exc: Exception) -> VectorStoreErrorInfo:
+        """Classify OpenSearch-specific exceptions into structured error info."""
+        return classify_opensearch_error(exc)
+
     def __init__(self):
 
         self.host = settings.vector_store.opensearch_host

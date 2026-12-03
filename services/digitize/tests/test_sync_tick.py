@@ -83,6 +83,7 @@ from digitize.connectors.sync_tick import (
     _fail_tick,
     _handle_interrupt,
     _process_new_files,
+    _summarize_failure_reasons,
     _wait_for_job,
     run_tick,
 )
@@ -1247,6 +1248,103 @@ class TestClassifyEdgeCases:
                 all_checksums=set(),
             )
         assert ("new.pdf", "brand_new_ck") in ingest_list
+
+
+# ---------------------------------------------------------------------------
+# _summarize_failure_reasons
+# ---------------------------------------------------------------------------
+
+class TestSummarizeFailureReasons:
+    def test_empty_list_returns_empty_string(self):
+        assert _summarize_failure_reasons([]) == ""
+
+    def test_none_or_blank_strings_return_empty_string(self):
+        assert _summarize_failure_reasons(["", "  ", None]) == ""
+
+    def test_single_reason(self):
+        result = _summarize_failure_reasons(["Vector database storage limit reached"])
+        assert result == ": Vector database storage limit reached"
+
+    def test_deduplicates_identical_reasons(self):
+        reasons = [
+            "Vector database storage limit reached",
+            "Vector database storage limit reached",
+            "Vector database storage limit reached",
+        ]
+        result = _summarize_failure_reasons(reasons)
+        assert result == ": Vector database storage limit reached"
+
+    def test_deduplicates_preserving_first_seen_order(self):
+        reasons = [
+            "Reason B",
+            "Reason A",
+            "Reason B",
+            "Reason C",
+            "Reason A",
+        ]
+        result = _summarize_failure_reasons(reasons)
+        assert result == ": Reason B; Reason A; Reason C"
+
+    def test_truncates_long_reason(self):
+        long_reason = "A" * 150
+        result = _summarize_failure_reasons([long_reason])
+        # Reason should be shortened to <= 120 chars with '…'
+        assert len(result.removeprefix(": ")) <= 120
+        assert result.endswith("…")
+
+    def test_caps_at_max_three_distinct_reasons_with_overflow_count(self):
+        reasons = [
+            "Error 1",
+            "Error 2",
+            "Error 3",
+            "Error 4",
+            "Error 5",
+        ]
+        result = _summarize_failure_reasons(reasons)
+        assert result == ": Error 1; Error 2; Error 3 (+2 more)"
+
+    def test_process_new_files_collapses_failed_doc_reasons(self):
+        """When multiple docs fail with the same message, the error summary collapses them."""
+        failed_stats = {
+            "completed_docs": [],
+            "failed_docs": [
+                {"id": "doc-1", "name": "f1.pdf", "status": "failed", "message": "Storage full"},
+                {"id": "doc-2", "name": "f2.pdf", "status": "failed", "message": "Storage full"},
+                {"id": "doc-3", "name": "f3.pdf", "status": "failed", "message": "Storage full"},
+            ],
+            "total_docs": 3,
+            "failed_count": 3,
+            "completed_count": 0,
+        }
+        scanner = MagicMock()
+        scanner.download_to.return_value = "local_hash"
+        scanner.verify_integrity.return_value = True
+
+        from contextlib import ExitStack
+        with ExitStack() as stack:
+            mock_settings = stack.enter_context(patch(f"{DB_MODULE}.settings"))
+            mock_settings.digitize.staging_dir.__truediv__ = MagicMock(return_value=MagicMock())
+            stack.enter_context(
+                patch(f"{DB_MODULE}.initialize_and_launch", new_callable=AsyncMock,
+                      return_value={"f1.pdf": "doc-1", "f2.pdf": "doc-2", "f3.pdf": "doc-3"})
+            )
+            stack.enter_context(patch(f"{DB_MODULE}.generate_uuid", return_value="job-uuid"))
+            stack.enter_context(patch(f"{DB_MODULE}._wait_for_job", new_callable=AsyncMock))
+            stack.enter_context(patch(f"{DB_MODULE}.get_job_document_stats", return_value=failed_stats))
+            stack.enter_context(patch(f"{DB_MODULE}.cleanup_staging_directory"))
+            stack.enter_context(patch(f"{DB_MODULE}.get_connector_sync_status", return_value=ConnectorStatus.SYNCING))
+            stack.enter_context(patch(f"{DB_MODULE}.get_sync_log_status", return_value=SyncLogStatus.STARTED))
+            stack.enter_context(patch(f"{DB_MODULE}.validate_document_file"))
+            stack.enter_context(patch(f"{DB_MODULE}.increment_completed_files"))
+
+            with pytest.raises(RuntimeError) as exc_info:
+                asyncio.run(_process_new_files(1, "conn-1", "my-conn", scanner, [("f1.pdf", "ck1"), ("f2.pdf", "ck2"), ("f3.pdf", "ck3")]))
+
+        expected_msg = (
+            "One or more documents failed to sync: Storage full. "
+            "See more details in digitize jobs Connector-my-conn-1-*"
+        )
+        assert str(exc_info.value) == expected_msg
 
     def test_multiple_files_same_checksum_only_one_ingest(self):
         """Two files with identical checksum → only first path ingested."""

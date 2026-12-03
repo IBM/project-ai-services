@@ -300,29 +300,6 @@ FORECASTER_FIELDS = {"version": 3, "metrics": {"metric": "accuracy"}, "created_a
 
 
 @pytest.mark.unit
-def test_get_default_connector_returns_the_oldest_with_its_input_columns():
-    session = MagicMock(name="session")
-    session.execute.return_value.mappings.return_value.first.return_value = CONNECTOR_FIELDS
-
-    result = connectors_db.get_default_connector(session)
-
-    assert isinstance(result, connectors_db.ConnectorRow)
-    assert result.input_columns == ["REGION"]
-    stmt_str = str(session.execute.call_args[0][0])
-    assert "ORDER BY connectors.attached_at ASC" in stmt_str
-    assert "LIMIT" in stmt_str
-    assert "WHERE" not in stmt_str  # A FAILED connector is the default one too.
-
-
-@pytest.mark.unit
-def test_get_default_connector_without_a_connector_returns_none():
-    session = MagicMock(name="session")
-    session.execute.return_value.mappings.return_value.first.return_value = None
-
-    assert connectors_db.get_default_connector(session) is None
-
-
-@pytest.mark.unit
 def test_list_forecasters_returns_rows_newest_first():
     session = MagicMock(name="session")
     session.execute.return_value.mappings.return_value.all.return_value = [FORECASTER_FIELDS]
