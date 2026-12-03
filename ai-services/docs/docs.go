@@ -2398,7 +2398,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Queries a datasource connector dynamically for live data or schema metadata (e.g. tables, columns) without exposing credentials. Supported types depend on the provider. Only the owner of the datasource may query it. At most 1000 rows are returned per query; larger results are truncated.",
+                "description": "Queries a datasource connector dynamically for live data or schema metadata (e.g. tables, columns) without exposing credentials. Supported types depend on the provider. Only the owner of the datasource may query it.",
                 "produces": [
                     "application/json"
                 ],

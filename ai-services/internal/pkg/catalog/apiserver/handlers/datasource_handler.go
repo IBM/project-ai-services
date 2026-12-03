@@ -130,7 +130,7 @@ func (h *DatasourceHandler) GetDatasource(c *gin.Context) {
 // GetDatasourceData godoc
 //
 //	@Summary		Fetch datasource details or schema metadata
-//	@Description	Queries a datasource connector dynamically for live data or schema metadata (e.g. tables, columns) without exposing credentials. Supported types depend on the provider. Only the owner of the datasource may query it. At most 1000 rows are returned per query; larger results are truncated.
+//	@Description	Queries a datasource connector dynamically for live data or schema metadata (e.g. tables, columns) without exposing credentials. Supported types depend on the provider. Only the owner of the datasource may query it.
 //	@Tags			Datasources
 //	@Produce		json
 //	@Security		BearerAuth

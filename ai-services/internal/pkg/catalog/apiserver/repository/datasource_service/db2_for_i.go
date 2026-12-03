@@ -34,8 +34,6 @@ const (
 	typeTables = "tables"
 	// typeColumns is the discriminator for column listing.
 	typeColumns = "columns"
-	// maxQueryRowsLimit is the maximum rows fetched per query from Mapepire.
-	maxQueryRowsLimit = 1000
 	// errMsgDataQueryTimeout is returned when a datasource data query exceeds its time limit.
 	errMsgDataQueryTimeout = "Datasource query timed out"
 	// errMsgDb2ForITypeInvalid is returned when the requested data type is not supported by Db2 for i.
@@ -349,18 +347,40 @@ func convertMapepireRows(rawRows []map[string]mapepire.ColumnData) []map[string]
 	return rows
 }
 
-// executeDb2ForIQuery runs a query on the Mapepire SQL job and returns row maps or a ValidationError.
-func executeDb2ForIQuery(ctx context.Context, job *mapepire.SQLJob, query string, params [][]any) ([]map[string]any, error) {
-	res, err := runWithTimeout(ctx, connectionTestTimeout, func() (*mapepire.ServerResponse, error) {
-		q, err := job.QueryWithOptions(query, mapepire.QueryOptions{
-			Rows:       maxQueryRowsLimit,
-			Parameters: params,
-		})
+// runDb2ForIQueryAllPages executes the query and fetches every page of results.
+func runDb2ForIQueryAllPages(job *mapepire.SQLJob, query string, params [][]any) (*mapepire.ServerResponse, error) {
+	q, err := job.QueryWithOptions(query, mapepire.QueryOptions{
+		Rows:       mapepire.MAX_FETCH_SIZE,
+		Parameters: params,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	res, err := q.Execute()
+	if err != nil {
+		return nil, err
+	}
+
+	for res != nil && res.Success && !res.IsDone {
+		more, err := q.FetchMore(q.ID, mapepire.MAX_FETCH_SIZE)
 		if err != nil {
 			return nil, err
 		}
+		if more == nil || !more.Success {
+			return more, nil
+		}
+		res.Data = append(res.Data, more.Data...)
+		res.IsDone = more.IsDone
+	}
 
-		return q.Execute()
+	return res, nil
+}
+
+// executeDb2ForIQuery runs a query on the Mapepire SQL job and returns row maps or a ValidationError.
+func executeDb2ForIQuery(ctx context.Context, job *mapepire.SQLJob, query string, params [][]any) ([]map[string]any, error) {
+	res, err := runWithTimeout(ctx, connectionTestTimeout, func() (*mapepire.ServerResponse, error) {
+		return runDb2ForIQueryAllPages(job, query, params)
 	}, nil)
 	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "timed out") {
