@@ -719,6 +719,37 @@ func TestGetModelDeployOptions(t *testing.T) {
 	})
 }
 
+func TestDownloadCatalogModel(t *testing.T) {
+	router := setupTestRouter()
+	router.UseRawPath = true
+	handler := newTestCatalogHandler(t)
+	router.POST("/api/v1/catalog/models/:id/download", handler.DownloadCatalogModel)
+
+	post := func(url string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		req, _ := http.NewRequest(http.MethodPost, url, nil)
+		router.ServeHTTP(w, req)
+
+		return w
+	}
+
+	// The success path runs a real podman download, so only the requests rejected before it are tested.
+	t.Run("relative dir", func(t *testing.T) {
+		w := post("/api/v1/catalog/models/BAAI%2Fbge-reranker-v2-m3/download?dir=models")
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+	})
+
+	t.Run("unknown model", func(t *testing.T) {
+		w := post("/api/v1/catalog/models/no%2Fsuch-model/download")
+		assert.Equal(t, http.StatusNotFound, w.Code)
+	})
+
+	t.Run("unencoded slash does not match the route", func(t *testing.T) {
+		w := post("/api/v1/catalog/models/BAAI/bge-reranker-v2-m3/download")
+		assert.Equal(t, http.StatusNotFound, w.Code)
+	})
+}
+
 func TestListConnectorProviders(t *testing.T) {
 	router := setupTestRouter()
 	handler := newTestCatalogHandler(t)

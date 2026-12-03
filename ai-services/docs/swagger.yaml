@@ -1440,6 +1440,13 @@ definitions:
       error:
         type: string
     type: object
+  internal_pkg_catalog_apiserver_handlers.ModelDownloadResponse:
+    properties:
+      dir:
+        type: string
+      id:
+        type: string
+    type: object
   internal_pkg_catalog_apiserver_handlers.ResourcesResponse:
     properties:
       accelerators:
@@ -2708,6 +2715,50 @@ paths:
       security:
       - BearerAuth: []
       summary: Get model deploy options
+      tags:
+      - Catalog
+  /catalog/models/{id}/download:
+    post:
+      description: Downloads the weights of a catalog model that can be deployed locally,
+        like 'ai-services model download'. The request returns once the download has
+        finished.
+      parameters:
+      - description: URL-encoded model id, e.g. 'BAAI%2Fbge-reranker-v2-m3'
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Absolute path of an existing, writable directory to download
+          into. Defaults to the models directory.
+        in: query
+        name: dir
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/internal_pkg_catalog_apiserver_handlers.ModelDownloadResponse'
+        "400":
+          description: Invalid dir, or the model is not served by a local provider
+          schema:
+            $ref: '#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse'
+        "401":
+          description: Unauthorized - Invalid or missing access token
+          schema:
+            $ref: '#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse'
+        "404":
+          description: Model not found in catalog
+          schema:
+            $ref: '#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Download a catalog model
       tags:
       - Catalog
   /components/{component_type}/providers/{provider_id}/params:

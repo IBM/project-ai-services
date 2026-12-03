@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,7 +15,9 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/models/helpers"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
+	cliHelpers "github.com/project-ai-services/ai-services/internal/pkg/cli/helpers"
 	runtimeTypes "github.com/project-ai-services/ai-services/internal/pkg/runtime/types"
+	"github.com/project-ai-services/ai-services/internal/pkg/utils"
 	"github.com/project-ai-services/ai-services/internal/pkg/vars"
 )
 
@@ -370,6 +373,75 @@ func (h *CatalogHandler) GetModelDeployOptions(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, deployOptions)
+}
+
+// ModelDownloadResponse is returned once a catalog model has been downloaded.
+type ModelDownloadResponse struct {
+	ID  string `json:"id"`
+	Dir string `json:"dir"`
+}
+
+// DownloadCatalogModel godoc
+//
+//	@Summary		Download a catalog model
+//	@Description	Downloads the weights of a catalog model that can be deployed locally, like 'ai-services model download'. The request returns once the download has finished.
+//	@Tags			Catalog
+//	@Produce		json
+//	@Security		BearerAuth
+//	@Param			id	path		string	true	"URL-encoded model id, e.g. 'BAAI%2Fbge-reranker-v2-m3'"
+//	@Param			dir	query		string	false	"Absolute path of an existing, writable directory to download into. Defaults to the models directory."
+//	@Success		200	{object}	ModelDownloadResponse
+//	@Failure		400	{object}	ErrorResponse	"Invalid dir, or the model is not served by a local provider"
+//	@Failure		401	{object}	ErrorResponse	"Unauthorized - Invalid or missing access token"
+//	@Failure		404	{object}	ErrorResponse	"Model not found in catalog"
+//	@Failure		500	{object}	ErrorResponse	"Internal Server Error"
+//	@Router			/catalog/models/{id}/download [post]
+func (h *CatalogHandler) DownloadCatalogModel(c *gin.Context) {
+	modelID := c.Param("id")
+
+	dir := c.Query("dir")
+	if dir == "" {
+		dir = utils.GetModelsPath()
+	} else if !filepath.IsAbs(dir) {
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "dir must be an absolute path"})
+
+		return
+	}
+	dir = filepath.Clean(dir)
+
+	model, err := h.provider.GetModel(modelID)
+	if errors.Is(err, catalog.ErrModelNotFound) {
+		c.JSON(http.StatusNotFound, ErrorResponse{Error: err.Error()})
+
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{
+			Error: fmt.Sprintf("Failed to get model '%s': %v", modelID, err),
+		})
+
+		return
+	}
+
+	if !slices.ContainsFunc(model.Providers, func(p types.ModelCatalogProvider) bool {
+		return p.DeploymentType == constants.DeploymentTypeLocal
+	}) {
+		c.JSON(http.StatusBadRequest, ErrorResponse{
+			Error: fmt.Sprintf("model '%s' is not served by a local provider and cannot be downloaded", modelID),
+		})
+
+		return
+	}
+
+	if err := cliHelpers.DownloadModel(c.Request.Context(), model.ID, dir); err != nil {
+		c.JSON(http.StatusInternalServerError, ErrorResponse{
+			Error: fmt.Sprintf("Failed to download model '%s': %v", model.ID, err),
+		})
+
+		return
+	}
+
+	c.JSON(http.StatusOK, ModelDownloadResponse{ID: model.ID, Dir: dir})
 }
 
 // GetComponentProviderParams godoc
