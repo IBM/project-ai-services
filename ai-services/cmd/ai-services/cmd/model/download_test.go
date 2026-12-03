@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 )
 
@@ -13,11 +14,11 @@ func TestFindDownloadableModel(t *testing.T) {
 	entries := []types.ModelCatalogEntry{
 		{
 			ID:        "ibm-granite/granite-3.3-8b-instruct",
-			Providers: []types.ModelCatalogProvider{{ID: "watsonx", DeploymentType: "remote"}, {ID: "vllm-spyre", DeploymentType: "local"}},
+			Providers: []types.ModelCatalogProvider{{ID: "watsonx", DeploymentType: constants.DeploymentTypeRemote}, {ID: "vllm-spyre", DeploymentType: constants.DeploymentTypeLocal}},
 		},
 		{
 			ID:        "ibm/remote-only",
-			Providers: []types.ModelCatalogProvider{{ID: "watsonx", DeploymentType: "remote"}},
+			Providers: []types.ModelCatalogProvider{{ID: "watsonx", DeploymentType: constants.DeploymentTypeRemote}},
 		},
 	}
 
