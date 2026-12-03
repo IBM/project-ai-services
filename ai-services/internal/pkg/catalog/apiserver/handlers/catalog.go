@@ -433,7 +433,10 @@ func (h *CatalogHandler) DownloadCatalogModel(c *gin.Context) {
 		return
 	}
 
-	if err := cliHelpers.DownloadModel(c.Request.Context(), model.ID, dir); err != nil {
+	// The server runs in a container as a non-root user, so it cannot probe the host's models
+	// directory for write access (the CLI's DownloadModel does). The download container does the
+	// writing, so it is run directly, as the deployment path does.
+	if err := cliHelpers.DownloadModelContainer(c.Request.Context(), model.ID, dir); err != nil {
 		c.JSON(http.StatusInternalServerError, ErrorResponse{
 			Error: fmt.Sprintf("Failed to download model '%s': %v", model.ID, err),
 		})
