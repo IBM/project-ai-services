@@ -3,6 +3,7 @@ package bundle
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -14,6 +15,7 @@ import (
 	bundlemetadata "github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/bundle/validate/metadata"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/db/models"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/db/repository"
+	"github.com/project-ai-services/ai-services/internal/pkg/catalog/profiles"
 	catalogtypes "github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/validators"
 	"github.com/stretchr/testify/assert"
@@ -1376,11 +1378,14 @@ func TestDeleteBundle_NoRunningInstances_Proceeds(t *testing.T) {
 
 // mockCatalogProvider is a test double for CatalogProvider.
 type mockCatalogProvider struct {
-	reload          func(ctx context.Context) error
-	serviceExists   func(id string) bool
-	componentExists func(componentType, id string) bool
-	listServices    func() ([]catalogtypes.Service, error)
-	listComponents  func() ([]catalogtypes.Component, error)
+	reload               func(ctx context.Context) error
+	serviceExists        func(id string) bool
+	componentExists      func(componentType, id string) bool
+	isModelComponentType func(componentType string) bool
+	findModel            func(componentType, providerID, modelID string) (*catalogtypes.Model, error)
+	resolveModelProfile  func(componentType, providerID, model, requested string) (string, error)
+	listServices         func() ([]catalogtypes.Service, error)
+	listComponents       func() ([]catalogtypes.Component, error)
 }
 
 func (m *mockCatalogProvider) Reload(ctx context.Context) error {
@@ -1399,6 +1404,27 @@ func (m *mockCatalogProvider) ComponentExists(componentType, id string) bool {
 		return m.componentExists(componentType, id)
 	}
 	return false
+}
+
+func (m *mockCatalogProvider) IsModelComponentType(componentType string) bool {
+	if m.isModelComponentType != nil {
+		return m.isModelComponentType(componentType)
+	}
+	return false
+}
+
+func (m *mockCatalogProvider) FindModel(componentType, providerID, modelID string) (*catalogtypes.Model, error) {
+	if m.findModel != nil {
+		return m.findModel(componentType, providerID, modelID)
+	}
+	return nil, nil
+}
+
+func (m *mockCatalogProvider) ResolveModelProfile(componentType, providerID, model, requested string) (string, error) {
+	if m.resolveModelProfile != nil {
+		return m.resolveModelProfile(componentType, providerID, model, requested)
+	}
+	return "", nil
 }
 
 func (m *mockCatalogProvider) ListServices() ([]catalogtypes.Service, error) {
@@ -1512,6 +1538,40 @@ func TestValidateBundle_ComponentBundle(t *testing.T) {
 	assert.Equal(t, "component", result.CatalogType)
 	assert.Equal(t, "llm--my-provider", result.CatalogID)
 	assert.Equal(t, "2.0.0", result.Version)
+}
+
+// TestCheckComponentTypeNames verifies that a bundle reusing an existing component type must
+// carry the catalog's name and short_name, while omitted names and new types are accepted.
+func TestCheckComponentTypeNames(t *testing.T) {
+	existing := catalogtypes.ComponentType{ID: "llm", Name: "Large language model (LLM)", ShortName: "LLM"}
+	catalog := &mockCatalogProvider{
+		listComponents: func() ([]catalogtypes.Component, error) {
+			return []catalogtypes.Component{{ID: "vllm-spyre", ComponentType: existing}}, nil
+		},
+	}
+	svc := &bundleService{catalog: catalog}
+
+	tests := []struct {
+		name    string
+		ct      catalogtypes.ComponentType
+		wantMsg string
+	}{
+		{"same names", existing, ""},
+		{"id only", catalogtypes.ComponentType{ID: "llm"}, ""},
+		{"new type with names", catalogtypes.ComponentType{ID: "brand_new", Name: "Anything", ShortName: "ANY"}, ""},
+		{"different name", catalogtypes.ComponentType{ID: "llm", Name: "Other", ShortName: "LLM"}, "name \"Other\" does not match"},
+		{"different short_name", catalogtypes.ComponentType{ID: "llm", Name: existing.Name, ShortName: "X"}, "short_name \"X\" does not match"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := svc.checkComponentTypeNames(tc.ct)
+			if tc.wantMsg == "" {
+				require.NoError(t, err)
+				return
+			}
+			assertValidationError(t, err, http.StatusUnprocessableEntity, tc.wantMsg)
+		})
+	}
 }
 
 // TestProcessBundle_ServiceCollision_Returns422 verifies that POST /bundles rejects
@@ -1708,6 +1768,261 @@ func TestReloadAfterProcess_FailureMarksRowFailed(t *testing.T) {
 	assert.Equal(t, models.BundleStatusFailed, *capturedFailUpdate.Status)
 	require.NotNil(t, capturedFailUpdate.Error)
 	assert.Contains(t, *capturedFailUpdate.Error, "reload boom")
+}
+
+func TestValidateServiceModelRecommendations(t *testing.T) {
+	mockCat := &mockCatalogProvider{
+		isModelComponentType: func(ct string) bool {
+			return ct == "llm" || ct == "embedding"
+		},
+		componentExists: func(ct, id string) bool {
+			return ct == "llm" && id == "vllm-spyre"
+		},
+		findModel: func(ct, prov, modelID string) (*catalogtypes.Model, error) {
+			if ct == "llm" && prov == "vllm-spyre" && modelID == "ibm-granite/granite-4.1-8b-fp8" {
+				return &catalogtypes.Model{ID: modelID, Profiles: []string{"compact-4k"}}, nil
+			}
+			return nil, nil
+		},
+		resolveModelProfile: func(ct, prov, model, requested string) (string, error) {
+			if ct == "llm" && prov == "vllm-spyre" && model == "ibm-granite/granite-4.1-8b-fp8" && requested == "compact-4k" {
+				return "compact-4k", nil
+			}
+			return "", fmt.Errorf("%w: %q is not listed for model %q", profiles.ErrNotSupported, requested, model)
+		},
+	}
+
+	t.Run("componentType not in dependencies returns 422", func(t *testing.T) {
+		meta := &bundlemetadata.ServiceMetadataYAML{
+			Dependencies: []bundlemetadata.MetadataDep{{ID: "database"}},
+			Models: []catalogtypes.ServiceModelContract{
+				{
+					ComponentType: "llm",
+					Providers: []catalogtypes.ServiceProviderContract{
+						{ProviderID: "vllm-spyre"},
+					},
+				},
+			},
+		}
+		err := validateServiceModelRecommendations(mockCat, meta)
+		assertValidationError(t, err, http.StatusUnprocessableEntity, "not declared in service dependencies")
+	})
+
+	t.Run("componentType is not a model component returns 422", func(t *testing.T) {
+		meta := &bundlemetadata.ServiceMetadataYAML{
+			Dependencies: []bundlemetadata.MetadataDep{{ID: "database"}},
+			Models: []catalogtypes.ServiceModelContract{
+				{
+					ComponentType: "database",
+					Providers: []catalogtypes.ServiceProviderContract{
+						{ProviderID: "postgres"},
+					},
+				},
+			},
+		}
+		err := validateServiceModelRecommendations(mockCat, meta)
+		assertValidationError(t, err, http.StatusUnprocessableEntity, "not a model component type")
+	})
+
+	t.Run("provider does not exist returns 422", func(t *testing.T) {
+		meta := &bundlemetadata.ServiceMetadataYAML{
+			Dependencies: []bundlemetadata.MetadataDep{{ID: "llm"}},
+			Models: []catalogtypes.ServiceModelContract{
+				{
+					ComponentType: "llm",
+					Providers: []catalogtypes.ServiceProviderContract{
+						{ProviderID: "unknown-provider"},
+					},
+				},
+			},
+		}
+		err := validateServiceModelRecommendations(mockCat, meta)
+		assertValidationError(t, err, http.StatusUnprocessableEntity, "provider \"unknown-provider\" does not exist")
+	})
+
+	t.Run("model not supported returns 422", func(t *testing.T) {
+		meta := &bundlemetadata.ServiceMetadataYAML{
+			Dependencies: []bundlemetadata.MetadataDep{{ID: "llm"}},
+			Models: []catalogtypes.ServiceModelContract{
+				{
+					ComponentType: "llm",
+					Providers: []catalogtypes.ServiceProviderContract{
+						{
+							ProviderID: "vllm-spyre",
+							Recommendations: []catalogtypes.ModelRecommendation{
+								{Model: "non-existent-model"},
+							},
+						},
+					},
+				},
+			},
+		}
+		err := validateServiceModelRecommendations(mockCat, meta)
+		assertValidationError(t, err, http.StatusUnprocessableEntity, "model \"non-existent-model\" is not supported")
+	})
+
+	t.Run("invalid profile returns 422", func(t *testing.T) {
+		meta := &bundlemetadata.ServiceMetadataYAML{
+			Dependencies: []bundlemetadata.MetadataDep{{ID: "llm"}},
+			Models: []catalogtypes.ServiceModelContract{
+				{
+					ComponentType: "llm",
+					Providers: []catalogtypes.ServiceProviderContract{
+						{
+							ProviderID: "vllm-spyre",
+							Recommendations: []catalogtypes.ModelRecommendation{
+								{
+									Model:   "ibm-granite/granite-4.1-8b-fp8",
+									Profile: "invalid-profile",
+								},
+							},
+						},
+					},
+				},
+			},
+		}
+		err := validateServiceModelRecommendations(mockCat, meta)
+		assertValidationError(t, err, http.StatusUnprocessableEntity, "profile \"invalid-profile\" is not valid")
+	})
+
+	t.Run("valid recommendations pass", func(t *testing.T) {
+		meta := &bundlemetadata.ServiceMetadataYAML{
+			Dependencies: []bundlemetadata.MetadataDep{{ID: "llm"}},
+			Models: []catalogtypes.ServiceModelContract{
+				{
+					ComponentType: "llm",
+					Providers: []catalogtypes.ServiceProviderContract{
+						{
+							ProviderID: "vllm-spyre",
+							Recommendations: []catalogtypes.ModelRecommendation{
+								{
+									Model:   "ibm-granite/granite-4.1-8b-fp8",
+									Profile: "compact-4k",
+								},
+							},
+						},
+					},
+				},
+			},
+		}
+		err := validateServiceModelRecommendations(mockCat, meta)
+		require.NoError(t, err)
+	})
+}
+
+// TestValidateServiceModelRecommendations_UserDefinedComponentType verifies that a component type
+// introduced by an uploaded bundle (not one of llm/embedding/reranker) can be recommended by a
+// service, as long as the catalog reports it as a model component type.
+func TestValidateServiceModelRecommendations_UserDefinedComponentType(t *testing.T) {
+	const compType = "speech_to_text"
+	cat := &mockCatalogProvider{
+		isModelComponentType: func(ct string) bool { return ct == compType },
+		componentExists:      func(ct, id string) bool { return ct == compType && id == "my-whisper" },
+		findModel: func(ct, prov, modelID string) (*catalogtypes.Model, error) {
+			if ct == compType && prov == "my-whisper" && modelID == "openai/whisper-large" {
+				return &catalogtypes.Model{ID: modelID, Profiles: []string{"standard"}}, nil
+			}
+			return nil, nil
+		},
+		resolveModelProfile: func(_, _, _, requested string) (string, error) { return requested, nil },
+	}
+	meta := &bundlemetadata.ServiceMetadataYAML{
+		Dependencies: []bundlemetadata.MetadataDep{{ID: compType}},
+		Models: []catalogtypes.ServiceModelContract{{
+			ComponentType: compType,
+			Providers: []catalogtypes.ServiceProviderContract{{
+				ProviderID:      "my-whisper",
+				Recommendations: []catalogtypes.ModelRecommendation{{Model: "openai/whisper-large", Profile: "standard"}},
+			}},
+		}},
+	}
+	require.NoError(t, validateServiceModelRecommendations(cat, meta))
+
+	// Once the provider is gone (not loaded in the catalog), the type is no longer a model type.
+	cat.isModelComponentType = func(string) bool { return false }
+	assertValidationError(t, validateServiceModelRecommendations(cat, meta), http.StatusUnprocessableEntity, "not a model component type")
+}
+
+func servicesRecommending(compType, provider string, recs ...catalogtypes.ModelRecommendation) func() ([]catalogtypes.Service, error) {
+	return func() ([]catalogtypes.Service, error) {
+		return []catalogtypes.Service{{
+			ID: "chat",
+			Models: []catalogtypes.ServiceModelContract{{
+				ComponentType: compType,
+				Providers:     []catalogtypes.ServiceProviderContract{{ProviderID: provider, Recommendations: recs}},
+			}},
+		}}, nil
+	}
+}
+
+func TestValidateProviderRecommendation_NonProfileErrorIsNotValidationError(t *testing.T) {
+	cat := &mockCatalogProvider{
+		findModel: func(_, _, id string) (*catalogtypes.Model, error) { return &catalogtypes.Model{ID: id}, nil },
+		resolveModelProfile: func(_, _, _, _ string) (string, error) {
+			return "", fmt.Errorf("read profiles.yaml: boom")
+		},
+	}
+	err := validateProviderRecommendation(cat, "llm", "vllm-spyre", catalogtypes.ModelRecommendation{Model: "m", Profile: "p"})
+	require.Error(t, err)
+	var valErr *validators.ValidationError
+	assert.False(t, errors.As(err, &valErr), "an unexpected resolver failure must not be reported as a 422")
+}
+
+func TestCheckServiceRecommendationsAfterReplace(t *testing.T) {
+	cat := &mockCatalogProvider{
+		listServices: servicesRecommending("llm", "my-provider", catalogtypes.ModelRecommendation{Model: "m1", Profile: "compact"}),
+	}
+	svc := &bundleService{catalog: cat}
+
+	t.Run("replaced by non-model bundle returns 409", func(t *testing.T) {
+		err := svc.checkServiceRecommendationsAfterReplace("llm--my-provider", nil)
+		assertValidationError(t, err, http.StatusConflict, `recommends model "m1"`)
+	})
+	t.Run("non-model replacement of an unrecommended provider is allowed", func(t *testing.T) {
+		require.NoError(t, svc.checkServiceRecommendationsAfterReplace("llm--another", nil))
+	})
+	t.Run("model dropped returns 409", func(t *testing.T) {
+		err := svc.checkServiceRecommendationsAfterReplace("llm--my-provider", []catalogtypes.Model{{ID: "other", Profiles: []string{"compact"}}})
+		assertValidationError(t, err, http.StatusConflict, `recommends model "m1"`)
+	})
+	t.Run("profile dropped returns 409", func(t *testing.T) {
+		err := svc.checkServiceRecommendationsAfterReplace("llm--my-provider", []catalogtypes.Model{{ID: "m1", Profiles: []string{"standard"}}})
+		assertValidationError(t, err, http.StatusConflict, `recommends profile "compact"`)
+	})
+	t.Run("recommendations still satisfied", func(t *testing.T) {
+		require.NoError(t, svc.checkServiceRecommendationsAfterReplace("llm--my-provider", []catalogtypes.Model{{ID: "m1", Profiles: []string{"compact", "standard"}}}))
+	})
+	t.Run("other provider is unaffected", func(t *testing.T) {
+		require.NoError(t, svc.checkServiceRecommendationsAfterReplace("llm--another", []catalogtypes.Model{{ID: "x", Profiles: []string{"p"}}}))
+	})
+}
+
+func TestCheckNoServiceRecommendations(t *testing.T) {
+	cat := &mockCatalogProvider{
+		listServices: servicesRecommending("llm", "my-provider"),
+	}
+	svc := &bundleService{catalog: cat}
+
+	err := svc.checkNoServiceRecommendations(bundlemetadata.CatalogTypeComponent, "llm--my-provider")
+	assertValidationError(t, err, http.StatusConflict, "cannot delete bundle")
+
+	require.NoError(t, svc.checkNoServiceRecommendations(bundlemetadata.CatalogTypeComponent, "llm--another"))
+	require.NoError(t, svc.checkNoServiceRecommendations(bundlemetadata.CatalogTypeService, "chat"))
+}
+
+func TestDeleteBundle_ProviderRecommendedByService(t *testing.T) {
+	resp := &BundleResponse{
+		ID:          uuid.New().String(),
+		CatalogType: bundlemetadata.CatalogTypeComponent,
+		CatalogID:   "llm--my-provider",
+		Version:     "1.0.0",
+	}
+	noSvcRepo, noCompRepo := noRunningInstances()
+	cat := &mockCatalogProvider{listServices: servicesRecommending("llm", "my-provider")}
+	svc := NewBundleService(&mockBundleRepo{}, noSvcRepo, noCompRepo, cat)
+
+	err := svc.DeleteBundle(context.Background(), resp)
+	assertValidationError(t, err, http.StatusConflict, "model recommendations")
 }
 
 // TestReloadAfterReplace_CalledOnSuccess verifies that Reload is invoked after

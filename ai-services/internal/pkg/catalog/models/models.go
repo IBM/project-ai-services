@@ -25,6 +25,11 @@ func List(fsys fs.FS, dir string) ([]types.Model, error) {
 	return utils.LoadYAMLList[types.Model](fsys, dir, constants.ModelsFileName)
 }
 
+// Parse returns the models in the content of a models.yaml file.
+func Parse(data []byte) ([]types.Model, error) {
+	return utils.ParseYAMLList[types.Model](data, constants.ModelsFileName)
+}
+
 // Find returns modelID's entry from dir/models.yaml, or nil if it isn't listed.
 func Find(fsys fs.FS, dir, modelID string) (*types.Model, error) {
 	list, err := List(fsys, dir)

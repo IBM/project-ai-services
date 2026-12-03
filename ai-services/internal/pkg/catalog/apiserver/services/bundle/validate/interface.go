@@ -61,7 +61,12 @@ type BundleValidator interface {
 // for every entry, passing the normalised forward-slash path, the tar.Header,
 // and the raw file bytes (nil for directory entries). The visit function should
 // return true to stop iteration early.
-func scanEntriesWithContent(archiveBytes []byte, visit func(name string, hdr *tar.Header, content []byte) (stop bool, err error)) error {
+//
+// wantContent optionally limits which files are read: when non-nil, file content is only
+// read for entries whose normalised path it accepts and visit receives nil content for the
+// rest. This avoids buffering every file of a large archive when only a few are needed.
+// A nil wantContent reads every file.
+func scanEntriesWithContent(archiveBytes []byte, wantContent func(name string) bool, visit func(name string, hdr *tar.Header, content []byte) (stop bool, err error)) error {
 	gr, err := gzip.NewReader(bytes.NewReader(archiveBytes))
 	if err != nil {
 		return &validators.ValidationError{
@@ -90,12 +95,9 @@ func scanEntriesWithContent(archiveBytes []byte, visit func(name string, hdr *ta
 			continue
 		}
 
-		content, err := readEntryContent(tr, hdr)
+		content, err := readWantedContent(tr, hdr, name, wantContent)
 		if err != nil {
-			return &validators.ValidationError{
-				Code:    http.StatusBadRequest,
-				Message: fmt.Sprintf("error reading archive entry %q: %s", hdr.Name, err),
-			}
+			return err
 		}
 
 		stop, visitErr := visit(name, hdr, content)
@@ -108,6 +110,23 @@ func scanEntriesWithContent(archiveBytes []byte, visit func(name string, hdr *ta
 	}
 
 	return nil
+}
+
+// readWantedContent reads the entry's content unless wantContent is set and rejects its name.
+func readWantedContent(tr *tar.Reader, hdr *tar.Header, name string, wantContent func(string) bool) ([]byte, error) {
+	if wantContent != nil && !wantContent(name) {
+		return nil, nil
+	}
+
+	content, err := readEntryContent(tr, hdr)
+	if err != nil {
+		return nil, &validators.ValidationError{
+			Code:    http.StatusBadRequest,
+			Message: fmt.Sprintf("error reading archive entry %q: %s", hdr.Name, err),
+		}
+	}
+
+	return content, nil
 }
 
 // shouldSkipEntry reports whether a tar entry should be ignored.
