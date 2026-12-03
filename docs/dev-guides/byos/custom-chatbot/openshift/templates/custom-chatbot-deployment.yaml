@@ -42,7 +42,7 @@ spec:
             - name: PORT
               value: "8080"
             - name: LLM_ENDPOINT
-              value: http://llm-predictor:8000
+              value: "http://{{ .Values.llm.host }}:{{ .Values.llm.port }}{{ .Values.llm.path }}"
             - name: LLM_MODEL
               value: {{ .Values.llm.model | quote }}
             - name: LLM_MAX_TOKENS
@@ -51,13 +51,11 @@ spec:
               value: {{ .Values.chatbot.log_level | quote }}
             - name: SYSTEM_PROMPT
               value: {{ .Values.chatbot.system_prompt | quote }}
-            {{- if .Values.llm.apiKey }}
             - name: LLM_API_KEY
               valueFrom:
                 secretKeyRef:
-                  name: "vllm-instruct-api-key"
-                  key: apiKey
-            {{- end }}
+                  name: "llm-secret-key"
+                  key: key
           ports:
             - containerPort: 8080
               protocol: TCP
