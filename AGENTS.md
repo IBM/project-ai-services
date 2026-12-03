@@ -1,0 +1,26 @@
+# Agent instructions
+
+## Jira
+
+- Always use the **AISERVICES** project ("AI Services on Power with Spyre") for this repo.
+  Do not search other projects (CSOP, PCLOUDAI, LT2) and do not ask which project to use.
+- Atlassian site: `ibm-infrastructure.atlassian.net`, cloudId `98bd5c90-533a-4cd3-b8e1-dff9c9d76515`.
+  Pass it directly instead of calling `getAccessibleAtlassianResources`.
+- Issue types: Epic (10000) and Story (10004). Only a summary is required.
+- Create stories under an epic with `additional_fields: {"parent": {"key": "AISERVICES-<n>"}}`.
+- Write descriptions in markdown (`contentFormat: "markdown"`): goal, scope, acceptance criteria.
+- Search with JQL scoped to the project, for example `project = AISERVICES AND text ~ "..."`.
+
+## Build and test (Go, under `ai-services/`)
+
+- The build tags are `BUILDTAGS` in `ai-services/Makefile`
+  (`exclude_graphdriver_btrfs containers_image_openpgp remote`). Use the same tags and
+  `CGO_ENABLED=0` for unit tests and vet:
+  `CGO_ENABLED=0 go test -tags "exclude_graphdriver_btrfs containers_image_openpgp remote" ./internal/...`.
+  Without them the local macOS SDK fails at link time, which is not a code error.
+- `make test` in `ai-services/` runs the e2e ginkgo suite, not unit tests. Do not use it for unit tests.
+
+## Commits
+
+- Sign off every commit (`git commit -s`).
+- Keep commits reviewable: one layer or concern per commit, each building on the one before it.
