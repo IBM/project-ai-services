@@ -5,12 +5,11 @@
 package bundlemetadata
 
 import (
-	"fmt"
-	"net/http"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/validators"
 	"go.yaml.in/yaml/v3"
 	"golang.org/x/text/unicode/norm"
@@ -28,27 +27,31 @@ const (
 // ServiceMetadataYAML is the decode target for a service bundle's root metadata.yaml.
 // It only exposes fields that are valid for type=service.
 type ServiceMetadataYAML struct {
-	ID           string        `yaml:"id"`
-	Type         string        `yaml:"type"`
-	Name         string        `yaml:"name"`
-	Description  string        `yaml:"description"`
-	Version      string        `yaml:"version"`
-	CertifiedBy  string        `yaml:"certified_by"`
-	Standalone   *bool         `yaml:"standalone"` // pointer — distinguishes absent from false
-	Dependencies []MetadataDep `yaml:"dependencies"`
-	About        []any         `yaml:"about"`
+	ID           string                       `yaml:"id"`
+	Type         string                       `yaml:"type"`
+	Name         string                       `yaml:"name"`
+	Description  string                       `yaml:"description"`
+	Version      string                       `yaml:"version"`
+	CertifiedBy  string                       `yaml:"certified_by"`
+	Standalone   *bool                        `yaml:"standalone"` // pointer — distinguishes absent from false
+	Dependencies []MetadataDep                `yaml:"dependencies"`
+	Models       []types.ServiceModelContract `yaml:"models,omitempty"`
+	About        []any                        `yaml:"about"`
 }
 
 // ComponentMetadataYAML is the decode target for a component bundle's root metadata.yaml.
 // It only exposes fields that are valid for type=component.
 type ComponentMetadataYAML struct {
-	ID            string `yaml:"id"`
-	Type          string `yaml:"type"`
-	Name          string `yaml:"name"`
-	Description   string `yaml:"description"`
-	Version       string `yaml:"version"`
-	CertifiedBy   string `yaml:"certified_by"`
-	ComponentType string `yaml:"component_type"`
+	ID            string               `yaml:"id"`
+	Type          string               `yaml:"type"`
+	Name          string               `yaml:"name"`
+	Description   string               `yaml:"description"`
+	Version       string               `yaml:"version"`
+	CertifiedBy   string               `yaml:"certified_by"`
+	ComponentType types.ComponentType  `yaml:"component_type"`
+	Category      string               `yaml:"category,omitempty"`
+	LiteLLM       *types.LiteLLMConfig `yaml:"litellm,omitempty"`
+	Default       bool                 `yaml:"default,omitempty"`
 }
 
 // MetadataDep is a single entry in the dependencies list.
@@ -75,10 +78,7 @@ type typeProbe struct {
 func ParseRootMetadata(data []byte) (any, error) {
 	var probe typeProbe
 	if err := yaml.Unmarshal(data, &probe); err != nil {
-		return nil, &validators.ValidationError{
-			Code:    http.StatusBadRequest,
-			Message: fmt.Sprintf("failed to parse metadata.yaml: %s", err),
-		}
+		return nil, validators.BadRequest("failed to parse metadata.yaml: %s", err)
 	}
 
 	switch probe.Type {
@@ -87,22 +87,16 @@ func ParseRootMetadata(data []byte) (any, error) {
 	case CatalogTypeComponent:
 		return parseComponentMetadataYAML(data)
 	case "":
-		return nil, &validators.ValidationError{Code: http.StatusUnprocessableEntity, Message: "metadata.yaml: 'type' is required"}
+		return nil, validators.Unprocessable("metadata.yaml: 'type' is required")
 	default:
-		return nil, &validators.ValidationError{
-			Code:    http.StatusUnprocessableEntity,
-			Message: fmt.Sprintf("metadata.yaml: unsupported type %q (expected %q or %q)", probe.Type, CatalogTypeService, CatalogTypeComponent),
-		}
+		return nil, validators.Unprocessable("metadata.yaml: unsupported type %q (expected %q or %q)", probe.Type, CatalogTypeService, CatalogTypeComponent)
 	}
 }
 
 func parseServiceMetadataYAML(data []byte) (*ServiceMetadataYAML, error) {
 	var m ServiceMetadataYAML
 	if err := yaml.Unmarshal(data, &m); err != nil {
-		return nil, &validators.ValidationError{
-			Code:    http.StatusBadRequest,
-			Message: fmt.Sprintf("failed to parse metadata.yaml: %s", err),
-		}
+		return nil, validators.BadRequest("failed to parse metadata.yaml: %s", err)
 	}
 	if err := validateCommonFields(m.ID, m.Type, m.Version, m.Name, m.Description); err != nil {
 		return nil, err
@@ -111,10 +105,10 @@ func parseServiceMetadataYAML(data []byte) (*ServiceMetadataYAML, error) {
 		return nil, err
 	}
 	if m.Standalone == nil {
-		return nil, &validators.ValidationError{Code: http.StatusUnprocessableEntity, Message: "metadata.yaml: 'standalone' is required for type=service"}
+		return nil, validators.Unprocessable("metadata.yaml: 'standalone' is required for type=service")
 	}
 	if len(m.About) == 0 {
-		return nil, &validators.ValidationError{Code: http.StatusUnprocessableEntity, Message: "metadata.yaml: 'about' is required for type=service"}
+		return nil, validators.Unprocessable("metadata.yaml: 'about' is required for type=service")
 	}
 
 	return &m, nil
@@ -123,10 +117,7 @@ func parseServiceMetadataYAML(data []byte) (*ServiceMetadataYAML, error) {
 func parseComponentMetadataYAML(data []byte) (*ComponentMetadataYAML, error) {
 	var m ComponentMetadataYAML
 	if err := yaml.Unmarshal(data, &m); err != nil {
-		return nil, &validators.ValidationError{
-			Code:    http.StatusBadRequest,
-			Message: fmt.Sprintf("failed to parse metadata.yaml: %s", err),
-		}
+		return nil, validators.BadRequest("failed to parse metadata.yaml: %s", err)
 	}
 	if err := validateCommonFields(m.ID, m.Type, m.Version, m.Name, m.Description); err != nil {
 		return nil, err
@@ -134,11 +125,28 @@ func parseComponentMetadataYAML(data []byte) (*ComponentMetadataYAML, error) {
 	if err := validateCertifiedBy(m.CertifiedBy); err != nil {
 		return nil, err
 	}
-	if m.ComponentType == "" {
-		return nil, &validators.ValidationError{Code: http.StatusUnprocessableEntity, Message: "metadata.yaml: 'component_type' is required for type=component"}
+	if m.ComponentType.ID == "" {
+		return nil, validators.Unprocessable("metadata.yaml: 'component_type' is required for type=component")
+	}
+	if err := validateComponentPlatformFields(&m); err != nil {
+		return nil, err
 	}
 
 	return &m, nil
+}
+
+// validateComponentPlatformFields rejects fields that only the platform may set. An uploaded
+// bundle must not claim to be the default provider of its component type. Any component type and
+// category is allowed; only the "models" category triggers extra validation (see
+// validate.ValidateModelComponent). The component_type 'name' and 'short_name' may be given, but
+// must agree with the catalog's existing component type (checked when the bundle is validated
+// against the catalog, as this package has no access to it).
+func validateComponentPlatformFields(m *ComponentMetadataYAML) error {
+	if m.Default {
+		return validators.Unprocessable("metadata.yaml: 'default' must not be set to true for an uploaded component")
+	}
+
+	return nil
 }
 
 // validateCertifiedBy returns a ValidationError when certified_by contains characters
@@ -154,10 +162,7 @@ func validateCertifiedBy(certifiedBy string) error {
 	// always produce an "unsupported character" error rather than a secondary one.
 	for _, r := range certifiedBy {
 		if !isAllowedCertifiedByRune(r) {
-			return &validators.ValidationError{
-				Code:    http.StatusUnprocessableEntity,
-				Message: fmt.Sprintf("metadata.yaml: 'certified_by' contains an unsupported character %q (allowed: letters, digits, space and . , & ' - _ ( ))", r),
-			}
+			return validators.Unprocessable("metadata.yaml: 'certified_by' contains an unsupported character %q (allowed: letters, digits, space and . , & ' - _ ( ))", r)
 		}
 	}
 
@@ -169,40 +174,25 @@ func validateCertifiedBy(certifiedBy string) error {
 	nfkc := norm.NFKC.String(certifiedBy)
 	if nfkc != certifiedBy {
 		if isReservedCertifiedBy(nfkc) {
-			return &validators.ValidationError{
-				Code:    http.StatusUnprocessableEntity,
-				Message: "metadata.yaml: 'certified_by' must not be \"IBM\"",
-			}
+			return validators.Unprocessable("metadata.yaml: 'certified_by' must not be \"IBM\"")
 		}
 
-		return &validators.ValidationError{
-			Code:    http.StatusUnprocessableEntity,
-			Message: "metadata.yaml: 'certified_by' must not contain compatibility characters",
-		}
+		return validators.Unprocessable("metadata.yaml: 'certified_by' must not contain compatibility characters")
 	}
 
 	// Step 3: reject the reserved name "IBM" (and visually similar variants like "I.B.M." or "i b m").
 	if isReservedCertifiedBy(certifiedBy) {
-		return &validators.ValidationError{
-			Code:    http.StatusUnprocessableEntity,
-			Message: "metadata.yaml: 'certified_by' must not be \"IBM\"",
-		}
+		return validators.Unprocessable("metadata.yaml: 'certified_by' must not be \"IBM\"")
 	}
 
 	// Step 4: reject values that exceed the character limit.
 	if utf8.RuneCountInString(certifiedBy) > maxCertifiedByLen {
-		return &validators.ValidationError{
-			Code:    http.StatusUnprocessableEntity,
-			Message: fmt.Sprintf("metadata.yaml: 'certified_by' must not exceed %d characters", maxCertifiedByLen),
-		}
+		return validators.Unprocessable("metadata.yaml: 'certified_by' must not exceed %d characters", maxCertifiedByLen)
 	}
 
 	// Step 5: reject leading, trailing or repeated spaces.
 	if strings.TrimSpace(certifiedBy) != certifiedBy || strings.Contains(certifiedBy, "  ") {
-		return &validators.ValidationError{
-			Code:    http.StatusUnprocessableEntity,
-			Message: "metadata.yaml: 'certified_by' must not contain leading, trailing or repeated spaces",
-		}
+		return validators.Unprocessable("metadata.yaml: 'certified_by' must not contain leading, trailing or repeated spaces")
 	}
 
 	return nil
@@ -232,19 +222,19 @@ func isReservedCertifiedBy(s string) bool {
 // validateCommonFields checks the fields required for every bundle type.
 func validateCommonFields(id, typ, version, name, description string) error {
 	if id == "" {
-		return &validators.ValidationError{Code: http.StatusUnprocessableEntity, Message: "metadata.yaml: 'id' is required"}
+		return validators.Unprocessable("metadata.yaml: 'id' is required")
 	}
 	if typ == "" {
-		return &validators.ValidationError{Code: http.StatusUnprocessableEntity, Message: "metadata.yaml: 'type' is required"}
+		return validators.Unprocessable("metadata.yaml: 'type' is required")
 	}
 	if version == "" {
-		return &validators.ValidationError{Code: http.StatusUnprocessableEntity, Message: "metadata.yaml: 'version' is required"}
+		return validators.Unprocessable("metadata.yaml: 'version' is required")
 	}
 	if strings.TrimSpace(name) == "" {
-		return &validators.ValidationError{Code: http.StatusUnprocessableEntity, Message: "metadata.yaml: 'name' is required"}
+		return validators.Unprocessable("metadata.yaml: 'name' is required")
 	}
 	if strings.TrimSpace(description) == "" {
-		return &validators.ValidationError{Code: http.StatusUnprocessableEntity, Message: "metadata.yaml: 'description' is required"}
+		return validators.Unprocessable("metadata.yaml: 'description' is required")
 	}
 
 	return nil

@@ -105,7 +105,7 @@ type openShiftPaths struct {
 func collectOpenShiftPaths(archiveBytes []byte, topDir string) (*openShiftPaths, error) {
 	found := &openShiftPaths{}
 
-	err := scanEntriesWithContent(archiveBytes, func(name string, hdr *tar.Header, content []byte) (bool, error) {
+	err := scanEntriesWithContent(archiveBytes, nil, func(name string, hdr *tar.Header, content []byte) (bool, error) {
 		rel := stripTopDir(name, topDir)
 		if !strings.HasPrefix(rel, openShiftRuntime+"/") {
 			return false, nil
