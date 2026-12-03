@@ -1,6 +1,90 @@
 {
   "$schema": "https://json-schema.org/draft-07/schema#",
   "type": "object",
-  "properties": {},
-  "additionalProperties": false
+  "additionalProperties": false,
+  "properties": {
+    "forecast": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "table",
+        "targetColumn"
+      ],
+      "properties": {
+        "table": {
+          "type": "string",
+          "title": "Table",
+          "description": "Table in the data source that contains the training dataset",
+          "x-ui-datasource-param": true,
+          "x-datasource-data": {
+            "url": "/api/v1/datasources/{datasource_id}/data?type=tables"
+          }
+        },
+        "targetColumn": {
+          "type": "string",
+          "title": "Target column",
+          "description": "Column in the selected table that the model forecasts",
+          "x-ui-datasource-param": true,
+          "x-datasource-data": {
+            "url": "/api/v1/datasources/{datasource_id}/data?type=columns&table={table}",
+            "depends_on": {
+              "table": "table"
+            }
+          }
+        },
+        "inputColumns": {
+          "type": "array",
+          "title": "Feature columns (optional)",
+          "description": "Additional columns from the selected table to use as features when training the model",
+          "items": {
+            "type": "string"
+          },
+          "uniqueItems": true,
+          "x-ui-datasource-param": true,
+          "x-datasource-data": {
+            "url": "/api/v1/datasources/{datasource_id}/data?type=columns&table={table}",
+            "depends_on": {
+              "table": "table"
+            },
+            "multiple": true
+          }
+        },
+        "retrainOnNewData": {
+          "type": "boolean",
+          "title": "Retrain model when new data is added",
+          "description": "Retrained models become active, but earlier versions are kept for reverting.",
+          "default": true,
+          "x-ui-only": true,
+          "x-ui-controls": "schedule",
+          "x-ui-datasource-param": true
+        },
+        "schedule": {
+          "type": "string",
+          "title": "How often to check for new data",
+          "description": "How often to check the table for new data. Allowed values: hourly, daily, weekly, monthly",
+          "default": "daily",
+          "oneOf": [
+            {
+              "const": "hourly",
+              "title": "Hourly"
+            },
+            {
+              "const": "daily",
+              "title": "Daily"
+            },
+            {
+              "const": "weekly",
+              "title": "Weekly"
+            },
+            {
+              "const": "monthly",
+              "title": "Monthly"
+            }
+          ],
+          "x-ui-controlled-by": "retrainOnNewData",
+          "x-ui-datasource-param": true
+        }
+      }
+    }
+  }
 }

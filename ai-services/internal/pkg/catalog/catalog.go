@@ -968,6 +968,19 @@ func (p *CatalogProvider) ResolveModelProfile(componentType, providerID, model, 
 	return selected.ID, nil
 }
 
+// FindModel returns the Model entry for the given component type, provider, and model ID.
+// Returns (nil, nil) if the component exists but the model is not listed in its models.yaml.
+func (p *CatalogProvider) FindModel(componentType, providerID, modelID string) (*types.Model, error) {
+	key := fmt.Sprintf("%s/%s", componentType, providerID)
+
+	item, ok := p.getItem(key)
+	if !ok {
+		return nil, fmt.Errorf("component '%s' not found", key)
+	}
+
+	return models.Find(item.itemFS, item.Path, modelID)
+}
+
 // ProviderProfiles returns the hardware profiles a provider defines in its profiles.yaml, by id.
 func (p *CatalogProvider) ProviderProfiles(componentType, providerID string) (map[string]profiles.Profile, error) {
 	key := fmt.Sprintf("%s/%s", componentType, providerID)
