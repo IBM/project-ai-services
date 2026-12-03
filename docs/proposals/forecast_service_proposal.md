@@ -71,8 +71,8 @@ It also introduces three things that no existing service has:
 - Triton runs in **explicit model-control mode** (`--model-control-mode=explicit`). No model is loaded automatically; the API explicitly issues load requests after successful training and during startup reconciliation.
 - The **database state is authoritative**: Triton serves only forecasters with an active `ready` record in PostgreSQL. Unregistered directories are never loaded.
 - The worker writes the forecaster's Triton directory (`config.pbtxt` and `1/model.onnx`) to **local scratch** and never touches the repository volume. The API **publishes** it: it first checks that the directory holds only regular files and directories (a symbolic link or a special file fails the job, because the copy would publish what the link points to), then copies it to `.staging/<job_id>/` on the volume and renames it to `fc_<connector_id>_<version>`, so the directory appears whole or not at all. The API also **deletes**: directories whose row is `retiring`, the staging directory of a publish that failed, and leftovers at boot.
-- The APScheduler writes the `forecasters` row only after Triton has loaded the forecaster. A row is therefore always `ready`, `retiring` or `deleted`, and the worker cannot write to the database at all.
-- Retention is by count, per connector, and runs after each successful load. When the `ready` forecasters of one `connector_id` exceed `FORECASTER_RETENTION_COUNT`, the oldest of that connector is retired in this order: its row becomes `retiring`, it is unloaded from Triton, its directory is deleted, and its row becomes `deleted`. The row is kept. Forecasters of other connectors are not affected.
+- The APScheduler writes the `forecasters` row only after Triton has loaded the forecaster. A row is therefore always `ready` or `retiring`, and the worker cannot write to the database at all.
+- Retention is by count, per connector, and runs after each successful load. When the `ready` forecasters of one `connector_id` exceed `FORECASTER_RETENTION_COUNT`, the oldest of that connector is retired in this order: its row becomes `retiring`, it is unloaded from Triton, its directory is deleted, and its row is deleted. Forecasters of other connectors are not affected.
 
 ### 2.3 Decision — Single worker, enforced twice
 
@@ -507,8 +507,8 @@ Returns the list item plus `connection_details` limited to the safe fields and `
 | Field                            | Description                                         |
 |:---------------------------------|:----------------------------------------------------|
 | `versions.ready`                 | Versions that are loaded in Triton and served.      |
-| `training.jobs_completed`        | Completed runs among the connector's retained runs. |
-| `training.jobs_failed`           | Failed runs among the connector's retained runs.    |
+| `training.jobs_completed`        | Runs that completed, ever (not only the retained ones). |
+| `training.jobs_failed`           | Runs that failed, ever.                             |
 | `training.last_job_status`       | `RUNNING`, `COMPLETED` or `FAILED`.                 |
 | `training.last_duration_seconds` | Training time of the last finished job.             |
 | `training.last_completed_at`     | UTC timestamp at which the last job completed.      |
@@ -594,6 +594,8 @@ The Postgres database `forecast_metadata` has four tables. Only the main columns
 | `last_trained_at`    | UTC time at which training last completed. `NULL` until then.                                                |
 | `status`             | `ACCEPTED`, `TRAINING`, `TRAINED` or `FAILED`.                                                               |
 | `message`            | Relevant information from the connector. Can be empty.                                                       |
+| `jobs_completed`     | Jobs that completed, ever. Run history deletes old job rows, not this count.                                 |
+| `jobs_failed`        | Jobs that failed, ever.                                                                                      |
 
 **`training_configs`**
 
@@ -626,10 +628,8 @@ The Postgres database `forecast_metadata` has four tables. Only the main columns
 | `job_id`       | Foreign key to `jobs.seq`: the job that trained the forecaster. Set to `NULL` when run history deletes that job.     |
 | `version`      | Part of the primary key. The `seq` of that job.                                                                      |
 | `metrics`      | JSON object `{metric, validation_score, test_score, training_seconds}`: the validation metric, its score on the validation rows and on the held-out test rows, and the training time. Copied from the job's `result` (`metric` is its `validation_metric`). |
-| `status`       | `ready` (loaded and served), `retiring` (retention has started: being unloaded and removed) or `deleted` (unloaded and its directory removed; the row is kept). CHECK constraint `chk_forecasters_status`. Only `ready` forecasters are listed or served. |
+| `status`       | `ready` (loaded and served) or `retiring` (retention has started: being unloaded and removed). The row is deleted once the forecaster is unloaded and its directory removed. CHECK constraint `chk_forecasters_status`. Only `ready` forecasters are listed or served. |
 | `created_at`   | UTC time at which the forecaster was loaded and recorded.                                                            |
-
-**Eviction.** After each retention the API deletes the `deleted` rows of the connector beyond the newest `2 × FORECASTER_RETENTION_COUNT`, so the table does not grow without bound. `ready` and `retiring` rows are never evicted.
 
 **Constraints.**
 
@@ -638,7 +638,7 @@ The Postgres database `forecast_metadata` has four tables. Only the main columns
 - A CHECK constraint on `jobs` requires a `RUNNING` job to keep its `connector_id`.
 - `forecasters.job_id` is `ON DELETE SET NULL`, so deleting an old job does not delete its forecaster.
 
-**Run history.** The `jobs` table is also the run history. Each finished job keeps its `status`, `message`, timestamps (the time taken is `finished_at - started_at`) and `result` (algorithm, validation metric and score, training time, rows read, attempts). After each run finishes, the API keeps the newest `FORECASTER_RETENTION_COUNT` finished jobs (`COMPLETED` or `FAILED`) of that `connector_id` and deletes the older ones. `RUNNING` jobs are never deleted. The details a forecaster needs to be served live in its own `metrics`, so they survive the deletion of its job.
+**Run history.** The `jobs` table is also the run history. Each finished job keeps its `status`, `message`, timestamps (the time taken is `finished_at - started_at`) and `result` (algorithm, validation metric and score, training time, rows read, attempts). After each run finishes, the API keeps the newest `2 × FORECASTER_RETENTION_COUNT` finished jobs (`COMPLETED` or `FAILED`) of that `connector_id` and deletes the older ones. `RUNNING` jobs are never deleted. The counts of finished jobs live on the `connectors` row (`jobs_completed`, `jobs_failed`), so they keep growing after the jobs are deleted. The details a forecaster needs to be served live in its own `metrics`, so they survive the deletion of its job.
 
 ## 8. Data Loader
 
@@ -1062,7 +1062,7 @@ The OpenShift path uses plain Kubernetes objects, in the way `opensearch` and th
 | `TRITON_STARTUP_WAIT_S`               | How long the API waits for Triton to report ready at boot and on reconciliation before continuing without it.                  | `120`                            |
 | `TRITON_LOAD_TIMEOUT_S`               | Timeout for one `load` or `unload` call and for the wait on the model's state.                                                 | `120`                            |
 | `TRITON_INFER_TIMEOUT_S`              | Timeout for one inference request forwarded to Triton.                                                                         | `30`                             |
-| `FORECASTER_RETENTION_COUNT`          | Forecasters kept per `connector_id`. When there are more, the oldest of that connector is unloaded from Triton, then deleted. Also the number of finished runs kept per `connector_id`. | `5`                              |
+| `FORECASTER_RETENTION_COUNT`          | Forecasters kept per `connector_id`. When there are more, the oldest of that connector is unloaded from Triton, then deleted. Twice this is also the number of finished runs kept per `connector_id`. | `5`                              |
 | `DEFAULT_TIME_LIMIT_SECONDS`          | Time limit of AutoGluon's fit in each attempt. The API stops the worker process 300 s after it, which leaves time to read the data and export the model, and stops the loader after `CONNECTOR_CONNECT_TIMEOUT_S` + `CONNECTOR_QUERY_TIMEOUT_S` + 60 s.                                                                                                                                                | `1800`                           |
 | `TRAINING_MAX_ATTEMPTS`               | Attempts per job (loader, then worker) and loads into Triton, the first one included. `1` means no retry. A failure that the worker marks as permanent is not retried.                  | `2`                              |
 | `TRAINING_RETRY_DELAY_SECONDS`        | Wait between two attempts of the same job, and between two loads into Triton. The job keeps the lock during the wait.                                                                   | `60`                             |
@@ -1143,7 +1143,7 @@ These are undecided and need an answer before or during implementation.
 
 1. **Promotion gate.** Whether a forecaster from a scheduled run must beat or match the current one on its validation metric before it becomes `ready`. The design activates every successful training.
 2. **Resource sizing.** CPU, memory, scratch and volume sizes, and expected training duration for the target dataset sizes, are to be provided by DEV. They set `WORKER_MEMORY_LIMIT_MB`, which is `0` (no cap) until they are calculated. Training has no row limit, so once the memory limit is set it is the only bound on the size of a table.
-3. **Loss of the repository volume.** If the volume is lost while the database survives, `ready` rows have no files. Whether reconciliation should mark them `deleted` and queue a retrain is undecided.
+3. **Loss of the repository volume.** If the volume is lost while the database survives, `ready` rows have no files. Whether reconciliation should delete their rows and queue a retrain is undecided.
 4. **Connector Deletion** If a DB2 connector already connected to a forecast service is deleted, what should be done to the existing schedule/forecast models.
 
 ---
@@ -1332,7 +1332,7 @@ These stories break the design above into units of work. Each one has a descript
 - The jobs use a short misfire grace time. A run missed while the API was down is skipped and logged with the reason.
 - At startup, the API registers a cron job only for a connector that has none. Existing jobs keep their stored next run time.
 - Boot recovery marks every `RUNNING` job `FAILED`, starts the first training again for a connector that is still `ACCEPTED`, removes `.staging/*` and any `fc_*` directory with no `forecasters` row, and finishes before the scheduler starts.
-- After each run finishes, the newest `FORECASTER_RETENTION_COUNT` finished jobs of the connector are kept and the older ones are deleted. `RUNNING` jobs are never deleted.
+- After each run finishes, the newest `2 × FORECASTER_RETENTION_COUNT` finished jobs of the connector are kept and the older ones are deleted. `RUNNING` jobs are never deleted.
 
 ### 14.9 Story 9 — Triton component and deployment
 

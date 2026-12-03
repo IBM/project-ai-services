@@ -165,6 +165,8 @@ def _stored_row(
         "target_column": "DELIVERY_LATE",
         "schedule": "daily",
         "last_trained_at": None,
+        "jobs_completed": 0,
+        "jobs_failed": 0,
     }
     fields.update(overrides)
     return ConnectorRow(**fields)
@@ -716,7 +718,8 @@ def test_metrics_unknown_connector_is_404(client, db):
 
 @pytest.mark.unit
 def test_metrics_summarizes_the_retained_jobs(client, db):
-    db.get_connector.return_value = _stored_row()
+    # The counts are the connector's: run history deleted the older jobs, but they are still counted.
+    db.get_connector.return_value = _stored_row(jobs_completed=7, jobs_failed=4)
     db.list_ready_versions.return_value = [3, 2]
     db.list_jobs.return_value = [
         _job(
@@ -743,8 +746,8 @@ def test_metrics_summarizes_the_retained_jobs(client, db):
     assert body["connector_id"] == CONNECTOR_ID
     assert body["versions"] == {"ready": [3, 2]}
     assert body["training"] == {
-        "jobs_completed": 2,
-        "jobs_failed": 1,
+        "jobs_completed": 7,
+        "jobs_failed": 4,
         "last_job_status": "FAILED",
         "last_duration_seconds": 99,
         "last_completed_at": "2026-10-27T00:00:00Z",
@@ -772,7 +775,7 @@ def test_metrics_without_jobs_has_empty_training_summary(client, db):
 
 @pytest.mark.unit
 def test_metrics_with_a_finished_job_without_a_result_has_no_duration(client, db):
-    db.get_connector.return_value = _stored_row()
+    db.get_connector.return_value = _stored_row(jobs_completed=1)
     db.list_jobs.return_value = [_job(1, "COMPLETED")]
 
     response = client.get(f"/v1/connectors/{CONNECTOR_ID}/jobs")

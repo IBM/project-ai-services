@@ -37,7 +37,7 @@ class TestSchemaFile:
     EXPECTED_COLUMNS = {
         "connectors": {
             "id", "name", "type", "connection_details", "attached_at", "updated_at",
-            "last_trained_at", "status", "message",
+            "last_trained_at", "status", "message", "jobs_completed", "jobs_failed",
         },
         "training_configs": {
             "connector_id", "source_table", "target_column", "input_columns", "schedule",
@@ -114,7 +114,7 @@ class TestSchemaFile:
 
     def test_forecaster_status_is_limited_to_the_lowercase_values(self):
         assert re.search(
-            r"chk_forecasters_status CHECK \(status IN \('ready', 'retiring', 'deleted'\)\)", SCHEMA
+            r"chk_forecasters_status CHECK \(status IN \('ready', 'retiring'\)\)", SCHEMA
         )
 
     def test_forecasters_are_keyed_by_connector_and_version(self):

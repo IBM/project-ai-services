@@ -50,7 +50,6 @@ class ForecasterStatus(StrEnum):
 
     READY = "ready"
     RETIRING = "retiring"
-    DELETED = "deleted"
 
 
 class Base(DeclarativeBase):
@@ -84,6 +83,9 @@ class Connector(Base):
     )
     status: Mapped[str] = mapped_column(Text, nullable=False)
     message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # Every job the connector finished, kept when run history deletes the job rows.
+    jobs_completed: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
+    jobs_failed: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
 
     __table_args__ = (
         CheckConstraint(
@@ -184,7 +186,7 @@ class Forecaster(Base):
     version: Mapped[int] = mapped_column(BigInteger, nullable=False)
     # {metric, validation_score, training_seconds}, copied from the job's result (metric is its validation_metric).
     metrics: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
-    # ready: served. retiring: retention has started. deleted: unloaded and its directory removed (the row is kept).
+    # ready: served. retiring: retention has started; the row is deleted once the forecaster is unloaded and its directory removed.
     status: Mapped[str] = mapped_column(
         Text, nullable=False, server_default=text(f"'{ForecasterStatus.READY.value}'")
     )

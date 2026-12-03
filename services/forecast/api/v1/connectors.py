@@ -316,7 +316,8 @@ def get_connector_jobs(connector_id: UUID) -> ConnectorJobsResponse:
     """Return the ready versions, training summary and job history of a connector."""
     cid = str(connector_id)
     with handle_database_errors("getting jobs for", cid), get_db_session() as session:
-        if connectors_db.get_connector(session, cid) is None:
+        connector = connectors_db.get_connector(session, cid)
+        if connector is None:
             logger.warning(f"Jobs: connector {cid} not found")
             APIError.raise_error(ErrorCode.RESOURCE_NOT_FOUND, f"Connector {cid!r} not found")
         versions = connectors_db.list_ready_versions(session, cid)
@@ -325,6 +326,6 @@ def get_connector_jobs(connector_id: UUID) -> ConnectorJobsResponse:
     return ConnectorJobsResponse(
         connector_id=cid,
         versions=ConnectorVersions(ready=versions),
-        training=training_summary(jobs),
+        training=training_summary(connector, jobs),
         jobs=[job_item(job) for job in jobs],
     )

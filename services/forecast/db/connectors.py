@@ -43,6 +43,9 @@ class ConnectorRow(ConnectorListRow):
     schedule: Optional[str]
     # Columns the forecast API validates rows against; None without a training_configs row.
     input_columns: Optional[list[str]] = None
+    # Every job that finished, kept when run history deletes job rows.
+    jobs_completed: int = 0
+    jobs_failed: int = 0
 
 
 @dataclass(frozen=True)
@@ -204,6 +207,8 @@ def _connector_select() -> Select:
         TrainingConfig.target_column,
         TrainingConfig.input_columns,
         TrainingConfig.schedule,
+        Connector.jobs_completed,
+        Connector.jobs_failed,
     ).outerjoin(TrainingConfig, TrainingConfig.connector_id == Connector.id)
 
 

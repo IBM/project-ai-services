@@ -77,11 +77,14 @@ class FakeRuns:
         self.retiring = []  # What mark_retiring returns: the versions that retention has to finish.
         self.retiring_error = None
         self.retention_calls = []  # (connector_id, keep)
-        self.deleted = []  # The versions marked deleted.
-        self.evictions = []  # (connector_id, keep) of each eviction of deleted rows.
+        self.deleted = []  # The versions of the forecaster rows that were deleted.
+        self.evictions = []  # (connector_id, keep) of each eviction of finished jobs.
+        self.evict_error = None
 
-    def evict_deleted(self, connector_id, keep):
+    def evict_jobs(self, connector_id, keep):
         self.evictions.append((connector_id, keep))
+        if self.evict_error:
+            raise self.evict_error
         return 0
 
     def mark_retiring(self, connector_id, keep):
@@ -90,7 +93,7 @@ class FakeRuns:
             raise self.retiring_error
         return list(self.retiring)
 
-    def mark_deleted(self, connector_id, version):
+    def delete_forecaster(self, connector_id, version):
         self.deleted.append(version)
 
     def start_job(self, connector_id):
@@ -283,7 +286,7 @@ def test_the_fake_database_has_the_signatures_of_the_real_module():
         assert list(inspect.signature(real).parameters) == list(inspect.signature(getattr(FakeRuns, name)).parameters)[1:], name
     used = {
         "start_job", "start_attempt", "read_load_job", "read_training_job", "set_result", "set_message",
-        "mark_completed", "mark_failed", "mark_retiring", "mark_deleted", "evict_deleted",
+        "mark_completed", "mark_failed", "mark_retiring", "delete_forecaster", "evict_jobs",
     }
     assert used <= set(fakes)
 
@@ -929,7 +932,7 @@ def test_retention_retires_the_oldest_first_in_the_order_of_the_design(env):
 
     run_training()
 
-    # Unloaded, with the directory still there, and only then removed and marked deleted.
+    # Unloaded, with the directory still there, and only then removed, with its row.
     assert env.retired == [(name, True) for name in OLD_NAMES]
     assert env.runs.deleted == OLD_VERSIONS
     assert all(not (env.repository / name).exists() for name in OLD_NAMES)
@@ -961,22 +964,31 @@ def test_a_failure_of_the_retention_does_not_fail_the_job(env, caplog):
     assert any("Retention of connector" in r.getMessage() for r in caplog.records)
 
 
-def test_deleted_rows_beyond_twice_the_retention_count_are_evicted_after_the_retirements(env, monkeypatch):
+def test_finished_jobs_beyond_twice_the_retention_count_are_evicted_when_the_job_completes(env, monkeypatch):
     monkeypatch.setattr(settings.forecast, "forecaster_retention_count", 3)
 
     run_training()
 
+    assert env.runs.completed == (JOB_ID, 1)
     assert env.runs.evictions == [(CONNECTOR_ID, 6)]
 
 
-def test_no_row_is_evicted_while_a_forecaster_is_still_retiring(env):
-    _publish_old(env)
-    env.runs.retiring = OLD_VERSIONS
-    env.unload_and_wait.error = TritonLoadError("not UNAVAILABLE")
+def test_finished_jobs_are_evicted_when_the_job_fails(env):
+    env.load_model.outcome = TritonLoadError("bad model")
 
     run_training()
 
-    assert env.runs.evictions == []
+    assert env.runs.failed is not None
+    assert env.runs.evictions == [(CONNECTOR_ID, 2 * settings.forecast.forecaster_retention_count)]
+
+
+def test_a_failure_of_the_job_eviction_does_not_fail_the_job(env, caplog):
+    env.runs.evict_error = RuntimeError("database down")
+
+    run_training()
+
+    assert env.runs.completed == (JOB_ID, 1) and env.runs.failed is None
+    assert any("Eviction of the jobs" in r.getMessage() for r in caplog.records)
 
 
 def test_retention_does_not_run_when_the_load_fails(env):
@@ -984,7 +996,7 @@ def test_retention_does_not_run_when_the_load_fails(env):
 
     run_training()
 
-    assert env.runs.retention_calls == [] and env.runs.evictions == []
+    assert env.runs.retention_calls == []
 
 
 async def _cancel_during_the_load(env, monkeypatch, cancel_the_unload_too):

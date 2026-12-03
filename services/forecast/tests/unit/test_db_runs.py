@@ -243,28 +243,48 @@ def test_mark_retiring_marks_the_ready_forecasters_beyond_the_newest_and_returns
     assert len(database.opened) == 1  # One transaction.
 
 
-def test_mark_deleted_sets_the_status_and_keeps_the_row(database):
+def test_delete_forecaster_deletes_the_row(database):
     session = database()
 
-    runs.mark_deleted(CONNECTOR_ID, 5)
-
-    statement = sql(session.execute.call_args.args[0])
-    assert statement.startswith("UPDATE forecasters SET status='deleted'")
-    assert "version = 5" in statement and str(CONNECTOR_ID) in statement
-
-
-def test_evict_deleted_removes_only_the_deleted_rows_beyond_the_newest_keep(database):
-    session = database()
-    session.execute.return_value.rowcount = 3
-
-    assert runs.evict_deleted(CONNECTOR_ID, 10) == 3
+    runs.delete_forecaster(CONNECTOR_ID, 5)
 
     statement = sql(session.execute.call_args.args[0])
     assert statement.startswith("DELETE FROM forecasters")
+    assert "version = 5" in statement and str(CONNECTOR_ID) in statement
+
+
+def test_evict_jobs_removes_only_the_finished_jobs_beyond_the_newest_keep(database):
+    session = database()
+    session.execute.return_value.rowcount = 3
+
+    assert runs.evict_jobs(CONNECTOR_ID, 10) == 3
+
+    statement = sql(session.execute.call_args.args[0])
+    assert statement.startswith("DELETE FROM jobs")
     assert str(CONNECTOR_ID) in statement
-    assert "status = 'deleted'" in statement and "ORDER BY forecasters.version DESC" in statement
+    assert "'COMPLETED'" in statement and "'FAILED'" in statement and "ORDER BY jobs.seq DESC" in statement
     assert "OFFSET 10" in statement
-    assert "status = 'ready'" not in statement and "status = 'retiring'" not in statement
+    assert "'RUNNING'" not in statement
+
+
+def test_mark_completed_counts_the_job_on_the_connector(database):
+    job = Job(seq=7, connector_id=CONNECTOR_ID, status="RUNNING", result=None)
+    connector = Connector(id=CONNECTOR_ID, status="TRAINING", jobs_completed=4, jobs_failed=1)
+    make_session(database, job, connector)
+
+    runs.mark_completed(7, attempts=1)
+
+    assert (connector.jobs_completed, connector.jobs_failed) == (5, 1)
+
+
+def test_mark_failed_counts_the_job_on_the_connector(database):
+    job = Job(seq=7, connector_id=CONNECTOR_ID, status="RUNNING", result=None)
+    connector = Connector(id=CONNECTOR_ID, status="TRAINING", jobs_completed=4, jobs_failed=1)
+    make_session(database, job, connector)
+
+    runs.mark_failed(7, "boom", attempts=1)
+
+    assert (connector.jobs_completed, connector.jobs_failed) == (4, 2)
 
 
 def test_mark_completed_tolerates_a_result_with_missing_keys(database):
@@ -337,6 +357,7 @@ def test_fail_unfinished_jobs_fails_every_running_job_and_its_training_connector
     assert "finished_at=" in jobs_update and "WHERE jobs.status = 'RUNNING'" in jobs_update
     assert "QUEUED" not in jobs_update
     assert "UPDATE connectors SET status='FAILED'" in connectors_update
+    assert "jobs_failed=(connectors.jobs_failed + 1)" in connectors_update
     assert str(CONNECTOR_ID) in connectors_update and "connectors.status = 'TRAINING'" in connectors_update
 
 

@@ -135,7 +135,14 @@ def _finish(session: Session, job: Job, status: JobStatus, message: Optional[str
     job.status = status
     job.message = message
     job.finished_at = _now()
-    return session.get(Connector, job.connector_id) if job.connector_id else None
+    connector = session.get(Connector, job.connector_id) if job.connector_id else None
+    if connector is not None:
+        # Counted here, not from the jobs table: run history deletes old jobs, the counts only grow.
+        if status == JobStatus.COMPLETED:
+            connector.jobs_completed = (connector.jobs_completed or 0) + 1
+        else:
+            connector.jobs_failed = (connector.jobs_failed or 0) + 1
+    return connector
 
 
 def mark_completed(job_id: int, attempts: int) -> None:
@@ -199,32 +206,28 @@ def mark_retiring(connector_id: UUID | str, keep: int) -> list[int]:
         )
 
 
-def mark_deleted(connector_id: UUID | str, version: int) -> None:
-    """Set a forecaster ``deleted``: it is unloaded from Triton and its directory is removed. The row is kept."""
+def delete_forecaster(connector_id: UUID | str, version: int) -> None:
+    """Delete the row of a forecaster that is unloaded from Triton and whose directory is removed."""
     with get_db_session() as session:
         session.execute(
-            update(Forecaster)
-            .where(Forecaster.connector_id == connector_id, Forecaster.version == version)
-            .values(status=ForecasterStatus.DELETED)
+            delete(Forecaster).where(Forecaster.connector_id == connector_id, Forecaster.version == version)
         )
 
 
-def evict_deleted(connector_id: UUID | str, keep: int) -> int:
-    """Delete the ``deleted`` rows of the connector beyond the newest ``keep``, and return how many went.
+def evict_jobs(connector_id: UUID | str, keep: int) -> int:
+    """Delete the finished jobs of the connector beyond the newest ``keep``, and return how many went.
 
-    Only ``deleted`` rows are evicted: a ``ready`` or ``retiring`` row still has a model in Triton or a
-    directory. A ``deleted`` row has neither, so its removal frees nothing but the row.
+    Only ``COMPLETED`` and ``FAILED`` jobs are evicted: a ``RUNNING`` job is never deleted. A forecaster
+    keeps its row, because ``forecasters.job_id`` is set to NULL.
     """
     with get_db_session() as session:
         excess = (
-            select(Forecaster.version)
-            .where(Forecaster.connector_id == connector_id, Forecaster.status == ForecasterStatus.DELETED)
-            .order_by(Forecaster.version.desc())
+            select(Job.seq)
+            .where(Job.connector_id == connector_id, Job.status.in_([JobStatus.COMPLETED, JobStatus.FAILED]))
+            .order_by(Job.seq.desc())
             .offset(keep)
         )
-        result = session.execute(
-            delete(Forecaster).where(Forecaster.connector_id == connector_id, Forecaster.version.in_(excess))
-        )
+        result = session.execute(delete(Job).where(Job.seq.in_(excess)))
         return result.rowcount
 
 
@@ -256,7 +259,11 @@ def fail_unfinished_jobs() -> list[int]:
             session.execute(
                 update(Connector)
                 .where(Connector.id.in_(connector_ids), Connector.status == ConnectorStatus.TRAINING)
-                .values(status=ConnectorStatus.FAILED, message=_INTERRUPTED)
+                .values(
+                    status=ConnectorStatus.FAILED,
+                    message=_INTERRUPTED,
+                    jobs_failed=Connector.jobs_failed + 1,
+                )
             )
         return [seq for seq, _ in rows]
 

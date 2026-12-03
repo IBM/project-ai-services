@@ -18,6 +18,8 @@ CREATE TABLE IF NOT EXISTS connectors (
     last_trained_at    TIMESTAMPTZ,                                      -- When training last completed (UTC); NULL until then
     status             TEXT         NOT NULL,
     message            TEXT,
+    jobs_completed     BIGINT       NOT NULL DEFAULT 0,                  -- Jobs that completed, ever: run history deletes old job rows, not this count
+    jobs_failed        BIGINT       NOT NULL DEFAULT 0,                  -- Jobs that failed, ever
     CONSTRAINT chk_connectors_status CHECK (status IN ('ACCEPTED', 'TRAINING', 'TRAINED', 'FAILED'))
 );
 
@@ -73,8 +75,8 @@ CREATE INDEX IF NOT EXISTS idx_jobs_connector_created
 
 -- Forecasters: one row per forecaster the API has loaded into Triton.
 -- The row outlives its job: deleting an old job only clears job_id.
--- status: 'ready' (loaded and served), 'retiring' (retention has started: being unloaded and removed)
--- or 'deleted' (unloaded and its directory removed). Retention keeps the row.
+-- status: 'ready' (loaded and served) or 'retiring' (retention has started: being unloaded and removed).
+-- Retention deletes the row once the forecaster is unloaded and its directory removed.
 CREATE TABLE IF NOT EXISTS forecasters (
     connector_id  UUID        NOT NULL REFERENCES connectors(id) ON DELETE CASCADE,
     job_id        BIGINT      REFERENCES jobs(seq) ON DELETE SET NULL,
@@ -83,7 +85,7 @@ CREATE TABLE IF NOT EXISTS forecasters (
     status        TEXT        NOT NULL DEFAULT 'ready',
     created_at    TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (connector_id, version),
-    CONSTRAINT chk_forecasters_status CHECK (status IN ('ready', 'retiring', 'deleted'))
+    CONSTRAINT chk_forecasters_status CHECK (status IN ('ready', 'retiring'))
 );
 
 -- Trigger function to keep connectors.updated_at current on every UPDATE
