@@ -69,3 +69,76 @@
     - standard
     - balanced
     - compact-4k
+
+- id: mistralai/Mistral-Small-3.2-24B-Instruct-2506
+  name: Mistral Small 3.2 24B Instruct
+  default: false
+  description: |-
+    A 24b-parameter instruction-tuned LLM used for natural language understanding and generation tasks. In this project, it powers tasks such as prompt-based reasoning, summarization, answer generation, and other LLM-driven functionalities.
+  license: Apache-2.0
+  certified_by: Mistral AI
+  about:
+    - title: "Model strengths"
+      sections:
+        - title: "Strengths"
+          values:
+            - Reliable instruction-following
+            - Natural conversation and dialogue
+            - Strong reasoning and function calling
+            - Robust long-context understanding
+    - title: "Supported languages"
+      sections:
+        - title: "Languages"
+          values:
+            - English
+            - Spanish
+            - French
+            - German
+            - Portuguese
+            - Italian
+            - Japanese
+            - Korean
+            - Chinese
+            - Arabic
+            - And more
+  default_profile: standard
+  profiles:
+    - standard
+    - balanced
+
+- id: mistralai/Ministral-3-14B-Instruct-2512-BF16
+  name: Ministral 3 14B Instruct
+  default: false
+  description: |-
+    A 14b-parameter instruction-tuned LLM used for natural language understanding and generation tasks. In this project, it powers tasks such as prompt-based reasoning, summarization, answer generation, and other LLM-driven functionalities.
+  license: Apache-2.0
+  certified_by: Mistral AI
+  about:
+    - title: "Model strengths"
+      sections:
+        - title: "Strengths"
+          values:
+            - Reliable instruction-following
+            - Natural conversation and dialogue
+            - Strong reasoning and function calling
+            - Efficient inference for its size
+    - title: "Supported languages"
+      sections:
+        - title: "Languages"
+          values:
+            - English
+            - Spanish
+            - French
+            - German
+            - Portuguese
+            - Italian
+            - Japanese
+            - Korean
+            - Chinese
+            - Arabic
+            - And more
+  default_profile: standard
+  profiles:
+    - standard
+    - balanced
+    - single-card-4k

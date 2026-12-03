@@ -88,6 +88,68 @@
             - Chinese
             - Arabic
 
+- id: mistralai/Mistral-Small-3.2-24B-Instruct-2506
+  name: Mistral Small 3.2 24B Instruct
+  description: "A 24b-parameter instruction-tuned LLM used for natural language understanding and generation tasks."
+  license: Apache-2.0
+  certified_by: Mistral AI
+  component_type: llm
+  about:
+    - title: "Model strengths"
+      sections:
+        - title: "Strengths"
+          values:
+            - Reliable instruction-following
+            - Natural conversation and dialogue
+            - Strong reasoning and function calling
+            - Robust long-context understanding
+    - title: "Supported languages"
+      sections:
+        - title: "Languages"
+          values:
+            - English
+            - Spanish
+            - French
+            - German
+            - Portuguese
+            - Italian
+            - Japanese
+            - Korean
+            - Chinese
+            - Arabic
+            - And more
+
+- id: mistralai/Ministral-3-14B-Instruct-2512-BF16
+  name: Ministral 3 14B Instruct
+  description: "A 14b-parameter instruction-tuned LLM used for natural language understanding and generation tasks."
+  license: Apache-2.0
+  certified_by: Mistral AI
+  component_type: llm
+  about:
+    - title: "Model strengths"
+      sections:
+        - title: "Strengths"
+          values:
+            - Reliable instruction-following
+            - Natural conversation and dialogue
+            - Strong reasoning and function calling
+            - Efficient inference for its size
+    - title: "Supported languages"
+      sections:
+        - title: "Languages"
+          values:
+            - English
+            - Spanish
+            - French
+            - German
+            - Portuguese
+            - Italian
+            - Japanese
+            - Korean
+            - Chinese
+            - Arabic
+            - And more
+
 - id: BAAI/bge-reranker-v2-m3
   name: BGE Reranker v2 M3
   description: "A multilingual, cross-encoder-based reranker model used to improve retrieval quality by scoring and ranking candidate documents."
@@ -142,3 +204,53 @@
         - title: "Languages"
           values:
             - Multilingual (100+ languages)
+
+- id: sentence-transformers/all-MiniLM-L12-v2
+  name: all-MiniLM-L12-v2
+  description: "A compact 33M parameter sentence embedding model for semantic search, clustering and document retrieval."
+  license: Apache-2.0
+  certified_by: Sentence Transformers
+  component_type: embedding
+  about:
+    - title: "Model strengths"
+      sections:
+        - title: "Strengths"
+          values:
+            - Lightweight and fast text embeddings
+            - Efficient 33M parameter model
+            - Strong sentence-level semantic similarity
+        - title: "Use cases"
+          values:
+            - Semantic search
+            - Document retrieval
+            - Text clustering and similarity
+    - title: "Supported languages"
+      sections:
+        - title: "Languages"
+          values:
+            - English
+
+- id: google/siglip-base-patch16-224
+  name: SigLIP Base Patch16 224
+  description: "A multimodal embedding model that generates vector representations of both text and images in a shared embedding space."
+  license: Apache-2.0
+  certified_by: Google
+  component_type: embedding
+  about:
+    - title: "Model strengths"
+      sections:
+        - title: "Strengths"
+          values:
+            - Text and image embeddings in a shared space
+            - Efficient base-size model
+            - Strong zero-shot image-text matching
+        - title: "Use cases"
+          values:
+            - Text-to-image search
+            - Image-to-text search
+            - Multimodal document retrieval
+    - title: "Supported languages"
+      sections:
+        - title: "Languages"
+          values:
+            - English

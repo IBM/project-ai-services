@@ -26,3 +26,61 @@
   default_profile: standard
   profiles:
     - standard
+
+- id: sentence-transformers/all-MiniLM-L12-v2
+  name: all-MiniLM-L12-v2
+  default: false
+  description: |-
+    A compact sentence embedding model used to generate vector representations of text for semantic search, clustering and document retrieval.
+  license: Apache-2.0
+  certified_by: Sentence Transformers
+  about:
+    - title: "Model strengths"
+      sections:
+        - title: "Strengths"
+          values:
+            - Lightweight and fast text embeddings
+            - Efficient 33M parameter model
+            - Strong sentence-level semantic similarity
+        - title: "Use cases"
+          values:
+            - Semantic search
+            - Document retrieval
+            - Text clustering and similarity
+    - title: "Supported languages"
+      sections:
+        - title: "Languages"
+          values:
+            - English
+  default_profile: standard
+  profiles:
+    - standard
+
+- id: google/siglip-base-patch16-224
+  name: SigLIP Base Patch16 224
+  default: false
+  description: |-
+    A multimodal embedding model used to generate vector representations of both text and images in a shared embedding space for semantic search and cross-modal retrieval.
+  license: Apache-2.0
+  certified_by: Google
+  about:
+    - title: "Model strengths"
+      sections:
+        - title: "Strengths"
+          values:
+            - Text and image embeddings in a shared space
+            - Efficient base-size model
+            - Strong zero-shot image-text matching
+        - title: "Use cases"
+          values:
+            - Text-to-image search
+            - Image-to-text search
+            - Multimodal document retrieval
+    - title: "Supported languages"
+      sections:
+        - title: "Languages"
+          values:
+            - English
+  default_profile: standard
+  profiles:
+    - standard

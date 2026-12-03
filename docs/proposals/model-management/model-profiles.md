@@ -57,10 +57,12 @@ share the same card count). The rule is:
 
 > **`standard`** = 4 cards · full context.
 > **`balanced`** = 2 cards · mid context.
-> **`compact-4k`** = 1 card · 4 096 context.
+> **`compact-4k`** = 1 card · 3 072 context (100 GB).
+> **`single-card-4k`** = 1 card · 4 096 context (150 GB).
 
 `standard` and `balanced` never need a context suffix because IBM has only one
-validated config at 4 cards and one at 2 cards respectively.
+validated config at 4 cards and one at 2 cards respectively. At 1 card there are
+two validated configs with different memory and context, so they get separate profiles.
 
 ### 2.2 Profile derivation table
 
@@ -71,7 +73,15 @@ configurations (source: IBM docs, last updated 2026-09-22) to profile IDs.
 |---|---|---|---|---|---|---|
 | `standard` | 4 | 32,768 | 32 | 200 GB | 2 GB | RAG inferencing — all supported LLMs |
 | `balanced` | 2 | 8,192 | 32 | 150 GB | 2 GB | Entity extraction — Mistral-Small-24B, Ministral-14b-BF16 2-card option (RHAIIS 3.6) |
-| `compact-4k` | 1 | 4,096 | 32 | 100 GB | default | Entity extraction — Granite-3.3, Granite-4.1-fp8, Llama-3.1-8B, Ministral-14b-BF16 1-card option (RHAIIS 3.6) |
+| `compact-4k` | 1 | 3,072 | 16 | 100 GB | 2 GB | Entity extraction — Granite-3.3, Granite-4.1-fp8, Llama-3.1-8B (1-card option) |
+| `single-card-4k` | 1 | 4,096 | 32 | 150 GB | 2 GB | Entity extraction — Ministral-14b-BF16 1-card option (RHAIIS 3.6). Mistral-Small-24B has no validated 1-card config |
+
+**Newly supported models (RHAIIS 3.6):**
+
+| Model | Provider | Profiles |
+|---|---|---|
+| `mistralai/Mistral-Small-3.2-24B-Instruct-2506` | `llm/vllm-spyre` | `standard`, `balanced` |
+| `mistralai/Ministral-3-14B-Instruct-2512-BF16` | `llm/vllm-spyre` | `standard`, `balanced`, `single-card-4k` |
 
 **Reranker and embedding profiles** — these component types each have a single
 validated configuration so no naming distinction is needed:
@@ -81,6 +91,10 @@ validated configuration so no naming distinction is needed:
 | `reranker/vllm-spyre` | `standard` | 1 | 8,192 | 4 | 50 GB | default |
 | `reranker/vllm-cpu` | `standard` | — | 8,192 | 4 | 50 GB | default |
 | `embedding/vllm-cpu` | `standard` | — | 512 | 256 | 50 GB | default |
+
+The `embedding/vllm-cpu` provider supports `ibm-granite/granite-embedding-278m-multilingual`,
+`sentence-transformers/all-MiniLM-L12-v2` (text embeddings) and `google/siglip-base-patch16-224`
+(text and image embeddings), all using the `standard` profile.
 
 **CPU LLM profiles** — no card dimension:
 
