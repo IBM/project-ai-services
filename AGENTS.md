@@ -13,10 +13,12 @@
 
 ## Build and test (Go, under `ai-services/`)
 
-- The build tags are `BUILDTAGS` in `ai-services/Makefile`
-  (`exclude_graphdriver_btrfs containers_image_openpgp remote`). Use the same tags and
-  `CGO_ENABLED=0` for unit tests and vet:
-  `CGO_ENABLED=0 go test -tags "exclude_graphdriver_btrfs containers_image_openpgp remote" ./internal/...`.
+- The build tags are `BUILDTAGS` in `ai-services/Makefile`. Read them from the Makefile
+  instead of hardcoding them, and use the same tags with `CGO_ENABLED=0` for unit tests and vet
+  (run from `ai-services/`):
+  - Test: `CGO_ENABLED=0 go test -tags "$(make -s -pn | sed -n 's/^BUILDTAGS := //p')" ./internal/...`
+  - Vet: `CGO_ENABLED=0 go vet -tags "$(make -s -pn | sed -n 's/^BUILDTAGS := //p')" ./internal/...`
+
   Without them the local macOS SDK fails at link time, which is not a code error.
 - `make test` in `ai-services/` runs the e2e ginkgo suite, not unit tests. Do not use it for unit tests.
 
