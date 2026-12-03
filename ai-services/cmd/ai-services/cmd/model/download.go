@@ -2,15 +2,12 @@ package model
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/spf13/cobra"
 
-	"github.com/project-ai-services/ai-services/internal/pkg/catalog"
 	catalogClient "github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
-	catalogconfig "github.com/project-ai-services/ai-services/internal/pkg/catalog/config"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/cli/helpers"
@@ -74,36 +71,15 @@ func runDownload(ctx context.Context, modelID, dir string) error {
 	return nil
 }
 
-// listCatalogModels lists the catalog models from the catalog API. If the user is not
-// logged in, it falls back to the embedded local CatalogProvider.
+// listCatalogModels lists the catalog models via the shared CatalogSource, which uses the
+// catalog API and falls back to the embedded local catalog when the user is not logged in.
 func listCatalogModels(ctx context.Context) ([]types.ModelCatalogEntry, error) {
-	modelClient, err := catalogClient.NewModelClient(ctx)
+	source, err := catalogClient.NewCatalogSource(ctx)
 	if err != nil {
-		if !errors.Is(err, catalogconfig.ErrNotLoggedIn) {
-			return nil, fmt.Errorf("failed to create model client: %w", err)
-		}
-		// No active session — fall back to embedded-only local provider.
-		logger.Warningln("Not logged in to catalog server, falling back to local embedded catalog (custom bundle items will not be included)")
-
-		return listCatalogModelsLocal()
+		return nil, err
 	}
 
-	entries, err := modelClient.ListCatalogModels(ctx, "")
-	if err != nil {
-		return nil, fmt.Errorf("failed to list catalog models: %w", err)
-	}
-
-	return entries, nil
-}
-
-// listCatalogModelsLocal uses the embedded CatalogProvider directly (no API call).
-func listCatalogModelsLocal() ([]types.ModelCatalogEntry, error) {
-	provider, err := catalog.NewCatalogProvider(nil)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create catalog provider: %w", err)
-	}
-
-	entries, err := provider.ListModelCatalog("", "")
+	entries, err := source.ListCatalogModels(ctx, "")
 	if err != nil {
 		return nil, fmt.Errorf("failed to list catalog models: %w", err)
 	}
