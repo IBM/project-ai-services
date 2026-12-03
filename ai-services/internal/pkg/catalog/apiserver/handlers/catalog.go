@@ -551,7 +551,7 @@ func (h *CatalogHandler) GetServiceParams(c *gin.Context) {
 		return
 	}
 
-	schema, err := provider.GetServiceParams(c.Request.Context(), serviceID)
+	raw, err := provider.GetServiceParamsRaw(c.Request.Context(), serviceID)
 	if err != nil {
 		c.JSON(http.StatusNotFound, ErrorResponse{
 			Error: fmt.Sprintf("Failed to get parameters for service '%s': %v", serviceID, err),
@@ -560,7 +560,8 @@ func (h *CatalogHandler) GetServiceParams(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, schema)
+	// Write the raw JSON bytes directly so the property order defined in values.schema.json is preserved.
+	c.Data(http.StatusOK, "application/json; charset=utf-8", raw)
 }
 
 // GetServiceImages godoc
