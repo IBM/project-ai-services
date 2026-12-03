@@ -45,11 +45,10 @@ func TestBuildCreateModelRequest_Local(t *testing.T) {
 		profile:        "compact-4k",
 		deploymentType: "local",
 		worker:         "lpar-1",
-		apiKey:         "secret-key",
 		rawParams:      []string{"maxModelLen=4096", "foo=bar"},
 	}
 
-	req, err := buildCreateModelRequest(opts)
+	req, err := buildCreateModelRequest(opts, "secret-key")
 	require.NoError(t, err)
 	require.NotNil(t, req)
 
@@ -73,7 +72,7 @@ func TestBuildCreateModelRequest_Local_NoProfile(t *testing.T) {
 		model:         "ibm-granite/granite-3.3-8b-instruct",
 	}
 
-	req, err := buildCreateModelRequest(opts)
+	req, err := buildCreateModelRequest(opts, "")
 	require.NoError(t, err)
 	assert.Equal(t, catalogClient.ModelDeploymentLocal, req.DeploymentType)
 	assert.Empty(t, req.Profile)
@@ -86,11 +85,10 @@ func TestBuildCreateModelRequest_Remote(t *testing.T) {
 		provider:       "watsonx",
 		model:          "ibm/granite-4-h-small",
 		deploymentType: "remote",
-		apiKey:         "wx-key",
 		rawParams:      []string{"api_base=https://us-south.ml.cloud.ibm.com", "project_id=proj-123"},
 	}
 
-	req, err := buildCreateModelRequest(opts)
+	req, err := buildCreateModelRequest(opts, "wx-key")
 	require.NoError(t, err)
 	require.NotNil(t, req)
 
@@ -114,7 +112,7 @@ func TestBuildCreateModelRequest_Remote_Inference(t *testing.T) {
 		provider:      "watsonx",
 		model:         "ibm/granite-4-h-small",
 	}
-	reqWx, err := buildCreateModelRequest(optsWx)
+	reqWx, err := buildCreateModelRequest(optsWx, "")
 	require.NoError(t, err)
 	assert.Equal(t, "remote", reqWx.DeploymentType)
 
@@ -125,7 +123,7 @@ func TestBuildCreateModelRequest_Remote_Inference(t *testing.T) {
 		provider:      "hosted_vllm",
 		model:         "ibm-granite/granite-3.3-8b-instruct",
 	}
-	reqVllm, err := buildCreateModelRequest(optsVllm)
+	reqVllm, err := buildCreateModelRequest(optsVllm, "")
 	require.NoError(t, err)
 	assert.Equal(t, "remote", reqVllm.DeploymentType)
 
@@ -137,7 +135,7 @@ func TestBuildCreateModelRequest_Remote_Inference(t *testing.T) {
 		model:         "ibm-granite/granite-embedding-125m-english",
 		profile:       "standard",
 	}
-	reqCpu, err := buildCreateModelRequest(optsCpu)
+	reqCpu, err := buildCreateModelRequest(optsCpu, "")
 	require.NoError(t, err)
 	assert.Equal(t, "local", reqCpu.DeploymentType)
 }
@@ -152,7 +150,7 @@ func TestBuildCreateModelRequest_Remote_InvalidFlags(t *testing.T) {
 		deploymentType: "remote",
 		profile:        "compact-4k",
 	}
-	_, err := buildCreateModelRequest(opts1)
+	_, err := buildCreateModelRequest(opts1, "")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `"--profile" is not applicable for remote models`)
 
@@ -165,7 +163,7 @@ func TestBuildCreateModelRequest_Remote_InvalidFlags(t *testing.T) {
 		deploymentType: "remote",
 		worker:         "lpar-1",
 	}
-	_, err = buildCreateModelRequest(opts2)
+	_, err = buildCreateModelRequest(opts2, "")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `"--worker" is not applicable for remote models`)
 }
@@ -178,7 +176,7 @@ func TestBuildCreateModelRequest_InvalidDeploymentType(t *testing.T) {
 		model:          "ibm-granite/granite-3.3-8b-instruct",
 		deploymentType: "kubernetes",
 	}
-	_, err := buildCreateModelRequest(opts)
+	_, err := buildCreateModelRequest(opts, "")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid deployment-type 'kubernetes'")
 }
@@ -191,7 +189,7 @@ func TestBuildCreateModelRequest_InvalidParamsFormat(t *testing.T) {
 		model:         "ibm/granite-4-h-small",
 		rawParams:     []string{"no-equals-sign"},
 	}
-	_, err := buildCreateModelRequest(opts)
+	_, err := buildCreateModelRequest(opts, "")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid params format")
 }
@@ -404,7 +402,7 @@ func TestRunRegister_Remote_Success(t *testing.T) {
 		rawParams:      []string{"api_base=https://us-south.ml.cloud.ibm.com", "project_id=p1", "api_key=k1"},
 	}
 
-	err := runRegister(context.Background(), opts)
+	err := runRegister(context.Background(), opts, "")
 	require.NoError(t, err)
 }
 
@@ -441,7 +439,7 @@ func TestRunRegister_Local_Success(t *testing.T) {
 		deploymentType: "local",
 	}
 
-	err := runRegister(context.Background(), opts)
+	err := runRegister(context.Background(), opts, "")
 	require.NoError(t, err)
 }
 
@@ -461,7 +459,7 @@ func TestRunRegister_CreateError(t *testing.T) {
 		deploymentType: "local",
 	}
 
-	err := runRegister(context.Background(), opts)
+	err := runRegister(context.Background(), opts, "")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid request: invalid model profile")
 }
@@ -478,8 +476,15 @@ func TestNewRegisterCmd(t *testing.T) {
 	assert.NotNil(t, cmd.Flag("profile"))
 	assert.NotNil(t, cmd.Flag("deployment-type"))
 	assert.NotNil(t, cmd.Flag("worker"))
-	assert.NotNil(t, cmd.Flag("api-key"))
+	assert.Nil(t, cmd.Flag("api-key"))
 	assert.NotNil(t, cmd.Flag("params"))
+}
+
+func TestProviderRequiresAPIKey(t *testing.T) {
+	assert.True(t, providerRequiresAPIKey("watsonx"))
+	assert.False(t, providerRequiresAPIKey("vllm-spyre"))
+	assert.False(t, providerRequiresAPIKey("vllm-cpu"))
+	assert.False(t, providerRequiresAPIKey("hosted_vllm"))
 }
 
 func TestModelCmd_HasRegister(t *testing.T) {

@@ -1,19 +1,18 @@
 package model
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
-	"golang.org/x/term"
 
 	catalogClient "github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
+	catalogConstants "github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
+	catalogUtils "github.com/project-ai-services/ai-services/internal/pkg/catalog/utils"
 	cliUtils "github.com/project-ai-services/ai-services/internal/pkg/cli/utils"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 	"github.com/project-ai-services/ai-services/internal/pkg/spinner"
@@ -33,8 +32,6 @@ type registerOptions struct {
 	profile        string
 	deploymentType string
 	worker         string
-	apiKey         string
-	promptAPIKey   bool
 	rawParams      []string
 }
 
@@ -57,15 +54,16 @@ Arguments:
 			cmd.SilenceUsage = true
 			opts.name = args[0]
 
-			if opts.promptAPIKey {
-				key, err := readAPIKey()
+			var apiKey string
+			if providerRequiresAPIKey(opts.provider) {
+				key, err := catalogUtils.PromptAPIKeyValue()
 				if err != nil {
 					return err
 				}
-				opts.apiKey = key
+				apiKey = key
 			}
 
-			return runRegister(cmd.Context(), opts)
+			return runRegister(cmd.Context(), opts, apiKey)
 		},
 	}
 
@@ -89,12 +87,11 @@ func registerExamples() string {
     --model ibm-granite/granite-embedding-125m-english \
     --profile standard
 
-  # Register a remote WatsonX LLM connector (API key is prompted securely)
+  # Register a remote WatsonX LLM connector (API key is prompted securely based on provider)
   ai-services model register prod-watsonx \
     --deployment-type remote \
     --type llm \
     --provider watsonx \
-    --api-key \
     --params api_base=https://us-south.ml.cloud.ibm.com,project_id=my-project-id \
     --model ibm/granite-4-h-small
 
@@ -103,7 +100,6 @@ func registerExamples() string {
     --deployment-type remote \
     --type llm \
     --provider watsonx \
-    --api-key \
     --params api_base=https://us-south.ml.cloud.ibm.com,project_id=my-project-id \
     --model ibm/granite-4-h-small
 
@@ -123,8 +119,6 @@ func initRegisterFlags(cmd *cobra.Command, opts *registerOptions) {
 	cmd.Flags().StringVar(&opts.profile, "profile", "", "Hardware profile ID (e.g. compact-4k) — optional, local models only")
 	cmd.Flags().StringVar(&opts.deploymentType, "deployment-type", "", "Deployment type: local, remote (default: local or inferred from provider)")
 	cmd.Flags().StringVar(&opts.worker, "worker", "", "Target worker name to deploy to (optional, local models only)")
-	cmd.Flags().BoolVar(&opts.promptAPIKey, "api-key", false,
-		"Provide an API key for model authentication (optional); prompted securely, or read from stdin when piped")
 	cmd.Flags().StringSliceVar(&opts.rawParams, "params", []string{}, "Inline key=value pairs for provider-specific config")
 
 	_ = cmd.MarkFlagRequired("type")
@@ -132,38 +126,12 @@ func initRegisterFlags(cmd *cobra.Command, opts *registerOptions) {
 	_ = cmd.MarkFlagRequired("model")
 }
 
-// readAPIKey reads the API key from a secure terminal prompt, or from the first
-// line of stdin when it is piped. Returns an error if the key is empty.
-func readAPIKey() (string, error) {
-	var key string
-
-	if term.IsTerminal(int(os.Stdin.Fd())) {
-		fmt.Fprint(os.Stderr, "API key: ")
-		b, err := term.ReadPassword(int(os.Stdin.Fd()))
-		fmt.Fprintln(os.Stderr) // newline after hidden input
-		if err != nil {
-			return "", fmt.Errorf("read API key: %w", err)
-		}
-		key = strings.TrimSpace(string(b))
-	} else {
-		scanner := bufio.NewScanner(os.Stdin)
-		if scanner.Scan() {
-			key = strings.TrimSpace(scanner.Text())
-		}
-		if err := scanner.Err(); err != nil {
-			return "", fmt.Errorf("read API key from stdin: %w", err)
-		}
-	}
-
-	if key == "" {
-		return "", errors.New("API key must not be empty")
-	}
-
-	return key, nil
+func providerRequiresAPIKey(provider string) bool {
+	return provider == catalogConstants.ConnectorProviderWatsonx
 }
 
-func runRegister(ctx context.Context, opts registerOptions) error {
-	req, err := buildCreateModelRequest(opts)
+func runRegister(ctx context.Context, opts registerOptions, apiKey string) error {
+	req, err := buildCreateModelRequest(opts, apiKey)
 	if err != nil {
 		return err
 	}
@@ -222,7 +190,7 @@ func validateDeploymentFlags(depType string, opts registerOptions) error {
 	return nil
 }
 
-func buildModelParams(depType string, opts registerOptions) (map[string]any, error) {
+func buildModelParams(depType string, opts registerOptions, apiKey string) (map[string]any, error) {
 	parsedParams, err := utils.ParseKeyValues(opts.rawParams)
 	if err != nil {
 		return nil, fmt.Errorf("invalid params format: %w", err)
@@ -233,18 +201,18 @@ func buildModelParams(depType string, opts registerOptions) (map[string]any, err
 		params[k] = v
 	}
 
-	if opts.apiKey != "" {
+	if apiKey != "" {
 		if depType == catalogClient.ModelDeploymentRemote {
-			params["api_key"] = opts.apiKey
+			params["api_key"] = apiKey
 		} else {
-			params["apiKey"] = opts.apiKey
+			params["apiKey"] = apiKey
 		}
 	}
 
 	return params, nil
 }
 
-func buildCreateModelRequest(opts registerOptions) (*catalogClient.CreateModelRequest, error) {
+func buildCreateModelRequest(opts registerOptions, apiKey string) (*catalogClient.CreateModelRequest, error) {
 	depType, err := resolveDeploymentType(opts)
 	if err != nil {
 		return nil, err
@@ -254,7 +222,7 @@ func buildCreateModelRequest(opts registerOptions) (*catalogClient.CreateModelRe
 		return nil, err
 	}
 
-	params, err := buildModelParams(depType, opts)
+	params, err := buildModelParams(depType, opts, apiKey)
 	if err != nil {
 		return nil, err
 	}

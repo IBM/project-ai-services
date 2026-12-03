@@ -1,10 +1,14 @@
 package utils
 
 import (
+	"bufio"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"fmt"
+	"os"
+	"strings"
 	"syscall"
 
 	"github.com/project-ai-services/ai-services/internal/pkg/constants"
@@ -64,6 +68,34 @@ func PromptExistingAdminPassword() (string, error) {
 	}
 
 	return password, nil
+}
+
+// PromptAPIKeyValue reads an API key from a secure terminal prompt, or from the
+// first line of stdin when it is piped. Returns an error if the key is empty.
+func PromptAPIKeyValue() (string, error) {
+	var key string
+
+	if term.IsTerminal(syscall.Stdin) {
+		value, err := readPasswordFromTerminal("API key: ")
+		if err != nil {
+			return "", fmt.Errorf("read API key: %w", err)
+		}
+		key = strings.TrimSpace(value)
+	} else {
+		scanner := bufio.NewScanner(os.Stdin)
+		if scanner.Scan() {
+			key = strings.TrimSpace(scanner.Text())
+		}
+		if err := scanner.Err(); err != nil {
+			return "", fmt.Errorf("read API key from stdin: %w", err)
+		}
+	}
+
+	if key == "" {
+		return "", errors.New("API key must not be empty")
+	}
+
+	return key, nil
 }
 
 // PromptAndHashPassword prompts for a new password and returns its hash.
