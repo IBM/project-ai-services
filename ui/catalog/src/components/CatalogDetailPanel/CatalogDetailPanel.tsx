@@ -262,7 +262,7 @@ const CatalogDetailPanel = ({
                 {certifiedBy && (
                   <div className={styles.certifiedTag}>
                     <Badge size={16} className={styles.checkIcon} />
-                    {certifiedBy} validated
+                    {certifiedBy}
                   </div>
                 )}
                 {license && (

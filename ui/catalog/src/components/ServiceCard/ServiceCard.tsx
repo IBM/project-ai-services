@@ -56,9 +56,7 @@ const ServiceCard = ({
             {certifiedBy && (
               <span className={styles.certifiedBadge}>
                 <Badge size={16} className={styles.badgeIcon} />
-                <span className={styles.badgeName}>
-                  {certifiedBy} certified
-                </span>
+                <span className={styles.badgeName}>{certifiedBy}</span>
               </span>
             )}
           </div>
