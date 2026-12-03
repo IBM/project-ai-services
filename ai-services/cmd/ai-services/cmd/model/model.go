@@ -22,6 +22,7 @@ func ModelCmd() *cobra.Command {
 	cmd.AddCommand(newDeleteCmd())
 	cmd.AddCommand(newPsCmd())
 	cmd.AddCommand(newKeyCmd())
+	cmd.AddCommand(newDownloadCmd())
 
 	return cmd
 }

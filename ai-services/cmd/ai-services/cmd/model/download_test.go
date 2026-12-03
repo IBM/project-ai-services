@@ -1,0 +1,39 @@
+package model
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
+)
+
+func TestFindDownloadableModel(t *testing.T) {
+	entries := []types.ModelCatalogEntry{
+		{
+			ID:        "ibm-granite/granite-3.3-8b-instruct",
+			Providers: []types.ModelCatalogProvider{{ID: "watsonx", DeploymentType: "remote"}, {ID: "vllm-spyre", DeploymentType: "local"}},
+		},
+		{
+			ID:        "ibm/remote-only",
+			Providers: []types.ModelCatalogProvider{{ID: "watsonx", DeploymentType: "remote"}},
+		},
+	}
+
+	t.Run("local model, case-insensitive", func(t *testing.T) {
+		got, err := findDownloadableModel(entries, "IBM-Granite/granite-3.3-8B-instruct")
+		require.NoError(t, err)
+		assert.Equal(t, "ibm-granite/granite-3.3-8b-instruct", got.ID)
+	})
+
+	t.Run("remote-only model", func(t *testing.T) {
+		_, err := findDownloadableModel(entries, "ibm/remote-only")
+		assert.ErrorContains(t, err, "cannot be downloaded")
+	})
+
+	t.Run("unknown model", func(t *testing.T) {
+		_, err := findDownloadableModel(entries, "nope")
+		assert.ErrorContains(t, err, "not found in the catalog")
+	})
+}
