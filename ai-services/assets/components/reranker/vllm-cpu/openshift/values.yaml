@@ -1,5 +1,6 @@
 model: ""
 maxModelLen: 1024
+shmSize: "512Mi"
 resources:
   requests:
     memory: "5Gi"
