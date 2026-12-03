@@ -26,7 +26,7 @@ def mock_diagnostic_crash_handler():
     with patch.dict(os.environ, {"DISABLE_CRASH_HANDLER": "1"}), patch(
         "forecast.app.check_db_configured", return_value=None
     ), patch("forecast.app.recover"), patch("forecast.app.start_scheduler"), patch(
-        "forecast.app.register_missing_cron_jobs"
+        "forecast.app.register_missing_scheduled_jobs"
     ), patch("forecast.app.stop_scheduler"):
         yield
 

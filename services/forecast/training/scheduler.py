@@ -3,18 +3,20 @@ Scheduling of connector training jobs.
 
 APScheduler starts every training run, inside the API process. The job store is the service's
 PostgreSQL database, in the ``scheduler`` schema that the init container creates, so scheduled jobs
-survive a restart. ``POST /v1/connectors`` registers a one-off job that fires at once and runs the
-connector's first training (orchestrator/run.py), which inserts its own RUNNING job. A connector with a
-schedule also gets a cron job, in UTC, that calls the same function. At startup the API registers a cron
-job only for a connector that has none, so that the jobs that exist keep their stored next run time.
+survive a restart. There is one job per connector, and it calls the connector's training
+(orchestrator/run.py), which inserts its own RUNNING job. ``POST /v1/connectors`` registers it: a one-off
+job that fires at once when the connector has no schedule, or an interval job whose first run is at once
+and which then recurs when it has one. At startup the API registers a job only for
+a scheduled connector that has none, so that the jobs that exist keep their stored next run time.
 """
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from apscheduler.events import EVENT_JOB_MAX_INSTANCES, EVENT_JOB_MISSED, JobExecutionEvent, JobSubmissionEvent
 from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.date import DateTrigger
+from apscheduler.triggers.interval import IntervalTrigger
 from sqlalchemy.engine import Engine
 
 from common.misc_utils import get_logger
@@ -27,24 +29,21 @@ SCHEDULER_SCHEMA = "scheduler"
 MISFIRE_GRACE_S = 60
 TRAIN_FUNCTION = "forecast.orchestrator.run:run_training"
 
-# The cron fields of each cadence, all in UTC: on the hour, at midnight, on Monday, on the 1st, on 1 January.
-CRON_FIELDS = {
-    "hourly": {"minute": 0},
-    "daily": {"hour": 0, "minute": 0},
-    "weekly": {"day_of_week": "mon", "hour": 0, "minute": 0},
-    "monthly": {"day": 1, "hour": 0, "minute": 0},
-    "yearly": {"month": 1, "day": 1, "hour": 0, "minute": 0},
+# An interval has no calendar months or years: a month is 30 days and a year is 365 days. A job keeps the
+# phase of its first run, so a run is not at a fixed time of day or of the week.
+INTERVAL_SECONDS = {
+    "hourly": 60 * 60,
+    "daily": 24 * 60 * 60,
+    "weekly": 7 * 24 * 60 * 60,
+    "monthly": 30 * 24 * 60 * 60,
+    "yearly": 365 * 24 * 60 * 60,
 }
 
 _scheduler: Optional[AsyncIOScheduler] = None
 
 
-def _first_job_id(connector_id: str) -> str:
-    return f"train-first-{connector_id}"
-
-
-def _cron_job_id(connector_id: str) -> str:
-    return f"train-cron-{connector_id}"
+def _job_id(connector_id: str) -> str:
+    return f"train-{connector_id}"
 
 
 def _log_skipped_run(event: JobExecutionEvent | JobSubmissionEvent) -> None:
@@ -78,48 +77,49 @@ def stop_scheduler() -> None:
         scheduler.shutdown(wait=False)
 
 
-def _add_cron_job(connector_id: str, schedule: str, replace: bool) -> None:
-    _scheduler.add_job(
-        TRAIN_FUNCTION,
-        trigger=CronTrigger(timezone=timezone.utc, **CRON_FIELDS[schedule.lower()]),
-        args=[connector_id],
-        id=_cron_job_id(connector_id),
-        replace_existing=replace,
-        misfire_grace_time=MISFIRE_GRACE_S,
-        max_instances=1,
-        coalesce=True,
-    )
+def register_connector_job(connector_id: str, schedule: Optional[str], fire_immediately: bool = True) -> None:
+    """Register the training job of a connector.
 
-
-def register_connector_job(connector_id: str, schedule: Optional[str]) -> None:
-    """Register the jobs of a new connector: the first training, which fires at once, and its cron job.
-
-    ``schedule`` is the connector's cadence. When it is None, only the first training runs.
+    ``schedule`` is the connector's cadence: the job then recurs at that interval. When it is None, the job
+    is one-off. ``fire_immediately`` makes the first run happen now, as for a new connector, instead of one
+    interval from now.
 
     Raises:
         RuntimeError: the scheduler is not running.
+        KeyError: ``schedule`` is not a known cadence.
     """
     if _scheduler is None:
         raise RuntimeError("The training scheduler is not running")
+    now = datetime.now(timezone.utc)
+    job_kwargs: dict = {}
+    if schedule:
+        seconds = INTERVAL_SECONDS[schedule.lower()]
+        start_date = now if fire_immediately else now + timedelta(seconds=seconds)
+        trigger = IntervalTrigger(seconds=seconds, start_date=start_date, timezone=timezone.utc)
+        # The first run of an interval job is otherwise one interval after its start date.
+        if fire_immediately:
+            job_kwargs["next_run_time"] = now
+    else:
+        trigger = DateTrigger(run_date=now, timezone=timezone.utc)
     _scheduler.add_job(
         TRAIN_FUNCTION,
-        trigger="date",
-        run_date=datetime.now(timezone.utc),
+        trigger=trigger,
         args=[connector_id],
-        id=_first_job_id(connector_id),
+        id=_job_id(connector_id),
         replace_existing=True,
         misfire_grace_time=MISFIRE_GRACE_S,
         max_instances=1,
+        coalesce=True,
+        **job_kwargs,
     )
-    if schedule:
-        _add_cron_job(connector_id, schedule, replace=True)
 
 
-def register_missing_cron_jobs() -> None:
-    """At startup, register the cron job of every connector with a schedule that has none.
+def register_missing_scheduled_jobs() -> None:
+    """At startup, register the job of every connector with a schedule that has none.
 
-    A job that exists is left alone, so it keeps the next run time that the job store holds. Blocking: it
-    reads the database. A connector whose job cannot be registered is logged and does not stop the others.
+    A job that exists is left alone, so it keeps the next run time that the job store holds. A job that is
+    registered here waits one interval: the connector's first training ran long ago. Blocking: it reads the
+    database. A connector whose job cannot be registered is logged and does not stop the others.
 
     Raises:
         RuntimeError: the scheduler is not running.
@@ -127,10 +127,10 @@ def register_missing_cron_jobs() -> None:
     if _scheduler is None:
         raise RuntimeError("The training scheduler is not running")
     for connector_id, schedule in runs.list_scheduled_connectors():
-        if _scheduler.get_job(_cron_job_id(connector_id)) is not None:
+        if _scheduler.get_job(_job_id(connector_id)) is not None:
             continue
         try:
-            _add_cron_job(connector_id, schedule, replace=False)
+            register_connector_job(connector_id, schedule, fire_immediately=False)
         except Exception:
             logger.exception(f"The {schedule} training of connector {connector_id} could not be scheduled")
             continue

@@ -33,7 +33,7 @@ from forecast.api.v1 import connectors, forecast as forecast_routes  # noqa: E40
 from forecast.db.connection import check_db_configured, close_db_connections, engine  # noqa: E402
 from forecast.errors import register_exception_handlers  # noqa: E402
 from forecast.orchestrator.recovery import recover  # noqa: E402
-from forecast.training.scheduler import register_missing_cron_jobs, start_scheduler, stop_scheduler  # noqa: E402
+from forecast.training.scheduler import register_missing_scheduled_jobs, start_scheduler, stop_scheduler  # noqa: E402
 from forecast.triton_client.triton import triton_url_check  # noqa: E402
 from forecast.utils.encryption import EncryptionKeyError, validate_cipher  # noqa: E402
 from forecast.utils.http_client import close_client  # noqa: E402
@@ -93,8 +93,8 @@ async def lifespan(app: FastAPI):
 
     # Every training run starts from the scheduler, so it starts last, when the API can serve.
     start_scheduler(engine)
-    # Only a connector without a cron job gets one: the others keep their stored next run time.
-    await asyncio.to_thread(register_missing_cron_jobs)
+    # Only a scheduled connector without a job gets one: the others keep their stored next run time.
+    await asyncio.to_thread(register_missing_scheduled_jobs)
 
     yield
 

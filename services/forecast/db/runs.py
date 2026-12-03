@@ -15,8 +15,8 @@ from datetime import datetime, timezone
 from typing import Optional
 from uuid import UUID
 
-from sqlalchemy import delete, insert, null, select, update
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy import insert, null, select, update
+from sqlalchemy.orm import Session
 
 from forecast.db.connection import get_db_session
 from forecast.db.models import Connector, ConnectorStatus, Forecaster, Job, JobStatus, TrainingConfig
@@ -25,7 +25,6 @@ from forecast.utils.job_files import LoadJob, TrainingJob
 from forecast.utils.names import forecaster_name
 
 _INTERRUPTED = "The API stopped before the job finished."
-_FINISHED = [JobStatus.COMPLETED, JobStatus.FAILED]
 
 
 def _now() -> datetime:
@@ -218,23 +217,3 @@ def list_scheduled_connectors() -> list[tuple[str, str]]:
             select(TrainingConfig.connector_id, TrainingConfig.schedule).where(TrainingConfig.schedule.is_not(None))
         ).all()
         return [(str(connector_id), schedule) for connector_id, schedule in rows]
-
-
-def prune_jobs(connector_id: UUID | str, keep: int) -> int:
-    """Delete the finished jobs of the connector that are older than its ``keep`` newest finished ones.
-
-    Only COMPLETED and FAILED jobs count and can be deleted: a RUNNING job is never touched. A forecaster
-    row outlives its job (its job_id is set to NULL). Returns the number of jobs deleted.
-    """
-    connector_id = UUID(str(connector_id))
-    kept = aliased(Job)
-    newest = (
-        select(kept.seq)
-        .where(kept.connector_id == connector_id, kept.status.in_(_FINISHED))
-        .order_by(kept.seq.desc())
-        .limit(keep)
-    )
-    with get_db_session() as session:
-        return session.execute(
-            delete(Job).where(Job.connector_id == connector_id, Job.status.in_(_FINISHED), Job.seq.not_in(newest))
-        ).rowcount

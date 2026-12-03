@@ -701,7 +701,7 @@ def test_worker_parses_the_job_file_the_input_and_the_output():
 
 
 @pytest.mark.unit
-def test_boot_recovery_finishes_before_the_scheduler_starts_and_cron_jobs_are_registered_after():
+def test_boot_recovery_finishes_before_the_scheduler_starts_and_scheduled_jobs_are_registered_after():
     import forecast.app as forecast_app
 
     order = []
@@ -710,12 +710,12 @@ def test_boot_recovery_finishes_before_the_scheduler_starts_and_cron_jobs_are_re
     ), patch.object(
         forecast_app, "start_scheduler", side_effect=lambda engine: order.append("start_scheduler")
     ), patch.object(
-        forecast_app, "register_missing_cron_jobs", side_effect=lambda: order.append("register_cron_jobs")
+        forecast_app, "register_missing_scheduled_jobs", side_effect=lambda: order.append("register_scheduled_jobs")
     ):
         with TestClient(forecast_app.app):
             pass
 
-    assert order == ["recover", "start_scheduler", "register_cron_jobs"]
+    assert order == ["recover", "start_scheduler", "register_scheduled_jobs"]
 
 
 @pytest.mark.unit

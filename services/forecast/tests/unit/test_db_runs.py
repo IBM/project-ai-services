@@ -274,7 +274,7 @@ def test_every_function_runs_in_one_transaction_of_its_own(database, call):
 
 
 # ---------------------------------------------------------------------------
-# Boot recovery and run-history pruning
+# Boot recovery
 # ---------------------------------------------------------------------------
 
 
@@ -314,16 +314,3 @@ def test_scheduled_connectors_are_those_with_a_schedule(database):
 
     assert runs.list_scheduled_connectors() == [(str(CONNECTOR_ID), "daily")]
     assert "training_configs.schedule IS NOT NULL" in sql(session.execute.call_args.args[0])
-
-
-def test_prune_keeps_the_newest_finished_jobs_and_never_deletes_a_running_one(database):
-    session = database()
-    session.execute.return_value.rowcount = 2
-
-    assert runs.prune_jobs(CONNECTOR_ID, 5) == 2
-
-    delete = sql(session.execute.call_args.args[0])
-    assert delete.startswith("DELETE FROM jobs WHERE jobs.connector_id = '%s'" % CONNECTOR_ID)
-    assert "jobs.status IN ('COMPLETED', 'FAILED')" in delete and "RUNNING" not in delete
-    assert "jobs.seq NOT IN (SELECT jobs_1.seq" in delete
-    assert "ORDER BY jobs_1.seq DESC" in delete and "LIMIT 5" in delete
