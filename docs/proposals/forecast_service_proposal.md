@@ -354,7 +354,7 @@ A connector stores the connection details of one source database, with its secre
 
 | Type        | Required fields (`connection_details`)     | Optional                                          | Safe (plaintext, returned)                                                   | Encrypted, never returned |
 |:------------|:-------------------------------------------|:--------------------------------------------------|:-----------------------------------------------------------------------------|:--------------------------|
-| `db2_for_i` | `host`, `database`, `username`, `password` | `port`, `allow_insecure_connection`, `certificate` | `host`, `port`, `database`, `username`, `allow_insecure_connection`           | `password`, `certificate` |
+| `db2_for_i` | `host`, `schema`, `username`, `password`   | `port`, `allow_insecure_connection`, `certificate` | `host`, `port`, `schema`, `username`, `allow_insecure_connection`             | `password`, `certificate` |
 
 For `db2_for_i`, `certificate` is the PEM certificate that the server's TLS certificate is verified against, and `allow_insecure_connection` (a JSON boolean, `false` by default) turns the verification off. Setting both, or neither, is a configuration error (Section 11.1): the API answers `202` and stores the connector as `FAILED` with a message, and no job runs. `allow_insecure_connection` is not a secret, so `GET /v1/connectors` shows whether the verification is off. `certificate` must contain the text `-----BEGIN CERTIFICATE-----` and the text `-----END CERTIFICATE-----` and is at most 65,536 characters. The check is only a first filter: it does not parse the certificate, so a value that holds both markers but is not a valid certificate is stored and fails when the loader uses it.
 
@@ -374,7 +374,7 @@ For `db2_for_i`, `certificate` is the PEM certificate that the server's TLS cert
 
 | Field             | Type   | Required | Description                                                                                                                                                                   |
 |:------------------|:-------|:---------|:------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `table`           | string | Yes      | Table to train on.                                                                                                                                                            |
+| `table`           | string | Yes      | Name of the table to train on, without a schema. It is read from the `schema` of `connection_details`. |
 | `targetColumn`    | string | Yes      | The column to predict. Exactly one.                                                                                                                                           |
 | `inputColumns`    | array  | Yes      | The names of the input columns, an array of strings. The forecast endpoint checks the names of the columns of each row against them. |
 | `schedule`        | enum   | No       | Training cadence: `hourly`, `daily`, `weekly`, `monthly` or `yearly`. When it is unset, only the first training runs.                                                         |
@@ -391,7 +391,7 @@ curl -X POST http://localhost:8500/v1/connectors \
         "connection_details": {
           "host": "ibmi.example.com",
           "port": 8471,
-          "database": "PRODDB",
+          "schema": "SALES",
           "username": "forecast_ro",
           "password": "********",
           "allow_insecure_connection": false,
@@ -416,7 +416,7 @@ curl -X POST http://localhost:8500/v1/connectors \
 }
 ```
 
-The first connector is answered with `202` whether or not it can be accepted: without a usable `DB_ENCRYPTION_KEY` it is stored as `FAILED`. A second connector is answered with `409`, and nothing is stored. Training continues asynchronously.
+The first connector is answered with `202` whether or not it can be accepted: without a usable `DB_ENCRYPTION_KEY`, or with invalid TLS settings, it is stored as `FAILED`. A second connector is answered with `409`, and nothing is stored. Training continues asynchronously.
 
 **Behavior.** The first rows are answered with `202`. The other rows are answered with an error and store nothing.
 
@@ -491,7 +491,7 @@ Returns the list item plus `connection_details` limited to the safe fields and `
     "table": "customers",
     "target_column": "price",
     "schedule": "daily",
-    "connection_details": {"host": "ibmi.example.com", "port": 8471, "database": "PRODDB", "username": "forecast_ro", "allow_insecure_connection": false},
+    "connection_details": {"host": "ibmi.example.com", "port": 8471, "schema": "SALES", "username": "forecast_ro", "allow_insecure_connection": false},
     "status": "TRAINING",
     "last_trained_at": "2026-10-26T08:55:00Z",
     "message": "Training on {n} rows",
@@ -554,7 +554,7 @@ Returns `200`, or `404 RESOURCE_NOT_FOUND` when the connector does not exist.
 - The merged details are validated against the type before anything is written. The stored secrets are decrypted for that check. A failure returns `400 INVALID_REQUEST`.
 - Supplied secret fields are encrypted again before they are stored.
 - The merged details must keep exactly one of `certificate` and `allow_insecure_connection: true` (Section 11.1). A `PUT` that would leave both, or neither, returns `400` and changes nothing, so a working connector is never turned into one that cannot connect. To switch modes, send both fields in one request, for example `"certificate": null` with `"allow_insecure_connection": true`. Only a `PUT` that supplies `connection_details` is checked: a rename is not.
-- A new `password` is required when `host`, `port`, `database`, `username` or `allow_insecure_connection` changes, and whenever a `certificate` is supplied (`null` clears it: the key stays stored with the value `null`, which the loader must treat as no certificate). Without it the call returns `400`, so the stored password is never replayed to another target or under a weaker TLS check. A connector stored before these fields existed has `allow_insecure_connection` unset, which counts as `false`.
+- A new `password` is required when `host`, `port`, `schema`, `username` or `allow_insecure_connection` changes, and whenever a `certificate` is supplied (`null` clears it: the key stays stored with the value `null`, which the loader must treat as no certificate). Without it the call returns `400`, so the stored password is never replayed to another target or under a weaker TLS check. A connector stored before these fields existed has `allow_insecure_connection` unset, which counts as `false`.
 - A `PUT` on a `FAILED` connector is accepted when it is valid, but it does not change the status and does not start a training.
 - A `PUT` that changes `connection_details` needs a usable `DB_ENCRYPTION_KEY`, because the stored secrets are decrypted and the supplied ones are encrypted. Without one it returns `500` and writes nothing. A rename does not need the key.
 - A job reads the connector when it runs. An update therefore applies to the first training, if it has not started yet, and to later scheduled runs.
@@ -600,7 +600,7 @@ The Postgres database `forecast_metadata` has four tables. Only the main columns
 | Column          | Description                                                                                                                                              |
 |:----------------|:---------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `connector_id`  | Primary key. Foreign key to `connectors`. `ON DELETE CASCADE`, so the row is removed with the connector.                                                 |
-| `source_table`  | Table to train on.                                                                                                                                       |
+| `source_table`  | Name of the table to train on, without a schema. The schema is the connector's `schema`.                                                                  |
 | `target_column` | The column to predict.                                                                                                                                   |
 | `input_columns` | JSON array of the names of the input columns, such as `["REGION", "QUANTITY"]`.                                                                         |
 | `schedule`      | `hourly`, `daily`, `weekly`, `monthly` or `yearly` (compared in lower case). `NULL`: only the first training runs.                                       |
@@ -652,7 +652,7 @@ The loader is **new code that the API runs in its own subprocess**, before it sp
 - The loader reports a failure in `failure.json` next to `load.json`, as the worker does, and the API stores the message in `jobs.message`. A loader that is killed, or dies before it reports, leaves no file, and the API writes the message.
 - The session is opened **read-only** with a statement timeout where the database supports it. Authentication and network failures raise distinct errors so the job error tells the user which one occurred.
 - The raised error messages are stored in the jobs table.
-- The query is built from the validated `table` of the `service_settings.forecast` object.
+- The query is built from the `schema` of the connector's `connection_details` and the validated `table` of the `service_settings.forecast` object. The table setting holds the name only and the schema is always the connector's, so the table is read as `"SCHEMA"."TABLE"`, never from the job's `CURRENT SCHEMA`. The same two values filter the catalogue lookup of the columns (`QSYS2.SYSCOLUMNS`). The table setting cannot have a dot, so it cannot read from another schema than the connector names.
 - Rows are streamed with a server-side cursor in fixed-size chunks, inside one read-only transaction at the highest isolation level the database offers, so the snapshot is consistent.
 - Every user-supplied identifier is quoted through the driver's identifier API, never concatenated into SQL. Raw SQL is not accepted as a source.
 - The account named in the connector should be read-only. The read-only session is a second control; the account is the stronger one.
@@ -1075,7 +1075,7 @@ The OpenShift path uses plain Kubernetes objects, in the way `opensearch` and th
 
 ### 11.1 TLS to the Db2 for i source
 
-Mapepire only serves TLS, so the connection to a Db2 for i source is always encrypted. What the connector decides is how the server certificate is checked, with two fields of `connection_details`: `certificate` and `allow_insecure_connection` (boolean, default `false`). They are sent to `POST /v1/connectors` (and may be changed with `PUT /v1/connectors/{id}`) together with `host`, `port`, `database`, `username` and `password`. Nothing is mounted into the service and there is no service-level setting. Exactly one of the two must be chosen, so an insecure connection is never the result of a forgotten field, and a certificate is never silently dropped.
+Mapepire only serves TLS, so the connection to a Db2 for i source is always encrypted. What the connector decides is how the server certificate is checked, with two fields of `connection_details`: `certificate` and `allow_insecure_connection` (boolean, default `false`). They are sent to `POST /v1/connectors` (and may be changed with `PUT /v1/connectors/{id}`) together with `host`, `port`, `schema`, `username` and `password`. Nothing is mounted into the service and there is no service-level setting. Exactly one of the two must be chosen, so an insecure connection is never the result of a forgotten field, and a certificate is never silently dropped.
 
 | `allow_insecure_connection` | `certificate` | Result |
 |:--|:--|:--|
@@ -1112,7 +1112,7 @@ Example, custom certificate:
 "connection_details": {
   "host": "ibmi.example.com",
   "port": 8076,
-  "database": "*LOCAL",
+  "schema": "SALES",
   "username": "forecast_ro",
   "password": "********",
   "certificate": "-----BEGIN CERTIFICATE-----\nMIIB...\n-----END CERTIFICATE-----\n",
@@ -1125,7 +1125,7 @@ Example, ignore secure connection (development only, Mapepire's own self-signed 
 ```json
 "connection_details": {
   "host": "ibmi.example.com",
-  "database": "*LOCAL",
+  "schema": "SALES",
   "username": "forecast_ro",
   "password": "********",
   "allow_insecure_connection": true
@@ -1231,7 +1231,7 @@ These stories break the design above into units of work. Each one has a descript
 **Subtasks.**
 
 - Connector type `db2_for_i` with required, optional, safe and encrypted fields; AES-256-GCM encryption with `DB_ENCRYPTION_KEY`.
-- `POST /v1/connectors`: parse the body, store the connector and its `training_configs` row from `service_settings.forecast`, register the APScheduler jobs (Story 7) and return `202` with the id. A second connector returns `409` and is not stored. A connector whose secrets cannot be encrypted is stored as `FAILED` and returns `202`.
+- `POST /v1/connectors`: parse the body, store the connector and its `training_configs` row from `service_settings.forecast`, register the APScheduler jobs (Story 7) and return `202` with the id. A second connector returns `409` and is not stored. A connector whose secrets cannot be encrypted, or whose TLS settings are invalid, is stored as `FAILED` and returns `202`.
 - `GET /v1/connectors` with `limit`, `offset` and the `name` filter.
 - `GET /v1/connectors/{connector_id}`.
 - `PUT /v1/connectors/{connector_id}` with a partial merge of `connection_details`.
@@ -1246,7 +1246,7 @@ These stories break the design above into units of work. Each one has a descript
 - A secret never appears in a `message` or in a log.
 - `POST` returns `422` for an unknown type, an `id` that is not a UUID, an unknown field in `connection_details`, or a missing or invalid field in `connection_details` (a `certificate` that lacks the PEM markers or is over 65,536 characters, or an `allow_insecure_connection` that is not a boolean, included) or `service_settings.forecast` (a missing `forecast` group included). Unknown fields in `service_settings` are ignored.
 - The list and get responses return `status`, `message`, and `last_trained_at` from the `connectors` row.
-- `PUT` rejects `type` and `service_settings` with `422`, validates the merged details before writing, and returns `400` when they are not valid for the type, and when `host`, `port`, `database`, `username` or `allow_insecure_connection` changes, or a `certificate` is supplied, without a new `password`.
+- `PUT` rejects `type` and `service_settings` with `422`, validates the merged details before writing, and returns `400` when they are not valid for the type, and when `host`, `port`, `schema`, `username` or `allow_insecure_connection` changes, or a `certificate` is supplied, without a new `password`.
 - Cleanup of the schedule and the forecasters of a deleted connector is not part of this story.
 
 ### 14.5 Story 5 — Data loader
@@ -1257,7 +1257,7 @@ These stories break the design above into units of work. Each one has a descript
 
 - The API reads the connector and its training configuration with its database role and hands them to the loader in `load.json`, with the secrets still encrypted. The loader has no database access, decrypts the secrets with `DB_ENCRYPTION_KEY` and connects. The data is written to a Parquet file on local scratch.
 - The query is read-only (`FOR READ ONLY` with uncommitted read). Mapepire has no server-side statement timeout, so the loader enforces `CONNECTOR_CONNECT_TIMEOUT_S` and `CONNECTOR_QUERY_TIMEOUT_S` on the client, and a timeout is a transient failure. Rows are streamed in chunks of `LOADER_CHUNK_ROWS` to local scratch.
-- Every identifier supplied by the user is quoted, with embedded quotes doubled. Raw SQL is not accepted: the loader has no filter parameter and builds the only query it runs.
+- The table is read from the `schema` of the connector, using the table name of the training settings. Every identifier supplied by the user, the schema included, is quoted, with embedded quotes doubled. Raw SQL is not accepted: the loader has no filter parameter and builds the only query it runs.
 - A connector that no longer exists or cannot be decrypted fails with an error that names the connector and holds no secret.
 - Authentication and network failures raise distinct errors. The loader reports the message in `failure.json` and the API stores it on the job.
 - Every row of the table is read. There is no limit on the number of rows.

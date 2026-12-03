@@ -31,7 +31,7 @@ CONNECTOR_ID = UUID("c9e66790-7425-40de-944b-e07fc1f90ae7")
 JOB = TrainingJob(
     job_id=7,
     connector_id=CONNECTOR_ID,
-    source_table="SALES.ORDERS",
+    source_table="ORDERS",
     target_column="LATE",
     input_names=["REGION", "QUANTITY", "PRICE"],
 )
@@ -360,7 +360,7 @@ def test_columns_are_trained_under_the_spelling_of_the_configuration(volumes):
     job = TrainingJob(
         job_id=7,
         connector_id=CONNECTOR_ID,
-        source_table="SALES.ORDERS",
+        source_table="ORDERS",
         target_column="late",
         input_names=["Region", "QUANTITY", "price"],
     )

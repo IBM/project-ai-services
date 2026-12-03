@@ -9,7 +9,7 @@ from __future__ import annotations
 import logging
 import ssl
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Iterator, List, Optional, Sequence, Tuple
 
 from forecast.data_loader.exceptions import (
@@ -49,25 +49,12 @@ def _is_certificate_failure(exc: BaseException) -> bool:
 class ColumnInfo:
     """Metadata for a single database column.
 
-    ``name`` is the catalogue spelling. ``table_schema`` / ``table_name`` are the catalogue
-    spelling of the owning table (``table_schema`` is None when the table was requested
-    without a schema); they are not part of equality.
+    ``name`` is the catalogue spelling.
     """
 
     name: str
     type: str
     nullable: bool = True
-    table_schema: Optional[str] = field(default=None, compare=False)
-    table_name: Optional[str] = field(default=None, compare=False)
-
-    @property
-    def table_ref(self) -> Optional[str]:
-        """Catalogue-spelled 'SCHEMA.TABLE' or 'TABLE' reference, or None if unknown."""
-        if self.table_name is None:
-            return None
-        if self.table_schema is None:
-            return self.table_name
-        return f"{self.table_schema}.{self.table_name}"
 
 
 class Db2Client:
@@ -79,7 +66,7 @@ class Db2Client:
     def __init__(
         self,
         host: str,
-        database: str,
+        schema: str,
         username: str,
         password: str,
         port: int = settings.forecast.mapepire_port,
@@ -103,7 +90,7 @@ class Db2Client:
         The server's own certificate is never fetched or trusted by the client.
         """
         self.host = host
-        self.database = database
+        self.schema = schema
         self.username = username
         self.password = password
         self.port = port
@@ -264,57 +251,28 @@ class Db2Client:
         finally:
             cursor.close()
 
-    @staticmethod
-    def split_table_ref(table: str) -> Tuple[Optional[str], str]:
-        """Split a 'SCHEMA.TABLE' or 'TABLE' reference into (schema, table).
-
-        ``schema`` is None when the reference has no schema part; Db2 then resolves the
-        table against the session's current schema.
-        """
-        parts = [part.strip() for part in (table or "").strip().split(".")]
-        if len(parts) > 2 or not all(parts):
-            raise InvalidTableReferenceError(
-                f"Table reference '{table}' must be 'TABLE' or 'SCHEMA.TABLE'"
-            )
-        if len(parts) == 1:
-            return None, parts[0]
-        return parts[0], parts[1]
-
     def list_columns(self, table: str) -> List[ColumnInfo]:
-        """Retrieve column names, data types, and nullability for a 'SCHEMA.TABLE' or 'TABLE'.
+        """Retrieve column names, data types, and nullability for a table name.
 
-        The table is matched case-insensitively and the columns carry the catalogue
-        spelling of the table and column names, which is what must be quoted in queries
-        (quoted identifiers are case-sensitive in Db2). If several tables differ only by
-        case, the one spelled exactly as requested is used; otherwise the reference is
-        ambiguous and rejected. An unqualified table is looked up in the session's
-        current schema.
+        The table is looked up in the schema of the connector and matched case-insensitively.
+        The columns carry the catalogue spelling of the table and column names, which is what
+        must be quoted in queries (quoted identifiers are case-sensitive in Db2). If several
+        tables differ only by case, the one spelled exactly as requested is used; otherwise
+        the reference is ambiguous and rejected.
         """
-        schema, name = self.split_table_ref(table)
         conn = self._get_connection()
         cursor = conn.cursor()
 
         try:
-            if schema is None:
-                cursor.execute(
-                    """
-                    SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, DATA_TYPE, IS_NULLABLE
-                    FROM QSYS2.SYSCOLUMNS
-                    WHERE TABLE_SCHEMA = CURRENT SCHEMA AND UPPER(TABLE_NAME) = ?
-                    ORDER BY TABLE_NAME, ORDINAL_POSITION
-                    """,
-                    [name.upper()],
-                )
-            else:
-                cursor.execute(
-                    """
-                    SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, DATA_TYPE, IS_NULLABLE
-                    FROM QSYS2.SYSCOLUMNS
-                    WHERE UPPER(TABLE_SCHEMA) = ? AND UPPER(TABLE_NAME) = ?
-                    ORDER BY TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION
-                    """,
-                    [schema.upper(), name.upper()],
-                )
+            cursor.execute(
+                """
+                SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, DATA_TYPE, IS_NULLABLE
+                FROM QSYS2.SYSCOLUMNS
+                WHERE UPPER(TABLE_SCHEMA) = ? AND UPPER(TABLE_NAME) = ?
+                ORDER BY TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION
+                """,
+                [self.schema.upper(), table.upper()],
+            )
             rows = cursor.fetchall()
         except Exception as exc:
             raise DBConnectionError(f"Failed to query the columns of table '{table}'.") from exc
@@ -331,7 +289,7 @@ class Db2Client:
         for row in rows:
             tables.setdefault((row[0].strip(), row[1].strip()), []).append(row)
         if len(tables) > 1:
-            exact = [key for key in tables if key[1] == name and (schema is None or key[0] == schema)]
+            exact = [key for key in tables if key[1] == table and key[0] == self.schema]
             if len(exact) != 1:
                 # The names of the other tables are schema metadata: they go to the log, not to the message.
                 logger.error(
@@ -343,15 +301,13 @@ class Db2Client:
                     "Use the exact spelling."
                 )
             tables = {exact[0]: tables[exact[0]]}
-        (table_schema, table_name), table_rows = next(iter(tables.items()))
+        table_rows = next(iter(tables.values()))
 
         return [
             ColumnInfo(
                 name=row[2].strip(),
                 type=row[3].strip() if row[3] else "VARCHAR",
                 nullable=str(row[4]).strip().upper() in ("Y", "YES", "TRUE", "1"),
-                table_schema=None if schema is None else table_schema,
-                table_name=table_name,
             )
             for row in table_rows
         ]
@@ -370,15 +326,11 @@ class Db2Client:
     ) -> str:
         """Build an optimized, safe SELECT SQL statement for streaming reads.
 
-        ``table`` is 'SCHEMA.TABLE' or 'TABLE'; an unqualified table is resolved by Db2
-        against the session's current schema. Every identifier is quoted and no caller
-        supplied SQL is accepted.
+        ``table`` is a table name, read from the schema of the connector. Every identifier is
+        quoted and no caller supplied SQL is accepted.
         """
-        schema, name = self.split_table_ref(table)
         quoted_cols = ", ".join(self.quote_identifier(c) for c in columns)
-        table_ref = self.quote_identifier(name)
-        if schema is not None:
-            table_ref = f"{self.quote_identifier(schema)}.{table_ref}"
+        table_ref = f"{self.quote_identifier(self.schema)}.{self.quote_identifier(table)}"
 
         # Optimization & non-blocking concurrency hints for Db2
         return f"SELECT {quoted_cols} FROM {table_ref} FOR READ ONLY OPTIMIZE FOR {batch_size} ROWS WITH UR"

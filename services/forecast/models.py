@@ -1,5 +1,6 @@
 """Request and response models of the Forecast service API."""
 
+import warnings
 from typing import Annotated, Any, Literal, Optional, Union
 from uuid import UUID
 
@@ -14,10 +15,8 @@ from pydantic import (
     model_validator,
 )
 
-# SQL identifier patterns: allows letters, numbers, underscores, and common SQL/Db2 special chars ($, #, @).
-# Table can optionally be schema-qualified (e.g. "SCHEMA.TABLE" or just "TABLE").
+# SQL identifier pattern: allows letters, numbers, underscores, and common SQL/Db2 special chars ($, #, @).
 _SQL_IDENTIFIER_PATTERN = r"^[A-Za-z_][A-Za-z0-9_$#@]{0,127}$"
-_SQL_TABLE_PATTERN = r"^(?:[A-Za-z_][A-Za-z0-9_$#@]{0,127}\.)?[A-Za-z_][A-Za-z0-9_$#@]{0,127}$"
 
 _MAX_CERTIFICATE_LENGTH = 65536
 _PEM_BEGIN = "-----BEGIN CERTIFICATE-----"
@@ -30,48 +29,57 @@ Schedule = Literal["hourly", "daily", "weekly", "monthly", "yearly"]
 # ---------------------------------------------------------------------------
 
 
-class Db2ForIDetails(BaseModel):
-    """connection_details of a db2_for_i connector. Unknown fields are rejected.
+# The API field is called "schema". pydantic warns that it shadows BaseModel.schema(), the
+# deprecated v1 method, which nothing here calls. Only that warning is silenced, and only here.
+with warnings.catch_warnings():
+    warnings.filterwarnings(
+        "ignore", message='Field name "schema" in .* shadows an attribute', category=UserWarning
+    )
 
-    certificate is the PEM certificate the server's TLS certificate is verified against.
-    With allow_insecure_connection true the server's certificate is not verified.
-    """
+    class Db2ForIDetails(BaseModel):
+        """connection_details of a db2_for_i connector. Unknown fields are rejected.
 
-    model_config = ConfigDict(extra="forbid")
+        schema is the Db2 for i schema (library) of the source table. The table name comes from
+        service_settings.forecast.table, which holds the name only, so the table is read from
+        this schema.
+        certificate is the PEM certificate the server's TLS certificate is verified against.
+        With allow_insecure_connection true the server's certificate is not verified.
+        """
 
-    host: str = Field(min_length=1, max_length=255, pattern=r"^[A-Za-z0-9._:\-]+$")
-    port: Optional[int] = Field(default=None, ge=1, le=65535)
-    database: str = Field(min_length=1, max_length=128)
-    username: str = Field(min_length=1, max_length=128)
-    password: str = Field(min_length=1, max_length=1024)
-    allow_insecure_connection: StrictBool = False
-    certificate: Optional[str] = Field(default=None, max_length=_MAX_CERTIFICATE_LENGTH)
+        model_config = ConfigDict(extra="forbid")
 
-    @field_validator("certificate")
-    @classmethod
-    def _certificate_is_pem(cls, value: Optional[str]) -> Optional[str]:
-        """Reject a value that holds no PEM certificate block."""
-        if value is not None and not (_PEM_BEGIN in value and _PEM_END in value):
-            raise ValueError("certificate must be a PEM certificate")
-        return value
+        host: str = Field(min_length=1, max_length=255, pattern=r"^[A-Za-z0-9._:\-]+$")
+        port: Optional[int] = Field(default=None, ge=1, le=65535)
+        schema: str = Field(min_length=1, max_length=128)
+        username: str = Field(min_length=1, max_length=128)
+        password: str = Field(min_length=1, max_length=1024)
+        allow_insecure_connection: StrictBool = False
+        certificate: Optional[str] = Field(default=None, max_length=_MAX_CERTIFICATE_LENGTH)
 
+        @field_validator("certificate")
+        @classmethod
+        def _certificate_is_pem(cls, value: Optional[str]) -> Optional[str]:
+            """Reject a value that holds no PEM certificate block."""
+            if value is not None and not (_PEM_BEGIN in value and _PEM_END in value):
+                raise ValueError("certificate must be a PEM certificate")
+            return value
 
-class Db2ForIDetailsPatch(BaseModel):
-    """Partial connection_details for PUT. Only the supplied keys are changed.
+    class Db2ForIDetailsPatch(BaseModel):
+        """Partial connection_details for PUT. Only the supplied keys are changed.
 
-    Values are not typed here: the merged details are validated by Db2ForIDetails,
-    so every invalid value is answered with the same 400.
-    """
+        Values are not typed here: the merged details are validated by Db2ForIDetails,
+        so every invalid value is answered with the same 400.
+        """
 
-    model_config = ConfigDict(extra="forbid")
+        model_config = ConfigDict(extra="forbid")
 
-    host: Any = None
-    port: Any = None
-    database: Any = None
-    username: Any = None
-    password: Any = None
-    allow_insecure_connection: Any = None
-    certificate: Any = None
+        host: Any = None
+        port: Any = None
+        schema: Any = None
+        username: Any = None
+        password: Any = None
+        allow_insecure_connection: Any = None
+        certificate: Any = None
 
 
 # The name of an input column. Its type is not given: the forecaster reads every input as text.
@@ -86,7 +94,7 @@ class ForecastSettings(BaseModel):
 
     model_config = ConfigDict(extra="ignore")
 
-    table: str = Field(min_length=1, max_length=257, pattern=_SQL_TABLE_PATTERN)
+    table: str = Field(min_length=1, max_length=128, pattern=_SQL_IDENTIFIER_PATTERN)
     target_column: str = Field(
         alias="targetColumn", min_length=1, max_length=128, pattern=_SQL_IDENTIFIER_PATTERN
     )
@@ -190,7 +198,7 @@ class ConnectorListResponse(BaseModel):
                         "created_at": "2026-10-26T08:55:00Z",
                         "last_trained_at": "2026-10-26T09:10:00Z",
                         "status": "TRAINED",
-                        "table": "SALES.ORDERS",
+                        "table": "ORDERS",
                         "target_column": "PRICE",
                         "message": "",
                     }
