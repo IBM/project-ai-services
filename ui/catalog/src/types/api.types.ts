@@ -137,6 +137,18 @@ export interface DatasourceUiCopy {
   details_notice_action_label?: string;
 }
 
+/** One column of the data sources table; `key` is a dot path into a row of the list response, e.g. `service_details.total_files` */
+export interface DatasourceColumn {
+  key: string;
+  label: string;
+}
+
+/** A service's data source screens: display copy and the columns of its data sources table. */
+export interface DatasourceUi {
+  texts?: DatasourceUiCopy;
+  columns?: DatasourceColumn[];
+}
+
 /** Datasource policy of a service (deploy options `datasource`), declared in its metadata.yaml. */
 export interface DatasourceSettings {
   required: boolean;
@@ -144,7 +156,7 @@ export interface DatasourceSettings {
   allow_disconnect?: boolean;
   supported_providers?: string[];
   max_connections?: number;
-  ui?: DatasourceUiCopy;
+  ui?: DatasourceUi;
 }
 
 export interface DeployOptionsService {

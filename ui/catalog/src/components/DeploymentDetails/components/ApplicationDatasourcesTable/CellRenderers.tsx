@@ -43,6 +43,6 @@ export const DatasourceMessageCell = (props: CellRendererProps) => (
 
 export const CELL_RENDERERS: Record<string, RendererFn> = {
   status: StatusCell as RendererFn,
-  messages: DatasourceMessageCell as RendererFn,
+  message: DatasourceMessageCell as RendererFn,
   actions: DeleteCell as RendererFn,
 };

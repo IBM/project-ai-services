@@ -255,7 +255,7 @@ export const ServiceDatasourceStep: FC<ServiceDatasourceStepProps> = ({
   );
 
   const selectionRequired = deployOptions.datasource?.required === true;
-  const copy = deployOptions.datasource?.ui;
+  const copy = deployOptions.datasource?.ui?.texts;
   const serviceConfig = formData.services[serviceId];
   const params = useMemo(
     () => serviceConfig?.params ?? {},

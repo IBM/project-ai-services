@@ -82,7 +82,7 @@ const DeploymentDetails = ({
   const [workerInfo, setWorkerInfo] = useState<ApplicationWorker | null>(null);
   const [testAssistantUrl, setTestAssistantUrl] = useState<string | null>(null);
   const datasourceTabLabel =
-    datasource?.ui?.details_tab_label ?? "Data sources";
+    datasource?.ui?.texts?.details_tab_label ?? "Data sources";
   const isDigitalAssistant =
     deploymentSource === PAGE_TITLES.DIGITAL_ASSISTANTS;
 

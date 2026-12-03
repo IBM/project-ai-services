@@ -41,7 +41,6 @@ import type {
 import type { DigitalAssistantRow } from "@/pages/DigitalAssistants/types";
 import type { DeployedServicesRow } from "@/components/DeployedServicesTable/types";
 import type { ApplicationDatasourceRow } from "@/components/DeploymentDetails/components/ApplicationDatasourcesTable/types";
-import { DETAIL_KEY_PREFIX } from "@/components/DeploymentDetails/components/ApplicationDatasourcesTable/types";
 
 // Fetches the list of available digital assistant architectures
 export async function fetchArchitectures(): Promise<ArchitectureSummary[]> {
@@ -433,22 +432,36 @@ function formatServiceDetail(value: unknown): string {
   return String(value);
 }
 
-// Transforms an ApplicationDatasourceApiItem into an ApplicationDatasourceRow for display
+// Flattens nested objects into dot-path keys, e.g. { provider: { name } } -> "provider.name"
+function flattenToRow(
+  value: Record<string, unknown>,
+  prefix: string,
+  row: Record<string, string>,
+): void {
+  Object.entries(value).forEach(([key, entry]) => {
+    const path = prefix ? `${prefix}.${key}` : key;
+    if (entry && typeof entry === "object" && !Array.isArray(entry)) {
+      flattenToRow(entry as Record<string, unknown>, path, row);
+    } else {
+      row[path] = formatServiceDetail(entry);
+    }
+  });
+}
+
+// Transforms an ApplicationDatasourceApiItem into a row keyed by dot path, so a column's key finds its value
 export function transformDatasourceToRow(
   item: ApplicationDatasourceApiItem,
 ): ApplicationDatasourceRow {
-  const row: ApplicationDatasourceRow = {
+  const flat: Record<string, string> = {};
+  flattenToRow(item as unknown as Record<string, unknown>, "", flat);
+  return {
+    ...flat,
     id: item.id,
     name: item.name,
-    source_type: item.provider.name,
     status: item.status,
-    messages: item.message ?? "",
+    message: item.message ?? "",
     actions: "",
   };
-  Object.entries(item.service_details ?? {}).forEach(([key, value]) => {
-    row[`${DETAIL_KEY_PREFIX}${key}`] = formatServiceDetail(value);
-  });
-  return row;
 }
 
 // Fetches a single page of datasources for a given application

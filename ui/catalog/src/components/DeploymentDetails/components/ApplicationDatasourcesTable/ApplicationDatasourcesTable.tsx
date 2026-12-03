@@ -29,9 +29,9 @@ import type { Dispatch } from "react";
 import type { AppAction, ApplicationDatasourceRow } from "./types";
 import {
   ACTION_TYPES,
+  DEFAULT_COLUMNS,
   INITIAL_STATE,
   appReducer,
-  TARGET_COLUMN_KEY,
   buildDefaultVisibleColumns,
   buildHeaders,
 } from "./types";
@@ -129,7 +129,8 @@ const ApplicationDatasourcesTable = ({
   // The service fixes its data source at deploy time: the table lists what it
   // built from that source rather than connections the user manages.
   const fixedSource = !allowConnect;
-  const copy = datasource?.ui;
+  const copy = datasource?.ui?.texts;
+  const columns = datasource?.ui?.columns ?? DEFAULT_COLUMNS;
   const noticeTitle = copy?.details_notice_title ?? DEFAULT_FIXED_SOURCE_TITLE;
   const [state, dispatch] = useReducer(appReducer, INITIAL_STATE);
   const [isConnectModalOpen, setIsConnectModalOpen] = useState(false);
@@ -294,27 +295,19 @@ const ApplicationDatasourcesTable = ({
     onDismiss: () => dispatch({ type: "SHARED_HIDE_EXPORT_TOAST" }),
   });
 
-  // Service-specific columns come from the rows the backend returned
+  // Columns come from the service's metadata
   const headers = useMemo(
-    () =>
-      buildHeaders(state.detailKeys, {
-        showActions: allowDisconnect,
-        fixedSource,
-      }),
-    [state.detailKeys, allowDisconnect, fixedSource],
+    () => buildHeaders(columns, allowDisconnect),
+    [columns, allowDisconnect],
   );
 
-  // In the fixed-source view each row is named by the target column it reports
-  const displayRows = useMemo(
-    () =>
-      fixedSource
-        ? state.rowsData.map((row) => ({
-            ...row,
-            name: row[TARGET_COLUMN_KEY] || row.name,
-          }))
-        : state.rowsData,
-    [fixedSource, state.rowsData],
-  );
+  // Show every column again whenever the service's column set changes
+  useEffect(() => {
+    dispatch({
+      type: "SHARED_RESET_COLUMN_VISIBILITY",
+      payload: buildDefaultVisibleColumns(columns),
+    });
+  }, [columns]);
 
   const { downloadCSV } = useCSVExport<Record<string, unknown>>({
     csvFileName: state.csvFileName,
@@ -381,7 +374,11 @@ const ApplicationDatasourcesTable = ({
                 columnCount={headers.length}
               />
             ) : (
-              <DataTable rows={displayRows} headers={visibleHeaders} size="lg">
+              <DataTable
+                rows={state.rowsData}
+                headers={visibleHeaders}
+                size="lg"
+              >
                 {({
                   rows,
                   headers: tableHeaders,
@@ -444,9 +441,7 @@ const ApplicationDatasourcesTable = ({
                         onResetColumns={() =>
                           dispatch({
                             type: "SHARED_RESET_COLUMN_VISIBILITY",
-                            payload: buildDefaultVisibleColumns(
-                              state.detailKeys,
-                            ),
+                            payload: buildDefaultVisibleColumns(columns),
                           })
                         }
                       >
