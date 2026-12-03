@@ -15,10 +15,10 @@ This section serves as an executive quick-reference for the core components and 
 | Component / Operator | Supported Runtime(s) | Channel / Version | Image & Registry Path |
 | :--- | :--- | :--- | :--- |
 | **vLLM (IBM Spyre AIU)** | Podman & OpenShift | `v3.5.3` (Red Hat AI Inference) | `registry.redhat.io/rhaii/vllm-spyre-rhel9:3.5.3` |
-| **vLLM (CPU-Only)** | Podman | `v0.31.0` | `icr.io/ppc64le-oss/vllm-ppc64le:0.31.0` |
-| **vLLM (CPU-Only)** | OpenShift | `v0.31.0` | `icr.io/ppc64le-oss/vllm-ppc64le:0.31.0` |
+| **vLLM (CPU-Only)** | Podman | `v0.33.0` | `icr.io/ppc64le-oss/vllm-ppc64le:0.33.0` |
+| **vLLM (CPU-Only)** | OpenShift | `v0.33.0` | `icr.io/ppc64le-oss/vllm-ppc64le:0.33.0` |
 | **IBM Spyre Operator** | OpenShift | `stable-v1.4` (v1.4.0) | Managed via Subscription |
-| **Red Hat OpenShift AI (RHOAI)** | OpenShift | `stable-3.5` (v3.5.2) | Managed via Subscription |
+| **Red Hat OpenShift AI (RHOAI)** | OpenShift | `stable-3.5` (v3.5.4) | Managed via Subscription |
 
 ---
 
@@ -33,7 +33,7 @@ All operators are declared in the AI Services prerequisites at `ai-services/asse
 | Operator Name | Subscription Key | Namespace | Channel | Starting CSV | Catalog Source | Source Namespace |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **IBM Spyre Operator** | `spyre-operator` | `spyre-operator` | `stable-v1.4` | `spyre-operator.v1.4.0` | `certified-operators` | `openshift-marketplace` |
-| **Red Hat OpenShift AI (RHODS)** | `rhods-operator` | `redhat-ods-operator` | `stable-3.5` | `rhods-operator.3.5.2` | `redhat-operators` | `openshift-marketplace` |
+| **Red Hat OpenShift AI (RHODS)** | `rhods-operator` | `redhat-ods-operator` | `stable-3.5` | `rhods-operator.3.5.4` | `redhat-operators` | `openshift-marketplace` |
 | **OpenShift Service Mesh 3.x** | `servicemeshoperator3` | `openshift-operators` | `stable` | *Latest stable* | `redhat-operators` | `openshift-marketplace` |
 | **Node Feature Discovery (NFD)** | `nfd` | `openshift-nfd` | `stable` | *Latest stable* | `redhat-operators` | `openshift-marketplace` |
 | **Secondary Scheduler** | `openshift-secondary-scheduler-operator` | `openshift-secondary-scheduler-operator` | `stable` | *Latest stable* | `redhat-operators` | `openshift-marketplace` |
@@ -50,7 +50,7 @@ Once the subscriptions are healthy, the following Red Hat OpenShift AI (RHOAI / 
    - Configures `default-dsc` with the **KServe** component enabled (`managementState: Managed`) to manage ServingRuntimes.
 3. **`ServingRuntime` Custom Resources:**
    - **`spyre-temp`**: ServingRuntime for vLLM on Spyre AIU cards using `registry.redhat.io/rhaii/vllm-spyre-rhel9:3.5.3`.
-   - **`cpu-temp`**: ServingRuntime for vLLM on CPU using `icr.io/ppc64le-oss/vllm-ppc64le:0.31.0`.
+   - **`cpu-temp`**: ServingRuntime for vLLM on CPU using `icr.io/ppc64le-oss/vllm-ppc64le:0.33.0`.
 4. **`InferenceService` (KServe):**
    - Creates the model predictor pods, mapping them to the specific `ServingRuntime` and applying resources/limits requests (e.g. `ibm.com/spyre_pf` requests/limits).
 
