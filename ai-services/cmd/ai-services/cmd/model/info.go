@@ -93,11 +93,7 @@ func renderModelInfo(d *catalogClient.ModelDetail) string {
 		}
 	}
 
-<<<<<<< HEAD
 	endpoints := utils.Filter(d.Endpoints, func(e catalogClient.ModelEndpoint) bool { return e.URL != "" })
-=======
-	endpoints := utils.Filter(d.Endpoints, func(e models.ModelEndpoint) bool { return e.URL != "" })
->>>>>>> 488ef3da (Adding model download cli)
 	if len(endpoints) > 0 {
 		b.WriteString("Endpoints:\n")
 		for _, e := range endpoints {
