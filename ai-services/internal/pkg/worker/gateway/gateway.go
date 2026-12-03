@@ -63,9 +63,9 @@ type Gateway struct {
 
 // New creates a Gateway backed by the given registry.
 // The PKI directory defaults to workerconstants.GatewayPKIDir and can be
-// overridden with the GATEWAY_PKI_DIR env var (local development only).
+// overridden with the workerconstants.GatewayPKIDirEnv env var (local development only).
 func New(ctx context.Context, reg *registry.Registry, runtimeType types.RuntimeType) (*Gateway, error) {
-	pkiDir := utils.GetEnv("GATEWAY_PKI_DIR", workerconstants.GatewayPKIDir)
+	pkiDir := utils.GetEnv(workerconstants.GatewayPKIDirEnv, workerconstants.GatewayPKIDir)
 
 	pki, err := loadOrGeneratePKI(ctx, pkiDir, runtimeType)
 	if err != nil {

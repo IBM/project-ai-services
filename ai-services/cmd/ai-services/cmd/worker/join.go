@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 	"net"
 	"strings"
@@ -135,6 +136,18 @@ func buildWorkerFlagValidator() *flagvalidator.FlagValidator {
 	)
 }
 
+// normalizeGatewayFingerprint rejects a malformed fingerprint before anything is deployed, rather than
+// letting the worker pod crash-loop on it, and returns it as lowercase hex so that only validated
+// hex reaches the pod's command line.
+func normalizeGatewayFingerprint(fingerprint string) (string, error) {
+	fp, err := join.ParseGatewayFingerprint(fingerprint)
+	if err != nil {
+		return "", fmt.Errorf("invalid --%s: %w", constants.GatewayFingerprintFlag, err)
+	}
+
+	return hex.EncodeToString(fp), nil
+}
+
 func validateWorkerJoinFlags(ctx context.Context) error {
 	if token == "" {
 		return fmt.Errorf("required flag(s) %q not set", constants.TokenFlag)
@@ -143,6 +156,13 @@ func validateWorkerJoinFlags(ctx context.Context) error {
 	if gatewayFingerprint == "" {
 		return fmt.Errorf("required flag(s) %q not set", constants.GatewayFingerprintFlag)
 	}
+
+	normalized, err := normalizeGatewayFingerprint(gatewayFingerprint)
+	if err != nil {
+		return err
+	}
+
+	gatewayFingerprint = normalized
 
 	if err := cmdcommon.ValidatePort(httpsPort, "HTTPS port"); err != nil {
 		return err

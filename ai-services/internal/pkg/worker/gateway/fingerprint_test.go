@@ -66,7 +66,7 @@ func TestServerCertFingerprint_MatchesGatewayPKILayout(t *testing.T) {
 
 	t.Run("freshly generated PKI keeps server.crt under public/", func(t *testing.T) {
 		dir := t.TempDir()
-		t.Setenv("GATEWAY_PKI_DIR", dir)
+		t.Setenv(workerconstants.GatewayPKIDirEnv, dir)
 
 		pki, err := loadOrGeneratePKI(ctx, dir, types.RuntimeTypePodman)
 		require.NoError(t, err)
@@ -83,7 +83,7 @@ func TestServerCertFingerprint_MatchesGatewayPKILayout(t *testing.T) {
 
 	t.Run("legacy layout with server.crt at the PKI root", func(t *testing.T) {
 		dir := t.TempDir()
-		t.Setenv("GATEWAY_PKI_DIR", dir)
+		t.Setenv(workerconstants.GatewayPKIDirEnv, dir)
 
 		caKey, caCert, caDER, err := generateCA()
 		require.NoError(t, err)
@@ -102,7 +102,7 @@ func TestServerCertFingerprint_MatchesGatewayPKILayout(t *testing.T) {
 	})
 
 	t.Run("no PKI yet", func(t *testing.T) {
-		t.Setenv("GATEWAY_PKI_DIR", t.TempDir())
+		t.Setenv(workerconstants.GatewayPKIDirEnv, t.TempDir())
 
 		_, err := ServerCertFingerprint()
 		require.Error(t, err)

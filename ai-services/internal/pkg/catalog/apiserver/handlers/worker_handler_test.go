@@ -27,6 +27,7 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/db/repository"
 	catalogtypes "github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/runtime/types"
+	workerconstants "github.com/project-ai-services/ai-services/internal/pkg/worker/constants"
 	"github.com/project-ai-services/ai-services/internal/pkg/worker/registry"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -160,7 +161,7 @@ func setupGatewayPKI(t *testing.T) string {
 	require.NoError(t, os.MkdirAll(filepath.Join(dir, "public"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "public", "server.crt"),
 		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600))
-	t.Setenv("GATEWAY_PKI_DIR", dir)
+	t.Setenv(workerconstants.GatewayPKIDirEnv, dir)
 
 	sum := sha256.Sum256(der)
 
@@ -172,7 +173,7 @@ func TestWorkerHandler_CreateWorker_FingerprintUnavailable(t *testing.T) {
 
 	repo := newMockWorkerRepo()
 	reg := registry.New(repo)
-	t.Setenv("GATEWAY_PKI_DIR", t.TempDir()) // no PKI generated
+	t.Setenv(workerconstants.GatewayPKIDirEnv, t.TempDir()) // no PKI generated
 	handler := NewWorkerHandler(reg, repo, types.RuntimeTypePodman, 9191)
 
 	req, err := http.NewRequest(http.MethodPost, "/api/v1/workers", bytes.NewBufferString(`{"worker_name": "worker-1"}`))

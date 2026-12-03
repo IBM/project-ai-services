@@ -17,9 +17,9 @@ import (
 // worker can authenticate the gateway before sending the token.
 //
 // The certificate is located the same way the gateway locates it when loading
-// its PKI: under GATEWAY_PKI_DIR, defaulting to workerconstants.GatewayPKIDir.
+// its PKI: under workerconstants.GatewayPKIDirEnv, defaulting to workerconstants.GatewayPKIDir.
 func ServerCertFingerprint() (string, error) {
-	_, _, _, srvCrt := pkiPaths(utils.GetEnv("GATEWAY_PKI_DIR", workerconstants.GatewayPKIDir))
+	_, _, _, srvCrt := pkiPaths(utils.GetEnv(workerconstants.GatewayPKIDirEnv, workerconstants.GatewayPKIDir))
 
 	return certFileFingerprint(srvCrt)
 }

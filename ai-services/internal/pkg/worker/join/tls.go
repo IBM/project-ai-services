@@ -136,10 +136,10 @@ func buildTLSConfig(gatewayAddr, tlsDir string, clientCert *tls.Certificate) (*t
 	return cfg, nil
 }
 
-// parseGatewayFingerprint decodes a SHA-256 certificate fingerprint supplied by
+// ParseGatewayFingerprint decodes a SHA-256 certificate fingerprint supplied by
 // the operator. Accepted forms: 64 hex characters, optionally colon-separated
 // and/or prefixed with "sha256:", in any case.
-func parseGatewayFingerprint(s string) ([]byte, error) {
+func ParseGatewayFingerprint(s string) ([]byte, error) {
 	s = strings.ToLower(strings.TrimSpace(s))
 	s = strings.TrimPrefix(s, "sha256:")
 	s = strings.ReplaceAll(s, ":", "")
@@ -162,7 +162,7 @@ func buildBootstrapTLSConfig(fingerprint string) (*tls.Config, error) {
 	if fingerprint == "" {
 		return nil, fmt.Errorf("gateway fingerprint is required to enroll a new worker (--gateway-fingerprint)")
 	}
-	want, err := parseGatewayFingerprint(fingerprint)
+	want, err := ParseGatewayFingerprint(fingerprint)
 	if err != nil {
 		return nil, err
 	}

@@ -43,6 +43,9 @@ const (
 	// the catalog pod template.
 	GatewayPKIDir = "/data/gateway-pki"
 
+	// GatewayPKIDirEnv overrides GatewayPKIDir when set (local development only).
+	GatewayPKIDirEnv = "GATEWAY_PKI_DIR"
+
 	// WorkerCaddyPodName is the name of the Caddy reverse-proxy pod.
 	WorkerCaddyPodName = WorkerAppName + "--caddy"
 
