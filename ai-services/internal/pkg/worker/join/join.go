@@ -19,11 +19,13 @@ package join
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"google.golang.org/grpc"
@@ -331,6 +333,9 @@ func connectAndStream(ctx context.Context, rt runtime.Runtime, pr *workercaddy.P
 func runStreamLoop(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter, client workerpb.WorkerGatewayClient, workerName string) error {
 	backoff := retryBase
 
+	// verified turns true once the join check has passed; until then every new stream runs it.
+	var verified atomic.Bool
+
 	for {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -338,10 +343,24 @@ func runStreamLoop(ctx context.Context, rt runtime.Runtime, pr *workercaddy.Prox
 
 		logger.InfofCtx(ctx, "Opening CommandStream for worker %q...\n", workerName)
 
-		err := runStream(ctx, rt, pr, client, workerName)
+		// The join check stops running once it has passed: a later reconnect (for example after
+		// the control plane restarted) must not end a worker that joined fine.
+		err := runStream(ctx, rt, pr, client, workerName, &verified)
+
 		if err == nil || ctx.Err() != nil {
 			// Clean exit or context cancelled — stop retrying.
 			return err
+		}
+
+		// The worker's own check failed (it cannot reach the control plane); retrying cannot fix it.
+		if errors.Is(err, errJoinCheck) {
+			return fmt.Errorf("worker join: %w", err)
+		}
+
+		// FailedPrecondition means the control plane checked this worker and found a configuration
+		// problem (it cannot reach the worker); retrying cannot fix it.
+		if status.Code(err) == codes.FailedPrecondition {
+			return fmt.Errorf("worker join: the control plane rejected this worker: %w", err)
 		}
 
 		// Unauthenticated means the control plane lost its in-memory registry
@@ -367,7 +386,11 @@ func runStreamLoop(ctx context.Context, rt runtime.Runtime, pr *workercaddy.Prox
 
 // runStream opens one CommandStream, sends heartbeats, and drains incoming
 // Commands until the stream is closed or an error occurs.
-func runStream(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter, client workerpb.WorkerGatewayClient, workerName string) error {
+func runStream(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter, client workerpb.WorkerGatewayClient, workerName string, verified *atomic.Bool) error {
+	// A failed join check cancels this stream with its error as the cause.
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+
 	stream, err := client.CommandStream(ctx)
 	if err != nil {
 		return fmt.Errorf("open CommandStream: %w", err)
@@ -382,8 +405,26 @@ func runStream(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRou
 
 	logger.InfofCtx(ctx, "CommandStream open for worker %q \n", workerName)
 
+	if !verified.Load() {
+		go func() {
+			if err := verifyControlPlane(ctx, pr); err != nil {
+				cancel(err)
+
+				return
+			}
+
+			verified.Store(true)
+		}()
+	}
+
 	// recvLoop owns all subsequent stream.Send calls (results + heartbeats).
-	return recvLoop(ctx, rt, pr, stream, workerName)
+	err = recvLoop(ctx, rt, pr, stream, workerName)
+
+	if cause := context.Cause(ctx); errors.Is(cause, errJoinCheck) {
+		return cause
+	}
+
+	return err
 }
 
 // recvLoop reads Commands from the gateway stream and dispatches each one in

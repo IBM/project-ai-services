@@ -146,6 +146,9 @@ const (
 const (
 	// WorkerJoinErr is the error log message emitted by the worker container when it fails to establish a gRPC stream connection to the gateway.
 	WorkerJoinErr = "failed to join the worker"
-	// WorkerJoinSuccess is the log message emitted by the worker container once the gRPC CommandStream is open.
-	WorkerJoinSuccess = "Opening CommandStream for worker"
+	// WorkerJoinSuccess is the log message emitted by the worker container once the join check has
+	// passed: the control plane reached this worker's ingress and this worker reached LiteLLM through
+	// its egress route. It is not logged when the stream merely opens, because the control plane can
+	// still reject the worker after that.
+	WorkerJoinSuccess = "Connectivity with the control plane verified"
 )

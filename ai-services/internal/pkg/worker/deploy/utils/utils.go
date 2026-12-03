@@ -16,8 +16,10 @@ const (
 	// the worker to either connect successfully or emit an error.
 	logPollInterval = 3 * time.Second
 	// logPollTimeout is the maximum time we wait for the worker container to
-	// emit a join-error log before declaring it healthy.
-	logPollTimeout = 120 * time.Second
+	// emit a join-error log before declaring it healthy. It must outlast the join
+	// checks: the control plane waits up to 90s for the worker's ingress, then the
+	// worker waits up to 150s for LiteLLM.
+	logPollTimeout = 5 * time.Minute
 )
 
 // CheckWorkerContainerLogs polls worker pod logs until the worker container
