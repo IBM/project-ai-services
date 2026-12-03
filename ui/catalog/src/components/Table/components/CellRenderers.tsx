@@ -1,13 +1,27 @@
 import React from "react";
 import { Link, OverflowMenu, OverflowMenuItem } from "@carbon/react";
 import { ErrorFilled, InProgress, Delete } from "@carbon/icons-react";
-import StatusTag from "@/components/StatusTag";
+import StatusTag, {
+  type StatusTone,
+  type StatusTagConfig,
+} from "@/components/StatusTag";
 import sharedStyles from "@/components/Table/table.shared.module.scss";
 
 export interface SharedCellRendererProps {
   value: unknown;
   rowId: string;
-  rowData?: { status?: string };
+  rowData?: {
+    status?: string;
+    tone?: StatusTone;
+    status_tone?: StatusTone;
+    statusMap?: Record<string, StatusTone | StatusTagConfig>;
+    [key: string]: unknown;
+  };
+}
+
+export interface StatusCellProps extends SharedCellRendererProps {
+  statusMap?: Record<string, StatusTone | StatusTagConfig>;
+  tone?: StatusTone;
 }
 
 export interface ActionCellProps {
@@ -38,8 +52,24 @@ export interface NameCellProps {
   isLinkEnabled?: boolean;
 }
 
-export const StatusCell = ({ value }: SharedCellRendererProps) => (
-  <StatusTag status={String(value)} />
+export const StatusCell = ({
+  value,
+  rowData,
+  statusMap,
+  tone,
+}: StatusCellProps) => (
+  <StatusTag
+    status={String(value)}
+    tone={
+      tone ??
+      ((rowData?.tone ?? rowData?.status_tone) as StatusTone | undefined)
+    }
+    statusMap={
+      statusMap ??
+      (rowData?.statusMap as
+        Record<string, StatusTone | StatusTagConfig> | undefined)
+    }
+  />
 );
 
 export interface MessageCellProps extends SharedCellRendererProps {

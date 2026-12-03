@@ -7,140 +7,166 @@ import {
 } from "@carbon/icons-react";
 import styles from "./StatusTag.module.scss";
 
-const STATUS_CONFIG = {
-  Initializing: {
-    tagType: "blue" as const,
-    icon: InProgress,
-    className: styles.statusTagInfo,
-  },
-  Downloading: {
-    tagType: "blue" as const,
-    icon: InProgress,
-    className: styles.statusTagInfo,
-  },
-  Deploying: {
-    tagType: "blue" as const,
-    icon: InProgress,
-    className: styles.statusTagInfo,
-  },
-  Deleting: {
-    tagType: "blue" as const,
-    icon: InProgress,
-    className: styles.statusTagInfo,
-  },
-  Running: {
-    tagType: "green" as const,
+export type StatusTone =
+  "success" | "error" | "info" | "in_progress" | "inProgress" | "secondary";
+
+export type TagType =
+  | "red"
+  | "magenta"
+  | "purple"
+  | "blue"
+  | "cyan"
+  | "teal"
+  | "green"
+  | "gray"
+  | "cool-gray"
+  | "warm-gray"
+  | "high-contrast"
+  | "outline";
+
+export interface StatusTagConfig {
+  tagType: TagType;
+  icon: React.ComponentType<{ size?: number; className?: string }>;
+  className: string;
+}
+
+// Tone-to-visual mapping for tag colors, icons, and CSS classes
+export const TONE_CONFIG: Record<StatusTone, StatusTagConfig> = {
+  success: {
+    tagType: "green",
     icon: CheckmarkFilled,
     className: styles.statusTagSuccess,
   },
-  Error: {
-    tagType: "red" as const,
+  error: {
+    tagType: "red",
     icon: ErrorFilled,
     className: styles.statusTagError,
   },
-  // ── Data source connector statuses ──────────────────────────────────────────
-  connected: {
-    tagType: "green" as const,
-    icon: CheckmarkFilled,
-    className: styles.statusTagSuccess,
-  },
-  offline: {
-    tagType: "red" as const,
-    icon: ErrorFilled,
-    className: styles.statusTagError,
-  },
-  // ── Worker statuses ──────────────────────────────────────────────────────────
-  ready: {
-    tagType: "green" as const,
-    icon: CheckmarkFilled,
-    className: styles.statusTagSuccess,
-  },
-  pending: {
-    tagType: "blue" as const,
+  info: {
+    tagType: "blue",
     icon: InProgress,
     className: styles.statusTagInfo,
   },
-  disconnected: {
-    tagType: "red" as const,
-    icon: ErrorFilled,
-    className: styles.statusTagError,
-  },
-  // ── Application datasource statuses ─────────────────────────────────────────
-  "up to date": {
-    tagType: "green" as const,
-    icon: CheckmarkFilled,
-    className: styles.statusTagSuccess,
-  },
-  "out of sync": {
-    tagType: "red" as const,
-    icon: ErrorFilled,
-    className: styles.statusTagError,
-  },
-  syncing: {
-    tagType: "blue" as const,
+  in_progress: {
+    tagType: "blue",
     icon: InProgress,
     className: styles.statusTagInfo,
   },
-  // The backend API filters out "delete pending" rows before they reach the UI.
-  // Kept as a fallback.
-  "delete pending": {
-    tagType: "blue" as const,
+  inProgress: {
+    tagType: "blue",
     icon: InProgress,
     className: styles.statusTagInfo,
   },
-  // Service pod was unreachable when the catalog last attempted to fetch sync state
-  unknown: {
-    tagType: "gray" as const,
-    icon: ErrorFilled,
+  secondary: {
+    tagType: "gray",
+    icon: PauseOutline,
     className: styles.statusTagSecondary,
   },
-  // ── Model training statuses (forwarded by the service in upper case) ────────
-  accepted: {
-    tagType: "blue" as const,
-    icon: InProgress,
-    className: styles.statusTagInfo,
-  },
-  training: {
-    tagType: "blue" as const,
-    icon: InProgress,
-    className: styles.statusTagInfo,
-  },
-  trained: {
-    tagType: "green" as const,
-    icon: CheckmarkFilled,
-    className: styles.statusTagSuccess,
-  },
-  failed: {
-    tagType: "red" as const,
-    icon: ErrorFilled,
-    className: styles.statusTagError,
-  },
-} as const;
+};
 
-const DEFAULT_STATUS_CONFIG = {
-  tagType: "gray" as const,
+// Fallback configuration for unknown statuses
+export const DEFAULT_STATUS_CONFIG: StatusTagConfig = {
+  tagType: "gray",
   icon: PauseOutline,
   className: styles.statusTagSecondary,
-} as const;
+};
 
-interface StatusTagProps {
+// Default mapping from common status names to visual tones or specific configs
+export const DEFAULT_STATUS_MAP: Record<string, StatusTone | StatusTagConfig> =
+  {
+    // Deployment statuses
+    initializing: "info",
+    downloading: "info",
+    deploying: "info",
+    deleting: "info",
+    running: "success",
+    error: "error",
+    // Data source connector statuses
+    connected: "success",
+    offline: "error",
+    // Worker statuses
+    ready: "success",
+    pending: "info",
+    disconnected: "error",
+    // Application datasource statuses
+    "up to date": "success",
+    "out of sync": "error",
+    syncing: "info",
+    "delete pending": "info",
+    // Service pod was unreachable when the catalog last attempted to fetch sync state
+    unknown: {
+      tagType: "gray",
+      icon: ErrorFilled,
+      className: styles.statusTagSecondary,
+    },
+    // Model training statuses (forwarded by services)
+    accepted: "info",
+    training: "info",
+    trained: "success",
+    failed: "error",
+  };
+
+export interface StatusTagProps {
   status: string;
+  tone?: StatusTone;
+  statusMap?: Record<string, StatusTone | StatusTagConfig>;
   className?: string;
 }
 
-// Services may forward statuses in capitals (e.g. "TRAINED"); show them as "Trained"
+// Resolves tagType, icon, and className based on tone, override statusMap, and default mappings
+const resolveStatusConfig = (
+  status: string,
+  tone?: StatusTone,
+  statusMap?: Record<string, StatusTone | StatusTagConfig>,
+): StatusTagConfig => {
+  if (tone && TONE_CONFIG[tone]) {
+    return TONE_CONFIG[tone];
+  }
+
+  const normalized = status.toLowerCase();
+
+  if (statusMap) {
+    const override = statusMap[status] ?? statusMap[normalized];
+    if (override) {
+      if (typeof override === "string" && TONE_CONFIG[override as StatusTone]) {
+        return TONE_CONFIG[override as StatusTone];
+      }
+      if (typeof override === "object") {
+        return override;
+      }
+    }
+  }
+
+  if (TONE_CONFIG[normalized as StatusTone]) {
+    return TONE_CONFIG[normalized as StatusTone];
+  }
+
+  const defaultEntry =
+    DEFAULT_STATUS_MAP[status] ?? DEFAULT_STATUS_MAP[normalized];
+  if (defaultEntry) {
+    if (
+      typeof defaultEntry === "string" &&
+      TONE_CONFIG[defaultEntry as StatusTone]
+    ) {
+      return TONE_CONFIG[defaultEntry as StatusTone];
+    }
+    if (typeof defaultEntry === "object") {
+      return defaultEntry;
+    }
+  }
+
+  return DEFAULT_STATUS_CONFIG;
+};
+
+// Formats an all-uppercase status string to title case (e.g. "TRAINED" -> "Trained")
 const toDisplayStatus = (status: string): string =>
   status.length > 1 && status === status.toUpperCase()
     ? status.charAt(0) + status.slice(1).toLowerCase()
     : status;
 
 // Renders a status as a colour-coded Carbon tag with an icon
-const StatusTag = ({ status, className }: StatusTagProps) => {
-  // Exact match first; services may forward the same status in a different case
-  const config =
-    STATUS_CONFIG[status as keyof typeof STATUS_CONFIG] ??
-    STATUS_CONFIG[status.toLowerCase() as keyof typeof STATUS_CONFIG] ??
-    DEFAULT_STATUS_CONFIG;
+const StatusTag = ({ status, tone, statusMap, className }: StatusTagProps) => {
+  const config = resolveStatusConfig(status, tone, statusMap);
 
   return (
     <Tag
