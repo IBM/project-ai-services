@@ -1,14 +1,17 @@
 package model
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 
 	catalogClient "github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
 	cliUtils "github.com/project-ai-services/ai-services/internal/pkg/cli/utils"
@@ -31,6 +34,7 @@ type registerOptions struct {
 	deploymentType string
 	worker         string
 	apiKey         string
+	promptAPIKey   bool
 	rawParams      []string
 }
 
@@ -52,6 +56,14 @@ Arguments:
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmd.SilenceUsage = true
 			opts.name = args[0]
+
+			if opts.promptAPIKey {
+				key, err := readAPIKey()
+				if err != nil {
+					return err
+				}
+				opts.apiKey = key
+			}
 
 			return runRegister(cmd.Context(), opts)
 		},
@@ -77,12 +89,21 @@ func registerExamples() string {
     --model ibm-granite/granite-embedding-125m-english \
     --profile standard
 
-  # Register a remote WatsonX LLM connector
+  # Register a remote WatsonX LLM connector (API key is prompted securely)
   ai-services model register prod-watsonx \
     --deployment-type remote \
     --type llm \
     --provider watsonx \
-    --api-key sk-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx \
+    --api-key \
+    --params api_base=https://us-south.ml.cloud.ibm.com,project_id=my-project-id \
+    --model ibm/granite-4-h-small
+
+  # Register a remote model with the API key piped via stdin (not recorded in shell history)
+  echo "$MY_API_KEY" | ai-services model register prod-watsonx \
+    --deployment-type remote \
+    --type llm \
+    --provider watsonx \
+    --api-key \
     --params api_base=https://us-south.ml.cloud.ibm.com,project_id=my-project-id \
     --model ibm/granite-4-h-small
 
@@ -102,12 +123,43 @@ func initRegisterFlags(cmd *cobra.Command, opts *registerOptions) {
 	cmd.Flags().StringVar(&opts.profile, "profile", "", "Hardware profile ID (e.g. compact-4k) — optional, local models only")
 	cmd.Flags().StringVar(&opts.deploymentType, "deployment-type", "", "Deployment type: local, remote (default: local or inferred from provider)")
 	cmd.Flags().StringVar(&opts.worker, "worker", "", "Target worker name to deploy to (optional, local models only)")
-	cmd.Flags().StringVar(&opts.apiKey, "api-key", "", "API key for model authentication (optional)")
+	cmd.Flags().BoolVar(&opts.promptAPIKey, "api-key", false,
+		"Provide an API key for model authentication (optional); prompted securely, or read from stdin when piped")
 	cmd.Flags().StringSliceVar(&opts.rawParams, "params", []string{}, "Inline key=value pairs for provider-specific config")
 
 	_ = cmd.MarkFlagRequired("type")
 	_ = cmd.MarkFlagRequired("provider")
 	_ = cmd.MarkFlagRequired("model")
+}
+
+// readAPIKey reads the API key from a secure terminal prompt, or from the first
+// line of stdin when it is piped. Returns an error if the key is empty.
+func readAPIKey() (string, error) {
+	var key string
+
+	if term.IsTerminal(int(os.Stdin.Fd())) {
+		fmt.Fprint(os.Stderr, "API key: ")
+		b, err := term.ReadPassword(int(os.Stdin.Fd()))
+		fmt.Fprintln(os.Stderr) // newline after hidden input
+		if err != nil {
+			return "", fmt.Errorf("read API key: %w", err)
+		}
+		key = strings.TrimSpace(string(b))
+	} else {
+		scanner := bufio.NewScanner(os.Stdin)
+		if scanner.Scan() {
+			key = strings.TrimSpace(scanner.Text())
+		}
+		if err := scanner.Err(); err != nil {
+			return "", fmt.Errorf("read API key from stdin: %w", err)
+		}
+	}
+
+	if key == "" {
+		return "", errors.New("API key must not be empty")
+	}
+
+	return key, nil
 }
 
 func runRegister(ctx context.Context, opts registerOptions) error {
