@@ -87,7 +87,7 @@ func (h *DatasourceHandler) CreateDatasource(c *gin.Context) {
 // GetDatasource godoc
 //
 //	@Summary		Get a single datasource connector
-//	@Description	Returns the full details of a datasource connector including non-sensitive metadata and the list of connected services enriched with live sync state from each service's Digitize pod.
+//	@Description	Returns the full details of a datasource connector including non-sensitive metadata and the list of connected services enriched with live sync state from each service's pod.
 //	@Tags			Datasources
 //	@Produce		json
 //	@Security		BearerAuth
@@ -402,7 +402,7 @@ func (h *DatasourceHandler) UpdateDatasource(c *gin.Context) {
 // ListApplicationDatasources godoc
 //
 //	@Summary		List application datasources
-//	@Description	Returns a paginated list of datasource connectors linked to the given application, enriched with live sync state (status, files, last_sync, message) from each connector's Digitize pod.
+//	@Description	Returns a paginated list of datasource connectors linked to the given application, enriched with live sync state (status, message and service-specific service_details) from each connector's service pod.
 //	@Tags			Applications
 //	@Produce		json
 //	@Security		BearerAuth
@@ -510,7 +510,7 @@ func (h *DatasourceHandler) ConnectDatasourcesToApplication(c *gin.Context) {
 		return
 	}
 
-	resp, err := h.datasourceSvc.ConnectDatasourcesToApplication(c.Request.Context(), applicationID, userID, datasourceIDs, catalogtypes.EnforceAllowConnect)
+	resp, err := h.datasourceSvc.ConnectDatasourcesToApplication(c.Request.Context(), applicationID, userID, datasourceIDs, catalogtypes.EnforceAllowConnect, nil)
 	if err != nil {
 		if valErr, ok := err.(*repository.ValidationError); ok {
 			c.JSON(valErr.Code, ErrorResponse{Error: valErr.Message})
@@ -555,7 +555,7 @@ func parseDatasourceIDs(ids []string) ([]uuid.UUID, error) {
 // GetApplicationDatasource godoc
 //
 //	@Summary		Get datasource status for an application
-//	@Description	Returns the catalog identity and live sync state of a datasource connected to the given application. Sync fields are sourced from the linked service and degrade gracefully to sync_status "unknown" when the service is unreachable.
+//	@Description	Returns the catalog identity and live sync state of a datasource connected to the given application. Live sync state is returned under sync_details, sourced from the linked service, and degrades gracefully to status "unknown" when the service is unreachable.
 //	@Tags			Datasources
 //	@Produce		json
 //	@Security		BearerAuth

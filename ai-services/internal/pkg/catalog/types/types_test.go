@@ -175,6 +175,51 @@ datasource:
 		svc.Datasource.SupportedProviders[1] != "file_system" {
 		t.Errorf("Unexpected SupportedProviders: %v", svc.Datasource.SupportedProviders)
 	}
+	if svc.Datasource.IncludeServiceSettings {
+		t.Errorf("Expected IncludeServiceSettings to default to false")
+	}
+
+	yamlWithServiceSettings := `
+id: forecast
+name: Forecast
+type: service
+datasource:
+  required: true
+  include_service_settings: true
+`
+	var forecastSvc Service
+	if err := yaml.Unmarshal([]byte(yamlWithServiceSettings), &forecastSvc); err != nil {
+		t.Fatalf("Failed to unmarshal YAML with include_service_settings: %v", err)
+	}
+
+	if forecastSvc.Datasource == nil || !forecastSvc.Datasource.IncludeServiceSettings {
+		t.Errorf("Expected IncludeServiceSettings to be true")
+	}
+	if forecastSvc.Datasource.UI != nil {
+		t.Errorf("Expected UI to default to nil")
+	}
+
+	yamlWithUI := `
+id: forecast
+name: Forecast
+type: service
+datasource:
+  ui:
+    source_card_title: "Train model"
+    details_tab_label: "Forecast model"
+`
+	var uiSvc Service
+	if err := yaml.Unmarshal([]byte(yamlWithUI), &uiSvc); err != nil {
+		t.Fatalf("Failed to unmarshal YAML with datasource ui: %v", err)
+	}
+
+	ui := uiSvc.Datasource.UI
+	if len(ui) != 2 || ui["source_card_title"] != "Train model" || ui["details_tab_label"] != "Forecast model" {
+		t.Errorf("Unexpected datasource ui: %v", ui)
+	}
+	if got := uiSvc.Datasource.ResolveDefaults().UI; len(got) != 2 {
+		t.Errorf("Expected ResolveDefaults to preserve UI, got %v", got)
+	}
 
 	yamlWithoutDatasource := `
 id: chat
