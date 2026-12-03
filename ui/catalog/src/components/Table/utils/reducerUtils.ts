@@ -174,6 +174,8 @@ export function showError(payload: {
   | "toastOpen"
   | "isDeleting"
   | "hasError"
+  | "isDeleteDialogOpen"
+  | "confirmValue"
 > {
   return {
     deleteErrorMessage: payload.message,
@@ -181,6 +183,8 @@ export function showError(payload: {
     toastOpen: true,
     isDeleting: false,
     hasError: true,
+    isDeleteDialogOpen: false,
+    confirmValue: "",
   };
 }
 

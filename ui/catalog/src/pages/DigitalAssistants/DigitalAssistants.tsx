@@ -462,11 +462,12 @@ const DigitalAssistantsPage = () => {
         onDeleteErrorRetry={async () => {
           const currentRowId = state.selectedRowId;
           dispatch({ type: "SHARED_HIDE_ERROR" });
-          dispatch({
-            type: "SHARED_SET_SELECTED_ROW_ID",
-            payload: currentRowId,
-          });
-          await handleDelete();
+          if (currentRowId) {
+            dispatch({
+              type: "SHARED_OPEN_DELETE_DIALOG",
+              payload: currentRowId,
+            });
+          }
         }}
         // Export toast
         exportToastOpen={state.exportToastOpen}

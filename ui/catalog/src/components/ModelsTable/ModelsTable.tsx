@@ -533,11 +533,9 @@ const ModelsTable = ({
         onDeleteErrorRetry={async () => {
           const currentRowId = state.selectedRowId;
           dispatch({ type: "SHARED_HIDE_ERROR" });
-          dispatch({
-            type: "SHARED_SET_SELECTED_ROW_ID",
-            payload: currentRowId,
-          });
-          await handleDelete();
+          if (currentRowId) {
+            await handleDeleteClick(currentRowId);
+          }
         }}
         exportToastOpen={state.exportToastOpen}
         exportToastKind={state.exportToastKind}
@@ -764,7 +762,7 @@ const ModelsTable = ({
               isDeleting={state.isDeleting}
               itemName={selectedItemName}
               confirmValue={state.confirmValue}
-              modalLabel="Delete model instance"
+              modalLabel={`Delete ${selectedItemName}`}
               modalHeading="Delete model"
               primaryButtonLabel="Delete"
               primaryButtonLoadingLabel="Deleting..."

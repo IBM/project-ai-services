@@ -222,7 +222,6 @@ const WorkerResourcesTable = ({
         type: "SHARED_SHOW_ERROR",
         payload: { message, rowName },
       });
-      dispatch({ type: "SHARED_CLOSE_DELETE_DIALOG" });
     }
   }, [state.selectedRowId, state.rowsData, loadWorkers]);
 
@@ -316,7 +315,16 @@ const WorkerResourcesTable = ({
         deleteErrorMessage={state.deleteErrorMessage}
         entityLabel="worker resource"
         onDeleteErrorClose={() => dispatch({ type: "SHARED_HIDE_ERROR" })}
-        onDeleteErrorRetry={handleDeregister}
+        onDeleteErrorRetry={async () => {
+          const currentRowId = state.selectedRowId;
+          dispatch({ type: "SHARED_HIDE_ERROR" });
+          if (currentRowId) {
+            dispatch({
+              type: "SHARED_OPEN_DELETE_DIALOG",
+              payload: currentRowId,
+            });
+          }
+        }}
         exportToastOpen={state.exportToastOpen}
         exportToastKind={state.exportToastKind}
         exportToastMessage={state.exportToastMessage}

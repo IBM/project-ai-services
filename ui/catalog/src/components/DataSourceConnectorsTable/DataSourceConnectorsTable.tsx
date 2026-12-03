@@ -244,7 +244,6 @@ const DataSourceConnectorsTable = ({
     }
 
     dispatch({ type: "SHARED_SET_DELETING", payload: true });
-    dispatch({ type: ACTION_TYPES.SET_MODAL_DELETE_ERROR, payload: "" });
 
     try {
       await deleteDataSourceConnector(state.selectedRowId);
@@ -253,7 +252,12 @@ const DataSourceConnectorsTable = ({
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : "Failed to remove data source";
-      dispatch({ type: ACTION_TYPES.SET_MODAL_DELETE_ERROR, payload: msg });
+      const name =
+        state.rowsData.find((r) => r.id === state.selectedRowId)?.name ?? "";
+      dispatch({
+        type: "SHARED_SHOW_ERROR",
+        payload: { message: msg, rowName: name },
+      });
     } finally {
       dispatch({ type: "SHARED_SET_DELETING", payload: false });
     }
@@ -326,7 +330,16 @@ const DataSourceConnectorsTable = ({
         deleteErrorMessage={state.deleteErrorMessage}
         entityLabel="data source connector"
         onDeleteErrorClose={() => dispatch({ type: "SHARED_HIDE_ERROR" })}
-        onDeleteErrorRetry={handleDelete}
+        onDeleteErrorRetry={async () => {
+          const currentRowId = state.selectedRowId;
+          dispatch({ type: "SHARED_HIDE_ERROR" });
+          if (currentRowId) {
+            dispatch({
+              type: "SHARED_OPEN_DELETE_DIALOG",
+              payload: currentRowId,
+            });
+          }
+        }}
         exportToastOpen={state.exportToastOpen}
         exportToastKind={state.exportToastKind}
         exportToastMessage={state.exportToastMessage}
@@ -500,7 +513,6 @@ const DataSourceConnectorsTable = ({
               modalHeading="Remove data source"
               primaryButtonLabel="Remove"
               primaryButtonLoadingLabel="Removing..."
-              errorNotificationTitle="Removal failed:"
               showInfoNotification
               warningText="Removing this data source will stop future syncing and ingestion, permanently delete indexed data from each connected vector store."
               confirmValue={state.confirmValue}
@@ -510,15 +522,8 @@ const DataSourceConnectorsTable = ({
                   payload: value,
                 })
               }
-              errorMessage={state.modalDeleteError}
               onConfirm={() => void handleDelete()}
-              onClose={() => {
-                dispatch({ type: "SHARED_CLOSE_DELETE_DIALOG" });
-                dispatch({
-                  type: ACTION_TYPES.SET_MODAL_DELETE_ERROR,
-                  payload: "",
-                });
-              }}
+              onClose={() => dispatch({ type: "SHARED_CLOSE_DELETE_DIALOG" })}
             />
 
             {/* Export modal */}
