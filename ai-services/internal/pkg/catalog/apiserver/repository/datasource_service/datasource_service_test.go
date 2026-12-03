@@ -2,6 +2,7 @@ package datasourceservice
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"slices"
 	"testing"
@@ -324,4 +325,72 @@ func TestCountDatasourceConnectors_MixedTypes(t *testing.T) {
 
 	assert.Equal(t, 2, got)
 	assert.Equal(t, 0, validators.CountDatasourceConnectors(slices.Values([]string(nil)), identity))
+}
+
+func TestServiceSettingsByCatalogID(t *testing.T) {
+	svc := newAllowFlagTestService(t)
+	params := apimodels.ServiceParams{
+		"forecast":    {"table": "sales"},
+		"digitize":    {"foo": "bar"},
+		"nonexistent": {"x": "y"},
+	}
+
+	tests := []struct {
+		name   string
+		rows   []dbrepo.LinkedServiceRow
+		params apimodels.ServiceParams
+		want   apimodels.ServiceParams
+	}{
+		{
+			name:   "flag on: params are forwarded",
+			rows:   []dbrepo.LinkedServiceRow{{ServiceCatalogID: "forecast"}},
+			params: params,
+			want:   apimodels.ServiceParams{"forecast": {"table": "sales"}},
+		},
+		{
+			name:   "flag off: params are not forwarded",
+			rows:   []dbrepo.LinkedServiceRow{{ServiceCatalogID: "digitize"}},
+			params: params,
+			want:   apimodels.ServiceParams{},
+		},
+		{
+			name:   "empty params for a flagged service",
+			rows:   []dbrepo.LinkedServiceRow{{ServiceCatalogID: "forecast"}},
+			params: apimodels.ServiceParams{"forecast": {}},
+			want:   apimodels.ServiceParams{},
+		},
+		{
+			name:   "nil params",
+			rows:   []dbrepo.LinkedServiceRow{{ServiceCatalogID: "forecast"}},
+			params: nil,
+			want:   apimodels.ServiceParams{},
+		},
+		{
+			name:   "LoadService error skips that service only",
+			rows:   []dbrepo.LinkedServiceRow{{ServiceCatalogID: "nonexistent"}, {ServiceCatalogID: "forecast"}},
+			params: params,
+			want:   apimodels.ServiceParams{"forecast": {"table": "sales"}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, svc.serviceSettingsByCatalogID(context.Background(), tt.rows, tt.params))
+		})
+	}
+}
+
+func TestServiceSettingsByCatalogID_DigitizeRequestHasNoServiceSettings(t *testing.T) {
+	svc := newAllowFlagTestService(t)
+	rows := []dbrepo.LinkedServiceRow{{ServiceCatalogID: "digitize"}}
+
+	settings := svc.serviceSettingsByCatalogID(context.Background(), rows, apimodels.ServiceParams{"digitize": {"foo": "bar"}})
+
+	body, err := json.Marshal(apimodels.ConnectDatasourceRequest{
+		ID:                "1",
+		ConnectionDetails: map[string]any{},
+		ServiceSettings:   settings["digitize"],
+	})
+	require.NoError(t, err)
+	assert.NotContains(t, string(body), "service_settings")
 }

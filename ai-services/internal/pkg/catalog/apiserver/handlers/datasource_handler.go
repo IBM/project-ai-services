@@ -87,7 +87,7 @@ func (h *DatasourceHandler) CreateDatasource(c *gin.Context) {
 // GetDatasource godoc
 //
 //	@Summary		Get a single datasource connector
-//	@Description	Returns the full details of a datasource connector including non-sensitive metadata and the list of connected services enriched with live sync state from each service's Digitize pod.
+//	@Description	Returns the full details of a datasource connector including non-sensitive metadata and the list of connected services enriched with live sync state from each service's pod.
 //	@Tags			Datasources
 //	@Produce		json
 //	@Security		BearerAuth
@@ -333,7 +333,7 @@ func (h *DatasourceHandler) UpdateDatasource(c *gin.Context) {
 // ListApplicationDatasources godoc
 //
 //	@Summary		List application datasources
-//	@Description	Returns a paginated list of datasource connectors linked to the given application, enriched with live sync state (status, files, last_sync, message) from each connector's Digitize pod.
+//	@Description	Returns a paginated list of datasource connectors linked to the given application, enriched with live sync state (status, message and service-specific service_details) from each connector's service pod.
 //	@Tags			Applications
 //	@Produce		json
 //	@Security		BearerAuth

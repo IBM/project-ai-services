@@ -369,7 +369,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns a paginated list of datasource connectors linked to the given application, enriched with live sync state (status, files, last_sync, message) from each connector's Digitize pod.",
+                "description": "Returns a paginated list of datasource connectors linked to the given application, enriched with live sync state (status, message and service-specific service_details) from each connector's service pod.",
                 "produces": [
                     "application/json"
                 ],
@@ -2149,7 +2149,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns the full details of a datasource connector including non-sensitive metadata and the list of connected services enriched with live sync state from each service's Digitize pod.",
+                "description": "Returns the full details of a datasource connector including non-sensitive metadata and the list of connected services enriched with live sync state from each service's pod.",
                 "produces": [
                     "application/json"
                 ],
@@ -4330,11 +4330,6 @@
         "github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_models.ServiceSyncDetails": {
             "type": "object",
             "properties": {
-                "details": {
-                    "description": "Details holds the service-specific fields returned by the service, forwarded as-is\n(e.g. last_sync_at and total_files for Digitize; last_trained_at and table for Forecast).",
-                    "type": "object",
-                    "additionalProperties": {}
-                },
                 "err_msg": {
                     "description": "ErrMsg is populated when the connected service was unreachable or returned an error.\nOmitted from the JSON response when empty (i.e. when the service was reachable).",
                     "type": "string"
@@ -4342,6 +4337,11 @@
                 "message": {
                     "description": "Message contains the current status and phase description from the connector\n(e.g. \"x new files found\", \"Processing x/y files\", or error details).\nOmitted when empty.",
                     "type": "string"
+                },
+                "service_details": {
+                    "description": "ServiceDetails holds the service-specific fields returned by the service, forwarded as-is\n(e.g. last_sync_at and total_files for Digitize; last_trained_at and table for Forecast).",
+                    "type": "object",
+                    "additionalProperties": {}
                 },
                 "sync_status": {
                     "description": "SyncStatus is the current sync state from the service. Set to \"unknown\" when unreachable.",
@@ -4860,6 +4860,13 @@
                     "description": "SupportedProviders is the list of datasource provider IDs that this service accepts (e.g. \"s3\", \"filesystem\").\nWhen empty, all providers are accepted.",
                     "type": "array",
                     "items": {
+                        "type": "string"
+                    }
+                },
+                "ui": {
+                    "description": "UI maps UI text keys to override values for the default datasource texts (e.g. \"source_card_title\").\nIt is passed to the UI as-is; keys the UI does not know are ignored.",
+                    "type": "object",
+                    "additionalProperties": {
                         "type": "string"
                     }
                 }

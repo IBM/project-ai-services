@@ -148,3 +148,14 @@ func TestRevokeGatewayKeys(t *testing.T) {
 		require.NoError(t, s.revokeGatewayKeys(t.Context(), appID, ids))
 	})
 }
+
+func TestCollectServiceParams(t *testing.T) {
+	services := []apimodels.Service{
+		{CatalogID: "forecast", Params: map[string]any{"table": "sales"}},
+		{CatalogID: "digitize", Params: map[string]any{}},
+		{CatalogID: "summarize"},
+	}
+
+	assert.Equal(t, apimodels.ServiceParams{"forecast": {"table": "sales"}}, collectServiceParams(services))
+	assert.Empty(t, collectServiceParams(nil))
+}

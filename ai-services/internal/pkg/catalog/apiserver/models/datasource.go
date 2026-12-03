@@ -142,9 +142,9 @@ type ServiceSyncDetails struct {
 	// (e.g. "x new files found", "Processing x/y files", or error details).
 	// Omitted when empty.
 	Message string `json:"message,omitempty"`
-	// Details holds the service-specific fields returned by the service, forwarded as-is
+	// ServiceDetails holds the service-specific fields returned by the service, forwarded as-is
 	// (e.g. last_sync_at and total_files for Digitize; last_trained_at and table for Forecast).
-	Details map[string]any `json:"details,omitempty"`
+	ServiceDetails map[string]any `json:"service_details,omitempty"`
 	// ErrMsg is populated when the connected service was unreachable or returned an error.
 	// Omitted from the JSON response when empty (i.e. when the service was reachable).
 	ErrMsg string `json:"err_msg,omitempty"`
@@ -155,7 +155,7 @@ type ServiceSyncDetails struct {
 // Catalog identity fields (id, name, status, provider) are sourced from the connectors
 // table; live sync fields are nested under service_details and sourced from the linked
 // service. When the service is unreachable, service_details degrades gracefully:
-// sync_status = "unknown", all numeric/timestamp fields = null, err_msg populated.
+// sync_status = "unknown", err_msg populated and no service-specific fields are returned.
 type GetApplicationDatasourceResponse struct {
 	// ID is the UUID of the datasource connector.
 	ID string `json:"id"`
@@ -172,32 +172,26 @@ type GetApplicationDatasourceResponse struct {
 }
 
 // ConnectorItem is one entry returned by GET /v1/connectors on the service pod.
-// Message carries all status phases and error details; the separate error field has been
-// removed from the downstream API.
+// It is the connector's ID plus the sync state shared with GET /v1/connectors/{id}.
 type ConnectorItem struct {
-	ID         string `json:"id"`
-	SyncStatus string `json:"status"`
-	Message    string `json:"message,omitempty"`
-	// ServiceDetails holds all other fields returned by the service, as-is.
-	ServiceDetails map[string]any `json:"-"`
+	ID string `json:"id"`
+	ConnectorSyncState
 }
 
-// UnmarshalJSON decodes the typed fields and captures the remaining service-specific fields.
+// UnmarshalJSON decodes the connector ID and delegates the sync state (including the
+// service-specific fields) to ConnectorSyncState.
 func (c *ConnectorItem) UnmarshalJSON(data []byte) error {
-	type plain ConnectorItem
+	var idOnly struct {
+		ID string `json:"id"`
+	}
 
-	if err := json.Unmarshal(data, (*plain)(c)); err != nil {
+	if err := json.Unmarshal(data, &idOnly); err != nil {
 		return err
 	}
 
-	details, err := serviceSpecificFields(data)
-	if err != nil {
-		return err
-	}
+	c.ID = idOnly.ID
 
-	c.ServiceDetails = details
-
-	return nil
+	return c.ConnectorSyncState.UnmarshalJSON(data)
 }
 
 // ConnectedApplicationItem is one entry in the applications array of GetDatasourceResponse and
@@ -323,6 +317,9 @@ type ListApplicationDatasourcesRequest struct {
 	PageSize      int
 	Search        string // Optional: case-insensitive substring search on datasource name
 }
+
+// ServiceParams holds deploy-time service params keyed by service catalog ID.
+type ServiceParams map[string]map[string]any
 
 // ConnectDatasourceRequest is the payload sent to the downstream service pod.
 type ConnectDatasourceRequest struct {

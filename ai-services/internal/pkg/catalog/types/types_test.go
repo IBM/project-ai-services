@@ -195,6 +195,31 @@ datasource:
 	if forecastSvc.Datasource == nil || !forecastSvc.Datasource.IncludeServiceSettings {
 		t.Errorf("Expected IncludeServiceSettings to be true")
 	}
+	if forecastSvc.Datasource.UI != nil {
+		t.Errorf("Expected UI to default to nil")
+	}
+
+	yamlWithUI := `
+id: forecast
+name: Forecast
+type: service
+datasource:
+  ui:
+    source_card_title: "Train model"
+    details_tab_label: "Forecast model"
+`
+	var uiSvc Service
+	if err := yaml.Unmarshal([]byte(yamlWithUI), &uiSvc); err != nil {
+		t.Fatalf("Failed to unmarshal YAML with datasource ui: %v", err)
+	}
+
+	ui := uiSvc.Datasource.UI
+	if len(ui) != 2 || ui["source_card_title"] != "Train model" || ui["details_tab_label"] != "Forecast model" {
+		t.Errorf("Unexpected datasource ui: %v", ui)
+	}
+	if got := uiSvc.Datasource.ResolveDefaults().UI; len(got) != 2 {
+		t.Errorf("Expected ResolveDefaults to preserve UI, got %v", got)
+	}
 
 	yamlWithoutDatasource := `
 id: chat

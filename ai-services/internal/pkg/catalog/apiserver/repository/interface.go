@@ -42,12 +42,12 @@ type DatasourceServiceInterface interface {
 	// running application. policy controls whether the allow_connect catalog flag is enforced:
 	// pass types.EnforceAllowConnect for the HTTP endpoint, types.SkipAllowConnect for the deploy path.
 	// serviceParams holds the deploy-time params keyed by service catalog ID; it may be nil (e.g. post-creation connect).
-	ConnectDatasourcesToApplication(ctx context.Context, applicationID uuid.UUID, userID string, datasourceIDs []uuid.UUID, policy types.ConnectPolicy, serviceParams map[string]map[string]any) (*apimodels.ConnectDatasourcesResponse, error)
+	ConnectDatasourcesToApplication(ctx context.Context, applicationID uuid.UUID, userID string, datasourceIDs []uuid.UUID, policy types.ConnectPolicy, serviceParams apimodels.ServiceParams) (*apimodels.ConnectDatasourcesResponse, error)
 	// DisconnectDatasourcesFromApplication removes a single datasource connector from each
 	// eligible service in a running application and removes the service_dependency record.
 	DisconnectDatasourcesFromApplication(ctx context.Context, applicationID uuid.UUID, userID string, datasourceID uuid.UUID) error
 	// GetDatasource retrieves a single datasource by ID with non-sensitive metadata and
-	// connected services enriched with live sync state from each service's Digitize pod.
+	// connected services enriched with live sync state from each service's pod.
 	// Returns a *ValidationError with code 404 when the connector does not exist.
 	GetDatasource(ctx context.Context, id uuid.UUID) (*apimodels.GetDatasourceResponse, error)
 	// DeleteDatasource removes a datasource connector by ID.
@@ -66,8 +66,8 @@ type DatasourceServiceInterface interface {
 	// the response body contains a non-empty PropagationErrors list.
 	UpdateDatasource(ctx context.Context, id uuid.UUID, req apimodels.UpdateDatasourceRequest) (*apimodels.UpdateDatasourceResponse, error)
 	// ListApplicationDatasources returns a paginated list of datasource connectors linked to
-	// the given application, enriched with live sync state (status, files, last_sync, message)
-	// from each connector's Digitize pod.
+	// the given application, enriched with live sync state (status, message, service_details)
+	// from each connector's service pod.
 	// Returns a *ValidationError with code 404 when the application does not exist.
 	ListApplicationDatasources(ctx context.Context, req apimodels.ListApplicationDatasourcesRequest) (*apimodels.ApplicationDatasourceListResponse, error)
 

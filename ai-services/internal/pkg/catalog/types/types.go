@@ -111,6 +111,9 @@ type DatasourceSettings struct {
 	// IncludeServiceSettings, when true, makes the catalog send the service's deploy-time params
 	// as "service_settings" in the downstream POST /v1/connectors request. Defaults to false.
 	IncludeServiceSettings bool `yaml:"include_service_settings,omitempty" json:"include_service_settings,omitempty"`
+	// UI maps UI text keys to override values for the default datasource texts (e.g. "source_card_title").
+	// It is passed to the UI as-is; keys the UI does not know are ignored.
+	UI map[string]string `yaml:"ui,omitempty" json:"ui,omitempty"`
 }
 
 // CanConnect reports whether datasources may be connected post-application creation.

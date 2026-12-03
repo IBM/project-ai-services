@@ -579,12 +579,6 @@ definitions:
     type: object
   github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_models.ServiceSyncDetails:
     properties:
-      details:
-        additionalProperties: {}
-        description: |-
-          Details holds the service-specific fields returned by the service, forwarded as-is
-          (e.g. last_sync_at and total_files for Digitize; last_trained_at and table for Forecast).
-        type: object
       err_msg:
         description: |-
           ErrMsg is populated when the connected service was unreachable or returned an error.
@@ -596,6 +590,12 @@ definitions:
           (e.g. "x new files found", "Processing x/y files", or error details).
           Omitted when empty.
         type: string
+      service_details:
+        additionalProperties: {}
+        description: |-
+          ServiceDetails holds the service-specific fields returned by the service, forwarded as-is
+          (e.g. last_sync_at and total_files for Digitize; last_trained_at and table for Forecast).
+        type: object
       sync_status:
         description: SyncStatus is the current sync state from the service. Set to
           "unknown" when unreachable.
@@ -964,6 +964,13 @@ definitions:
         items:
           type: string
         type: array
+      ui:
+        additionalProperties:
+          type: string
+        description: |-
+          UI maps UI text keys to override values for the default datasource texts (e.g. "source_card_title").
+          It is passed to the UI as-is; keys the UI does not know are ignored.
+        type: object
     type: object
   github_com_project-ai-services_ai-services_internal_pkg_catalog_types.DependencyReference:
     properties:
@@ -1692,8 +1699,8 @@ paths:
   /applications/{id}/datasources:
     get:
       description: Returns a paginated list of datasource connectors linked to the
-        given application, enriched with live sync state (status, files, last_sync,
-        message) from each connector's Digitize pod.
+        given application, enriched with live sync state (status, message and service-specific
+        service_details) from each connector's service pod.
       parameters:
       - description: Application ID (UUID)
         in: path
@@ -2935,7 +2942,7 @@ paths:
     get:
       description: Returns the full details of a datasource connector including non-sensitive
         metadata and the list of connected services enriched with live sync state
-        from each service's Digitize pod.
+        from each service's pod.
       parameters:
       - description: Datasource UUID
         in: path
