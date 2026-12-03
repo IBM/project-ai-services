@@ -10,6 +10,13 @@ type WorkerConnectionOptions struct {
 	// Token is the single-use bootstrap token issued by
 	// `ai-services catalog worker register`.
 	Token string
+
+	// GatewayFingerprint is the SHA-256 fingerprint of the catalog gateway's
+	// server certificate, issued alongside Token by
+	// `ai-services catalog worker register`. It authenticates the gateway
+	// during first enrollment, before the token is sent. Not needed once the
+	// worker holds valid mTLS credentials.
+	GatewayFingerprint string
 }
 
 // PodmanWorkerOptions carries everything needed to join a worker to the catalog control plane.

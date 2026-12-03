@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog"
 	apimodels "github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/models"
+	appservice "github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/repository/application_service"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/models/deletion"
 	modelsvc "github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/models/deployment"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/models/deployment/types"
@@ -59,6 +60,10 @@ type ModelService struct {
 	psGetter         *ps.StatusGetter
 	deletionPlanner  *deletion.Planner
 	deletionExecutor *deletion.Executor
+	// deployments tracks the in-flight local-model deployments, keyed by component ID, so a
+	// delete that arrives while a model is still Downloading or Deploying can cancel it. It is
+	// the same registry type the application flow uses.
+	deployments *appservice.DeploymentRegistry
 }
 
 // NewModelService creates a new ModelService instance.
@@ -90,6 +95,7 @@ func NewModelService(
 		psGetter:         ps.New(workers),
 		deletionPlanner:  deletion.NewPlanner(catalogProvider, workers),
 		deletionExecutor: deletion.NewExecutor(componentRepo, connectorRepo, litellmClient),
+		deployments:      appservice.NewDeploymentRegistry(),
 	}
 }
 
@@ -126,8 +132,17 @@ func (s *ModelService) createLocalModel(ctx context.Context, req apimodels.Creat
 	}
 
 	// Detach from the request's cancellation (the response is sent before the deployment ends)
-	// while keeping its values, such as the request ID used by the logger.
-	go s.executor.ExecuteLocal(context.WithoutCancel(ctx), plan)
+	// while keeping its values, such as the request ID used by the logger. The context is
+	// registered here, before the goroutine starts, so a delete that arrives right after the
+	// response cannot miss the deployment.
+	deployCtx := s.deployments.Register(context.WithoutCancel(ctx), plan.ComponentID)
+
+	go func() {
+		// Deregister on every exit path (success, failure or panic) so the entry never leaks.
+		defer s.deployments.Deregister(plan.ComponentID)
+
+		s.executor.ExecuteLocal(deployCtx, plan)
+	}()
 
 	return &apimodels.CreateModelResponse{ID: plan.ComponentID.String()}, nil
 }
@@ -295,6 +310,12 @@ func (s *ModelService) deleteLocalModel(ctx context.Context, row *dbrepo.ModelRo
 	if err != nil {
 		return nil, err
 	}
+
+	// Cancel the model's deployment if it is still in progress (a no-op for a model that is
+	// already deployed). This happens after planning, so a request that is rejected does not
+	// interrupt the deployment, and before Deleting is saved, so the cancelled deployment, which
+	// exits without touching the status, cannot overwrite it.
+	s.deployments.Cancel(row.ID)
 
 	if err := s.componentRepo.UpdateStatus(ctx, row.ID, dbmodels.ComponentStatusDeleting, ""); err != nil {
 		return nil, fmt.Errorf("failed to mark component deleting: %w", err)

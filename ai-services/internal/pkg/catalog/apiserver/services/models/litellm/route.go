@@ -34,26 +34,26 @@ type Address struct {
 	PathPrefix string
 }
 
-// GatewayAddress returns where the services of an application on the given runtime reach the
-// gateway.
-//   - OpenShift: the gateway's service, by its cluster-wide name.
-//   - Podman, on the control plane's own worker: the gateway pod, by name.
-//   - Podman, on a remote worker: the worker's own Caddy private egress, which forwards
-//     /litellm over mTLS to the control plane's private ingress (see workerconstants.LiteLLMPathPrefix).
-//     The worker's network cannot resolve the gateway pod, so this is the only way to reach it.
-//
-// TODO(litellm): a remote OpenShift worker has no Caddy to egress through, so its services still
-// get the gateway's cluster-wide service name, which only resolves in the control plane's cluster.
+// GatewayAddress returns where the services of an application on the given runtime reach the gateway:
+//   - Remote worker (OpenShift or Podman): the worker's Caddy private egress forwarding /litellm
+//     over mTLS to the control plane's private ingress.
+//   - Local worker (OpenShift): the gateway service by its cluster-wide DNS name.
+//   - Local worker (Podman): the gateway pod by name.
 func GatewayAddress(runtime runtimeTypes.RuntimeType, remoteWorker bool) Address {
 	switch {
-	case runtime == runtimeTypes.RuntimeTypeOpenShift:
-		return Address{Host: constants.LiteLLMServiceHost, Port: constants.LiteLLMPort}
 	case remoteWorker:
+		host := workerconstants.WorkerCaddyPodName
+		if runtime == runtimeTypes.RuntimeTypeOpenShift {
+			host = workerconstants.OpenShiftCaddyName
+		}
+
 		return Address{
-			Host:       workerconstants.WorkerCaddyPodName,
+			Host:       host,
 			Port:       proxy.PrivateEgressPort,
 			PathPrefix: workerconstants.LiteLLMPathPrefix,
 		}
+	case runtime == runtimeTypes.RuntimeTypeOpenShift:
+		return Address{Host: constants.LiteLLMServiceHost, Port: constants.LiteLLMPort}
 	default:
 		return Address{Host: constants.LiteLLMPodName, Port: constants.LiteLLMPort}
 	}

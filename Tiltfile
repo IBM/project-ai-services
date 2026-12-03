@@ -161,9 +161,13 @@ backend_script = """
     echo "==> Building and running AI Services Catalog Backend..."
     cd ai-services
 
+    # Use the Makefile build tags with CGO disabled (avoids local macOS SDK link failures)
+    BUILDTAGS="$(make -s -pn | sed -n 's/^BUILDTAGS := //p')"
+    export CGO_ENABLED=0
+
     # Ensure database is reachable and run migrations
     echo "==> Running DB migrations..."
-    go run ./cmd/ai-services catalog dbmigrate init \
+    go run -tags "$BUILDTAGS" ./cmd/ai-services catalog dbmigrate init \
         --db-host=localhost \
         --db-port={db_port} \
         --db-user={db_user} \
@@ -199,7 +203,7 @@ backend_script = """
     export WORKER_GATEWAY_PORT="{worker_port}"
     export LOCAL_WORKER="false"
 
-    exec go run ./cmd/ai-services catalog apiserver \
+    exec go run -tags "$BUILDTAGS" ./cmd/ai-services catalog apiserver \
         --port={backend_port} \
         --admin-username={admin_user} \
         --admin-password-hash="{admin_hash}" \
@@ -303,7 +307,8 @@ def worker_script(name, rt, mock, tls_dir):
 
     echo "==> Building ai-services CLI for worker '$NAME'..."
     mkdir -p "$ROOT/.tilt/bin"
-    go build -o "$BIN" ./cmd/ai-services || exit 1
+    BUILDTAGS="$(make -s -pn | sed -n 's/^BUILDTAGS := //p')"
+    CGO_ENABLED=0 go build -tags "$BUILDTAGS" -o "$BIN" ./cmd/ai-services || exit 1
 {env_snippet}
     export AI_SERVICES_SKIP_PLATFORM_CHECK="true"
     export AI_SERVICES_LOG_LEVEL="debug"
@@ -336,12 +341,13 @@ def worker_script(name, rt, mock, tls_dir):
             -d "$(jq -nc --arg n "$NAME" '{{worker_name:$n}}')") || {{ echo "register failed, retrying in 5s..."; sleep 5; continue; }}
         TOKEN=$(echo "$RESP" | jq -r .token)
         GATEWAY=$(echo "$RESP" | jq -r .gateway_address)
+        FINGERPRINT=$(echo "$RESP" | jq -r .gateway_fingerprint)
 
         # Credentials from a previous token are useless after re-registration.
         rm -rf "$WORKER_TLS_DIR"
 
         echo "==> Joining gateway $GATEWAY as '$NAME' (runtime={runtime})..."
-        "$BIN" worker grpcstream "$GATEWAY" --token="$TOKEN" --runtime={runtime}
+        "$BIN" worker grpcstream "$GATEWAY" --token="$TOKEN" --gateway-fingerprint="$FINGERPRINT" --runtime={runtime}
         echo "worker stream exited; re-registering in 5s..."
         sleep 5
     done

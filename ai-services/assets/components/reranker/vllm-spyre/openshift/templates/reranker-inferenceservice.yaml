@@ -17,9 +17,17 @@ spec:
       type: Recreate
     maxReplicas: 1
     minReplicas: 1
+    volumes:
+      - name: shm
+        emptyDir:
+          medium: Memory
+          sizeLimit: {{ .Values.shmSize | quote }}
     model:
       modelFormat:
         name: vLLM
+      volumeMounts:
+        - name: shm
+          mountPath: /dev/shm
       env:
         - name: SENDNN_INFERENCE_WARMUP_BATCH_SIZES
           value: "4"
@@ -29,13 +37,13 @@ spec:
         requests:
           cpu: {{ .Values.resources.requests.cpu | quote }}
           memory: {{ .Values.resources.requests.memory | quote }}
-          ibm.com/spyre_pf: {{ index .Values.resources.requests "ibm.com/spyre_pf" | quote }}
+          ibm.com/spyre_pf: {{ index .Values.resources.accelerators "ibm.com/spyre_pf" | quote }}
         limits:
           cpu: {{ .Values.resources.limits.cpu | quote }}
           memory: {{ .Values.resources.limits.memory | quote }}
-          ibm.com/spyre_pf: {{ index .Values.resources.limits "ibm.com/spyre_pf" | quote }}
+          ibm.com/spyre_pf: {{ index .Values.resources.accelerators "ibm.com/spyre_pf" | quote }}
       runtime: spyre-temp
       storageUri: hf://{{ .Values.model }}
       args:
         - --served-model-name={{ .Values.model }}
-        - -tp 1
+        - --tensor-parallel-size={{ index .Values.resources.accelerators "ibm.com/spyre_pf" }}

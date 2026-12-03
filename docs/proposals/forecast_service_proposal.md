@@ -6,7 +6,7 @@ This document proposes the design and implementation of the **Forecast** microse
 
 Training is triggered by creating a connector. When a user submits a Db2 for i connector on Catalog, Catalog calls `POST /v1/connectors` on this service. The call carries the connection details and the details of the training job: the table, a target column, the input columns, and optionally a validation metric. AutoGluon chooses the algorithm. The service stores the connector and starts its first training.
 
-When the job succeeds, the user calls the **forecast** endpoint (`POST /v1/forecast/{connector_id}`) on the resulting forecaster. Training also runs on a schedule which is provided along with connector details, and each scheduled run trains a new forecaster. A trained forecaster is never updated. Training uses **AutoGluon**. The trained AutoGluon model is exported to **ONNX** and served by **NVIDIA Triton Inference Server** on CPU. Training is asynchronous. Prediction is synchronous and proxied through the service to Triton.
+When the job succeeds, the user calls the **forecast** endpoint (`POST /v1/connectors/{connector_id}/forecasts`) on the resulting forecaster. Training also runs on a schedule which is provided along with connector details, and each scheduled run trains a new forecaster. A trained forecaster is never updated. Training uses **AutoGluon**. The trained AutoGluon model is exported to **ONNX** and served by **NVIDIA Triton Inference Server** on CPU. Training is asynchronous. Prediction is synchronous and proxied through the service to Triton.
 
 > **Terminology.** A **forecaster** is the named, versioned unit that a training job produces and the forecast endpoint serves. This document does not call it a "model", because "model" also names the learning algorithm AutoGluon trains. The word "model" appears only where another tool owns the name: Triton's *model repository* and *model control*, `model.onnx`, the AutoGluon and ONNX models inside a forecaster, and the Pydantic and ORM "models" in the code. The word "predictor" is avoided for the same reason, because AutoGluon uses it for its trainer classes. The inputs of a forecaster are called **input columns** (`inputColumns` in the create request, `input_columns` in the database); its single output column is the **target**.
 
@@ -43,7 +43,7 @@ It also introduces three things that no existing service has:
 | Training run               | Orchestrated by the API: a **data loader subprocess** writes the table to scratch → a **worker subprocess** runs AutoGluon and the ONNX export on scratch → the API publishes the forecaster's directory to the shared volume and loads it into Triton.                                                                                                                                         |
 | Trained forecaster         | A row in `forecasters` plus a directory `fc_<connector_id>_<version>` on the shared repository volume. The version is the job's `jobs.seq`.                                                                                                             |
 | Forecaster serving         | NVIDIA Triton Inference Server (CPU) in explicit model-control mode. The Forecast API dynamically loads, unloads, and serves each forecaster as an independent model via HTTP.                                                                           |
-| Prediction with confidence | `POST /v1/forecast/{connector_id}` — the API validates rows against the stored input columns, calls Triton (using the newest forecaster by default, or the version specified in `?version=`), and returns a prediction and a `confidence` per row. |
+| Prediction with confidence | `POST /v1/connectors/{connector_id}/forecasts` — the API validates rows against the stored input columns, calls Triton (using the newest forecaster by default, or the version specified in `?version=`), and returns a prediction and a `confidence` per row. |
 | Retention                  | A new forecaster is loaded into Triton, then recorded in `forecasters`. When a connector has more than `FORECASTER_RETENTION_COUNT` forecasters, the row of its oldest is deleted, and the forecaster is unloaded from Triton and deleted from the volume. |
 | Versioning                 | `jobs.seq` (identity column) is the version. API path prefix `/v1/` versions the API itself.                                                                                                                                                            |
 
@@ -166,7 +166,7 @@ graph LR
         end
         subgraph FS ["Forecast Service (port 8500)"]
             direction LR
-            API["REST API<br/>/v1/forecast"]
+            API["REST API<br/>/v1/connectors"]
             SCH["APScheduler<br/>(one job per connector)"]
             LD["Data Loader<br/>(subprocess)"]
             TW["Training Worker<br/>(subprocess)"]
@@ -188,7 +188,7 @@ graph LR
     CONN -->|"rows"| LD
     CONN --- SRC
     CAT -->|"POST /v1/connectors<br/>(connection details + service settings)"| API
-    U -->|"/v1/forecast<br/>/v1/connectors"| FS
+    U -->|"/v1/connectors"| FS
     API -->|"forward forecast request<br/>(inference)"| TR
     API -->|"load_model (new forecaster)<br/>unload_model (oldest per connector, retention)"| TR
     FS -->|"mount rw: write ONNX + config.pbtxt"| MD
@@ -210,15 +210,13 @@ graph LR
 
 | Method     | Endpoint                                | Description                                                                                                                                                    |
 |:-----------|:----------------------------------------|:---------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **GET**    | `/v1/forecast`           | List the forecasters of a connector with their version, metrics and creation time. **NOTE: This endpoint will be removed once multi-connector support is added.**                                                                                          |
-| **GET**    | `/v1/forecast/{connector_id}`           | List the forecasters of a connector with their version, metrics and creation time.                                                                                          |
-| **POST**   | `/v1/forecast`           | Run a forecast. The rows are validated, sent to Triton for the connector's newest forecaster (or the version specified in `?version=`), and returned with predictions and confidence.**NOTE: This endpoint will be removed once multi-connector support is added.** |
-| **POST**   | `/v1/forecast/{connector_id}`           | Run a forecast. The rows are validated, sent to Triton for the connector's newest forecaster (or the version specified in `?version=`), and returned with predictions and confidence. |
-| **POST**   | `/v1/connectors`                        | Create a connector (source database connection, secrets encrypted) and start its first training.                                                                 |
+| **GET**    | `/v1/connectors/{connector_id}/forecasters` | List the forecasters of a connector with their version, metrics and creation time. |
+| **POST**   | `/v1/connectors/{connector_id}/forecasts`   | Run a forecast. The rows are validated, sent to Triton for the connector's newest forecaster (or the version specified in `?version=`), and returned with predictions and confidence. |
+| **POST**   | `/v1/connectors`                        | Create a connector (source database connection, secrets encrypted) and start its first training. **Called by the catalog only: not in the OpenAPI schema.**      |
 | **GET**    | `/v1/connectors`                        | List connectors with pagination and a name filter.                                                                                                             |
 | **GET**    | `/v1/connectors/{connector_id}`         | Get a connector. Secrets are never returned.                                                                                                                   |
-| **GET**    | `/v1/connectors/{connector_id}/metrics` | **Developer use only.** Training and availability metrics of a connector, such as training time and the versions available.                                    |
-| **PUT**    | `/v1/connectors/{connector_id}`         | Partially update a connector (`name`, `connection_details`).                                                                                                   |
+| **GET**    | `/v1/connectors/{connector_id}/jobs`    | Training history and status of a connector, such as training time and the versions available.                                                                  |
+| **PUT**    | `/v1/connectors/{connector_id}`         | Partially update a connector (`name`, `connection_details`). **Called by the catalog only: not in the OpenAPI schema.**                                         |
 | **GET**    | `/health`                               | Service health check (DB and Triton reachability).                                                                                                             |
 
 ---
@@ -243,48 +241,7 @@ Digitize registers its error handler only for `HTTPException`, so its request-va
 
 The forecast endpoints are keyed by `connector_id`, because each connector is trained into forecasters. The service never exposes Triton: clients call these endpoints and the service forwards the request to Triton.
 
-#### GET /v1/forecast/ — List the Forecasters of the default Connector
-
-**NOTE: This endpoint will be removed once multiple connector support is added.**
-
-Returns every forecaster of the default connector, newest version first. The list is bounded by `FORECASTER_RETENTION_COUNT`. A connector with no forecasters returns an empty list `[]`.
-
-| Field in each item | Type | Description |
-|:---|:---|:---|
-| `version` | integer | The version number (the `jobs.seq` of the training job). |
-| `metrics` | object (nullable) | The validation metric name, its score on the validation rows and on the held-out test rows, and the training time in seconds. |
-| `created_at` | string (ISO 8601 UTC) | UTC timestamp at which the forecaster was loaded. |
-
-**Sample response (200):**
-
-```json
-[
-    {
-        "version": 12,
-        "metrics": {"metric": "accuracy", "validation_score": 0.91, "test_score": 0.89, "training_seconds": 412},
-        "created_at": "2026-10-26T09:12:00Z"
-    },
-    {
-        "version": 11,
-        "metrics": {"metric": "accuracy", "validation_score": 0.90, "test_score": 0.88, "training_seconds": 399},
-        "created_at": "2026-10-25T09:12:00Z"
-    },
-    {
-        "version": 10,
-        "metrics": {"metric": "accuracy", "validation_score": 0.93, "test_score": 0.92, "training_seconds": 400},
-        "created_at": "2026-10-24T09:12:00Z"
-    }
-]
-```
-
-| Status                               | Description                |
-|:-------------------------------------|:---------------------------|
-| 200 OK                               | The list, possibly empty.  |
-| 404 Not Found (`RESOURCE_NOT_FOUND`) | No connector found.        |
-| 429 Too Many Requests (`SERVER_BUSY`)| Database connection pool is busy. |
-| 500 Internal Server Error            | Database failure.          |
-
-#### GET /v1/forecast/{connector_id} — List the Forecasters of a Connector
+#### GET /v1/connectors/{connector_id}/forecasters — List the Forecasters of a Connector
 
 Returns every forecaster of the connector, newest version first. The list is bounded by `FORECASTER_RETENTION_COUNT`. A connector with no forecasters returns an empty list `[]`.
 
@@ -323,66 +280,7 @@ Returns every forecaster of the connector, newest version first. The list is bou
 | 429 Too Many Requests (`SERVER_BUSY`)| Database connection pool is busy. |
 | 500 Internal Server Error            | Database failure.          |
 
-#### POST /v1/forecast/ — Run a Forecast on the default connector
-**NOTE: This endpoint will be removed once multiple connector support is added.**
-Runs a forecast against a connector's trained forecaster on the rows in the request. By default, the service selects the connector's newest forecaster. If the `version` query parameter is provided, it targets that specific retained version. The service validates the rows against the connector's input columns (`input_columns`: it checks the column names, and rejects a `null` and a JSON object, array or boolean as a value), forwards them to Triton, and returns one result per row in the same order. The call is synchronous.
-
-**Query Parameters:**
-
-| Parameter | Type    | Required | Description                                                                                                                                           |
-|:----------|:--------|:---------|:------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `version` | integer | No       | Specific retained forecaster version (`jobs.seq`) to run inference against. If omitted, defaults to the newest forecaster for the connector. |
-
-**Content-Type:** `application/json`
-
-**Sample request (newest version by default):**
-
-```bash
-curl -X POST http://localhost:8500/v1/forecast \
-  -H "Content-Type: application/json" \
-  -d '[
-          {"REGION": "EMEA", "QUANTITY": 12, "UNIT_PRICE": 19.99},
-          {"REGION": "APAC", "QUANTITY": 3,  "UNIT_PRICE": 249.0}
-      ]'
-```
-
-**Sample request (targeting a specific older retained version):**
-
-```bash
-curl -X POST "http://localhost:8500/v1/forecast?version=11" \
-  -H "Content-Type: application/json" \
-  -d '[
-          {"REGION": "EMEA", "QUANTITY": 12, "UNIT_PRICE": 19.99},
-          {"REGION": "APAC", "QUANTITY": 3,  "UNIT_PRICE": 249.0}
-      ]'
-```
-
-**Sample response (200):**
-
-```json
-{
-    "version": 12,
-    "predictions": [
-        {"prediction": "N", "confidence": 0.87},
-        {"prediction": "Y", "confidence": 0.64}
-    ]
-}
-```
-
-- `version` names the forecaster that answered.
-
-| Status                                         | Description                                                                                                                                           |
-|:-----------------------------------------------|:------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 200 OK                                         | One result per row.                                                                                                                                   |
-| 400 Bad Request (`INVALID_REQUEST`)            | An empty row list is provided, a row has a missing or unknown column, a `null`, or a JSON object, array or boolean as a value, or `version` query parameter is not a positive integer. |
-| 404 Not Found (`RESOURCE_NOT_FOUND`)           | No default connector found, the connector has no forecaster yet, or the specified `version` does not exist. |
-| 422 Unprocessable Entity                       | The body is not valid JSON or not an array of row objects.                                                                                            |
-| 429 Too Many Requests (`SERVER_BUSY`)          | Database connection pool is busy.                                                                                                                     |
-| 500 Internal Server Error                      | Database failure, or Triton returned an error for the request.                                     |
-| 503 Service Unavailable (`TRITON_UNAVAILABLE`) | Triton cannot be reached. A new error code: the shared `ErrorCode` enum has none for Triton.       |
-
-
-#### POST /v1/forecast/{connector_id} — Run a Forecast on a Connector
+#### POST /v1/connectors/{connector_id}/forecasts — Run a Forecast on a Connector
 
 Runs a forecast against a connector's trained forecaster on the rows in the request. By default, the service selects the connector's newest forecaster. If the `version` query parameter is provided, it targets that specific retained version. The service validates the rows against the connector's input columns (`input_columns`: it checks the column names, and rejects a `null` and a JSON object, array or boolean as a value), forwards them to Triton, and returns one result per row in the same order. The call is synchronous.
 
@@ -401,7 +299,7 @@ A JSON array of one or more row objects. Each row is an object that has a value 
 **Sample request (newest version by default):**
 
 ```bash
-curl -X POST http://localhost:8500/v1/forecast/7c9e6679-7425-40de-944b-e07fc1f90ae7 \
+curl -X POST http://localhost:8500/v1/connectors/7c9e6679-7425-40de-944b-e07fc1f90ae7/forecasts \
   -H "Content-Type: application/json" \
   -d '[
           {"REGION": "EMEA", "QUANTITY": 12, "UNIT_PRICE": 19.99},
@@ -412,7 +310,7 @@ curl -X POST http://localhost:8500/v1/forecast/7c9e6679-7425-40de-944b-e07fc1f90
 **Sample request (targeting a specific older retained version):**
 
 ```bash
-curl -X POST "http://localhost:8500/v1/forecast/7c9e6679-7425-40de-944b-e07fc1f90ae7?version=11" \
+curl -X POST "http://localhost:8500/v1/connectors/7c9e6679-7425-40de-944b-e07fc1f90ae7/forecasts?version=11" \
   -H "Content-Type: application/json" \
   -d '[
           {"REGION": "EMEA", "QUANTITY": 12, "UNIT_PRICE": 19.99},
@@ -456,7 +354,7 @@ A connector stores the connection details of one source database, with its secre
 
 | Type        | Required fields (`connection_details`)     | Optional                                          | Safe (plaintext, returned)                                                   | Encrypted, never returned |
 |:------------|:-------------------------------------------|:--------------------------------------------------|:-----------------------------------------------------------------------------|:--------------------------|
-| `db2_for_i` | `host`, `database`, `username`, `password` | `port`, `allow_insecure_connection`, `certificate` | `host`, `port`, `database`, `username`, `allow_insecure_connection`           | `password`, `certificate` |
+| `db2_for_i` | `host`, `schema`, `username`, `password`   | `port`, `allow_insecure_connection`, `certificate` | `host`, `port`, `schema`, `username`, `allow_insecure_connection`             | `password`, `certificate` |
 
 For `db2_for_i`, `certificate` is the PEM certificate that the server's TLS certificate is verified against, and `allow_insecure_connection` (a JSON boolean, `false` by default) turns the verification off. Setting both, or neither, is a configuration error (Section 11.1): the API answers `202` and stores the connector as `FAILED` with a message, and no job runs. `allow_insecure_connection` is not a secret, so `GET /v1/connectors` shows whether the verification is off. `certificate` must contain the text `-----BEGIN CERTIFICATE-----` and the text `-----END CERTIFICATE-----` and is at most 65,536 characters. The check is only a first filter: it does not parse the certificate, so a value that holds both markers but is not a valid certificate is stored and fails when the loader uses it.
 
@@ -476,7 +374,7 @@ For `db2_for_i`, `certificate` is the PEM certificate that the server's TLS cert
 
 | Field             | Type   | Required | Description                                                                                                                                                                   |
 |:------------------|:-------|:---------|:------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `table`           | string | Yes      | Table to train on.                                                                                                                                                            |
+| `table`           | string | Yes      | Name of the table to train on, without a schema. It is read from the `schema` of `connection_details`. |
 | `targetColumn`    | string | Yes      | The column to predict. Exactly one.                                                                                                                                           |
 | `inputColumns`    | array  | Yes      | The names of the input columns, an array of strings. The forecast endpoint checks the names of the columns of each row against them. |
 | `schedule`        | enum   | No       | Training cadence: `hourly`, `daily`, `weekly`, `monthly` or `yearly`. When it is unset, only the first training runs.                                                         |
@@ -493,7 +391,7 @@ curl -X POST http://localhost:8500/v1/connectors \
         "connection_details": {
           "host": "ibmi.example.com",
           "port": 8471,
-          "database": "PRODDB",
+          "schema": "SALES",
           "username": "forecast_ro",
           "password": "********",
           "allow_insecure_connection": false,
@@ -518,7 +416,7 @@ curl -X POST http://localhost:8500/v1/connectors \
 }
 ```
 
-The first connector is answered with `202` whether or not it can be accepted: without a usable `DB_ENCRYPTION_KEY` it is stored as `FAILED`. A second connector is answered with `409`, and nothing is stored. Training continues asynchronously.
+The first connector is answered with `202` whether or not it can be accepted: without a usable `DB_ENCRYPTION_KEY`, or with invalid TLS settings, it is stored as `FAILED`. A second connector is answered with `409`, and nothing is stored. Training continues asynchronously.
 
 **Behavior.** The first rows are answered with `202`. The other rows are answered with an error and store nothing.
 
@@ -535,7 +433,7 @@ The first connector is answered with `202` whether or not it can be accepted: wi
 
 - **Which reason wins.** An existing connector is checked first, then the TLS settings, then the encryption key. A repeated `id` is answered before any of them.
 - **One transaction.** The checks and the insert run in one transaction that holds a lock on the `connectors` table, so two requests cannot both pass the single-connector check. A failed write rolls back the whole transaction. Schedules are registered only after the commit.
-- **`FAILED` connectors.** A `FAILED` connector keeps its `connection_details` (with the secrets encrypted, or only the safe fields when `DB_ENCRYPTION_KEY` was unusable), and `status` and `message` give the reason. It counts as a connector: while it exists, every later create with a new `id` is answered with `409`. It has no `training_configs` row and no forecaster, so `POST /v1/forecast` answers `404` for it, and the list endpoints return an empty array. It keeps its `id`: a later create with the same `id` returns `202` without changing the row.
+- **`FAILED` connectors.** A `FAILED` connector keeps its `connection_details` (with the secrets encrypted, or only the safe fields when `DB_ENCRYPTION_KEY` was unusable), and `status` and `message` give the reason. It counts as a connector: while it exists, every later create with a new `id` is answered with `409`. It has no `training_configs` row and no forecaster, so `POST /v1/connectors/{connector_id}/forecasts` answers `404` for it, and the list endpoints return an empty array. It keeps its `id`: a later create with the same `id` returns `202` without changing the row.
 - **Catalog.** The catalog validates the body before it calls the service, and it treats any `2xx` and `409` as success, as it does for digitize, which also answers `202`. The `202` for a connector that is stored as `FAILED` because of the encryption key, and the `409` for a second connector, are therefore both seen as success by the catalog. Only the `status` and `message` of `GET /v1/connectors` tell that the connector is not trained, and the body of the `409` tells that it was not stored.
 - **Secrets.** No secret appears in a `message`, a response or a log.
 
@@ -593,7 +491,7 @@ Returns the list item plus `connection_details` limited to the safe fields and `
     "table": "customers",
     "target_column": "price",
     "schedule": "daily",
-    "connection_details": {"host": "ibmi.example.com", "port": 8471, "database": "PRODDB", "username": "forecast_ro", "allow_insecure_connection": false},
+    "connection_details": {"host": "ibmi.example.com", "port": 8471, "schema": "SALES", "username": "forecast_ro", "allow_insecure_connection": false},
     "status": "TRAINING",
     "last_trained_at": "2026-10-26T08:55:00Z",
     "message": "Training on {n} rows",
@@ -602,7 +500,7 @@ Returns the list item plus `connection_details` limited to the safe fields and `
 }
 ```
 
-#### GET /v1/connectors/{connector_id}/metrics — Connector Metrics
+#### GET /v1/connectors/{connector_id}/jobs — Connector Jobs
 
 **Developer use only.** Returns training and availability metrics for one connector, for debugging and capacity checks. The fields can change without notice and are not part of the stable API.
 
@@ -656,7 +554,7 @@ Returns `200`, or `404 RESOURCE_NOT_FOUND` when the connector does not exist.
 - The merged details are validated against the type before anything is written. The stored secrets are decrypted for that check. A failure returns `400 INVALID_REQUEST`.
 - Supplied secret fields are encrypted again before they are stored.
 - The merged details must keep exactly one of `certificate` and `allow_insecure_connection: true` (Section 11.1). A `PUT` that would leave both, or neither, returns `400` and changes nothing, so a working connector is never turned into one that cannot connect. To switch modes, send both fields in one request, for example `"certificate": null` with `"allow_insecure_connection": true`. Only a `PUT` that supplies `connection_details` is checked: a rename is not.
-- A new `password` is required when `host`, `port`, `database`, `username` or `allow_insecure_connection` changes, and whenever a `certificate` is supplied (`null` clears it: the key stays stored with the value `null`, which the loader must treat as no certificate). Without it the call returns `400`, so the stored password is never replayed to another target or under a weaker TLS check. A connector stored before these fields existed has `allow_insecure_connection` unset, which counts as `false`.
+- A new `password` is required when `host`, `port`, `schema`, `username` or `allow_insecure_connection` changes, and whenever a `certificate` is supplied (`null` clears it: the key stays stored with the value `null`, which the loader must treat as no certificate). Without it the call returns `400`, so the stored password is never replayed to another target or under a weaker TLS check. A connector stored before these fields existed has `allow_insecure_connection` unset, which counts as `false`.
 - A `PUT` on a `FAILED` connector is accepted when it is valid, but it does not change the status and does not start a training.
 - A `PUT` that changes `connection_details` needs a usable `DB_ENCRYPTION_KEY`, because the stored secrets are decrypted and the supplied ones are encrypted. Without one it returns `500` and writes nothing. A rename does not need the key.
 - A job reads the connector when it runs. An update therefore applies to the first training, if it has not started yet, and to later scheduled runs.
@@ -702,7 +600,7 @@ The Postgres database `forecast_metadata` has four tables. Only the main columns
 | Column          | Description                                                                                                                                              |
 |:----------------|:---------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `connector_id`  | Primary key. Foreign key to `connectors`. `ON DELETE CASCADE`, so the row is removed with the connector.                                                 |
-| `source_table`  | Table to train on.                                                                                                                                       |
+| `source_table`  | Name of the table to train on, without a schema. The schema is the connector's `schema`.                                                                  |
 | `target_column` | The column to predict.                                                                                                                                   |
 | `input_columns` | JSON array of the names of the input columns, such as `["REGION", "QUANTITY"]`.                                                                         |
 | `schedule`      | `hourly`, `daily`, `weekly`, `monthly` or `yearly` (compared in lower case). `NULL`: only the first training runs.                                       |
@@ -754,7 +652,7 @@ The loader is **new code that the API runs in its own subprocess**, before it sp
 - The loader reports a failure in `failure.json` next to `load.json`, as the worker does, and the API stores the message in `jobs.message`. A loader that is killed, or dies before it reports, leaves no file, and the API writes the message.
 - The session is opened **read-only** with a statement timeout where the database supports it. Authentication and network failures raise distinct errors so the job error tells the user which one occurred.
 - The raised error messages are stored in the jobs table.
-- The query is built from the validated `table` of the `service_settings.forecast` object.
+- The query is built from the `schema` of the connector's `connection_details` and the validated `table` of the `service_settings.forecast` object. The table setting holds the name only and the schema is always the connector's, so the table is read as `"SCHEMA"."TABLE"`, never from the job's `CURRENT SCHEMA`. The same two values filter the catalogue lookup of the columns (`QSYS2.SYSCOLUMNS`). The table setting cannot have a dot, so it cannot read from another schema than the connector names.
 - Rows are streamed with a server-side cursor in fixed-size chunks, inside one read-only transaction at the highest isolation level the database offers, so the snapshot is consistent.
 - Every user-supplied identifier is quoted through the driver's identifier API, never concatenated into SQL. Raw SQL is not accepted as a source.
 - The account named in the connector should be read-only. The read-only session is a second control; the account is the stronger one.
@@ -822,7 +720,7 @@ sequenceDiagram
         A->>DB: job status = FAILED
     end
 
-    U->>A: POST /v1/forecast/{connector_id}?version={version} (version is optional)
+    U->>A: POST /v1/connectors/{connector_id}/forecasts?version={version} (version is optional)
     A->>DB: resolve target forecaster (newest or requested version), read input columns
     A->>A: validate rows against the input columns
     A->>T: forward forecast request to fc_{connector_id}_{version}
@@ -1177,7 +1075,7 @@ The OpenShift path uses plain Kubernetes objects, in the way `opensearch` and th
 
 ### 11.1 TLS to the Db2 for i source
 
-Mapepire only serves TLS, so the connection to a Db2 for i source is always encrypted. What the connector decides is how the server certificate is checked, with two fields of `connection_details`: `certificate` and `allow_insecure_connection` (boolean, default `false`). They are sent to `POST /v1/connectors` (and may be changed with `PUT /v1/connectors/{id}`) together with `host`, `port`, `database`, `username` and `password`. Nothing is mounted into the service and there is no service-level setting. Exactly one of the two must be chosen, so an insecure connection is never the result of a forgotten field, and a certificate is never silently dropped.
+Mapepire only serves TLS, so the connection to a Db2 for i source is always encrypted. What the connector decides is how the server certificate is checked, with two fields of `connection_details`: `certificate` and `allow_insecure_connection` (boolean, default `false`). They are sent to `POST /v1/connectors` (and may be changed with `PUT /v1/connectors/{id}`) together with `host`, `port`, `schema`, `username` and `password`. Nothing is mounted into the service and there is no service-level setting. Exactly one of the two must be chosen, so an insecure connection is never the result of a forgotten field, and a certificate is never silently dropped.
 
 | `allow_insecure_connection` | `certificate` | Result |
 |:--|:--|:--|
@@ -1214,7 +1112,7 @@ Example, custom certificate:
 "connection_details": {
   "host": "ibmi.example.com",
   "port": 8076,
-  "database": "*LOCAL",
+  "schema": "SALES",
   "username": "forecast_ro",
   "password": "********",
   "certificate": "-----BEGIN CERTIFICATE-----\nMIIB...\n-----END CERTIFICATE-----\n",
@@ -1227,7 +1125,7 @@ Example, ignore secure connection (development only, Mapepire's own self-signed 
 ```json
 "connection_details": {
   "host": "ibmi.example.com",
-  "database": "*LOCAL",
+  "schema": "SALES",
   "username": "forecast_ro",
   "password": "********",
   "allow_insecure_connection": true
@@ -1333,11 +1231,11 @@ These stories break the design above into units of work. Each one has a descript
 **Subtasks.**
 
 - Connector type `db2_for_i` with required, optional, safe and encrypted fields; AES-256-GCM encryption with `DB_ENCRYPTION_KEY`.
-- `POST /v1/connectors`: parse the body, store the connector and its `training_configs` row from `service_settings.forecast`, register the APScheduler jobs (Story 7) and return `202` with the id. A second connector returns `409` and is not stored. A connector whose secrets cannot be encrypted is stored as `FAILED` and returns `202`.
+- `POST /v1/connectors`: parse the body, store the connector and its `training_configs` row from `service_settings.forecast`, register the APScheduler jobs (Story 7) and return `202` with the id. A second connector returns `409` and is not stored. A connector whose secrets cannot be encrypted, or whose TLS settings are invalid, is stored as `FAILED` and returns `202`.
 - `GET /v1/connectors` with `limit`, `offset` and the `name` filter.
 - `GET /v1/connectors/{connector_id}`.
 - `PUT /v1/connectors/{connector_id}` with a partial merge of `connection_details`.
-- `GET /v1/connectors/{connector_id}/metrics`
+- `GET /v1/connectors/{connector_id}/jobs`
 
 **Acceptance criteria.**
 
@@ -1348,7 +1246,7 @@ These stories break the design above into units of work. Each one has a descript
 - A secret never appears in a `message` or in a log.
 - `POST` returns `422` for an unknown type, an `id` that is not a UUID, an unknown field in `connection_details`, or a missing or invalid field in `connection_details` (a `certificate` that lacks the PEM markers or is over 65,536 characters, or an `allow_insecure_connection` that is not a boolean, included) or `service_settings.forecast` (a missing `forecast` group included). Unknown fields in `service_settings` are ignored.
 - The list and get responses return `status`, `message`, and `last_trained_at` from the `connectors` row.
-- `PUT` rejects `type` and `service_settings` with `422`, validates the merged details before writing, and returns `400` when they are not valid for the type, and when `host`, `port`, `database`, `username` or `allow_insecure_connection` changes, or a `certificate` is supplied, without a new `password`.
+- `PUT` rejects `type` and `service_settings` with `422`, validates the merged details before writing, and returns `400` when they are not valid for the type, and when `host`, `port`, `schema`, `username` or `allow_insecure_connection` changes, or a `certificate` is supplied, without a new `password`.
 - Cleanup of the schedule and the forecasters of a deleted connector is not part of this story.
 
 ### 14.5 Story 5 — Data loader
@@ -1359,7 +1257,7 @@ These stories break the design above into units of work. Each one has a descript
 
 - The API reads the connector and its training configuration with its database role and hands them to the loader in `load.json`, with the secrets still encrypted. The loader has no database access, decrypts the secrets with `DB_ENCRYPTION_KEY` and connects. The data is written to a Parquet file on local scratch.
 - The query is read-only (`FOR READ ONLY` with uncommitted read). Mapepire has no server-side statement timeout, so the loader enforces `CONNECTOR_CONNECT_TIMEOUT_S` and `CONNECTOR_QUERY_TIMEOUT_S` on the client, and a timeout is a transient failure. Rows are streamed in chunks of `LOADER_CHUNK_ROWS` to local scratch.
-- Every identifier supplied by the user is quoted, with embedded quotes doubled. Raw SQL is not accepted: the loader has no filter parameter and builds the only query it runs.
+- The table is read from the `schema` of the connector, using the table name of the training settings. Every identifier supplied by the user, the schema included, is quoted, with embedded quotes doubled. Raw SQL is not accepted: the loader has no filter parameter and builds the only query it runs.
 - A connector that no longer exists or cannot be decrypted fails with an error that names the connector and holds no secret.
 - Authentication and network failures raise distinct errors. The loader reports the message in `failure.json` and the API stores it on the job.
 - Every row of the table is read. There is no limit on the number of rows.
@@ -1480,8 +1378,8 @@ These stories break the design above into units of work. Each one has a descript
 
 **Acceptance criteria.**
 
-- `GET /v1/forecast/{connector_id}` lists the forecasters of the connector, newest first, with `version`, `metrics` and `created_at`. A connector with none returns an empty array `[]`, and an unknown connector returns `404`.
-- `POST /v1/forecast/{connector_id}` validates the request rows against the connector's input columns, sends them to the newest forecaster by default (or to the specific version when `?version=` query parameter is supplied), and returns one prediction and a `confidence` per row, in order, with the `version` that answered.
+- `GET /v1/connectors/{connector_id}/forecasters` lists the forecasters of the connector, newest first, with `version`, `metrics` and `created_at`. A connector with none returns an empty array `[]`, and an unknown connector returns `404`.
+- `POST /v1/connectors/{connector_id}/forecasts` validates the request rows against the connector's input columns, sends them to the newest forecaster by default (or to the specific version when `?version=` query parameter is supplied), and returns one prediction and a `confidence` per row, in order, with the `version` that answered.
 - It returns `400` for an empty rows array, an invalid `version` query parameter, or a row with a missing or unknown input column or an invalid value; `404` for an unknown connector, one with no forecaster, or when the specified `version` does not exist; `422` for a body that is not valid JSON or not an array; `500` for a database failure or a Triton error; and `503 TRITON_UNAVAILABLE` when Triton cannot be reached.
 
 ---

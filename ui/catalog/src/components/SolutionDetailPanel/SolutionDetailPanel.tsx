@@ -74,7 +74,7 @@ const SolutionDetailPanel = ({
             {isCertified && (
               <div className={styles.certifiedTag}>
                 <Badge size={16} className={styles.badgeIcon} />
-                <span>IBM certified</span>
+                <span>IBM</span>
               </div>
             )}
           </div>

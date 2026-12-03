@@ -9,6 +9,7 @@ This file is responsible only for:
   - Connector and forecasting API routes
 """
 
+import asyncio
 import os
 import re
 import uuid
@@ -31,7 +32,8 @@ set_log_level(settings.common.app.log_level)
 from forecast.api.v1 import connectors, forecast as forecast_routes  # noqa: E402
 from forecast.db.connection import check_db_configured, close_db_connections, engine  # noqa: E402
 from forecast.errors import register_exception_handlers  # noqa: E402
-from forecast.training.scheduler import start_scheduler, stop_scheduler  # noqa: E402
+from forecast.orchestrator.recovery import recover  # noqa: E402
+from forecast.training.scheduler import register_missing_scheduled_jobs, start_scheduler, stop_scheduler  # noqa: E402
 from forecast.triton_client.triton import triton_url_check  # noqa: E402
 from forecast.utils.encryption import EncryptionKeyError, validate_cipher  # noqa: E402
 from forecast.utils.http_client import close_client  # noqa: E402
@@ -85,8 +87,14 @@ async def lifespan(app: FastAPI):
 
     triton_url_check()
 
+    # Boot recovery finishes before the scheduler starts, so that no training runs while it works.
+    # It runs in a thread: it reads the database and the repository volume.
+    await asyncio.to_thread(recover)
+
     # Every training run starts from the scheduler, so it starts last, when the API can serve.
     start_scheduler(engine)
+    # Only a scheduled connector without a job gets one: the others keep their stored next run time.
+    await asyncio.to_thread(register_missing_scheduled_jobs)
 
     yield
 
@@ -138,8 +146,9 @@ app = FastAPI(
 )
 
 register_exception_handlers(app)
-app.include_router(connectors.router, prefix="/v1/connectors", tags=["connectors"], include_in_schema=False)
-app.include_router(forecast_routes.router, prefix="/v1/forecast", tags=["forecast"])
+# POST and PATCH /v1/connectors are called by the catalog only: they are hidden from the schema per route.
+app.include_router(connectors.router, prefix="/v1/connectors", tags=["connectors"])
+app.include_router(forecast_routes.router, prefix="/v1/connectors", tags=["forecast"])
 
 
 # ------------------------------------------------------------------ #

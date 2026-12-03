@@ -137,4 +137,11 @@ enum CommandType {
 
   // Delete all Kubernetes secrets matching a label selector on an OpenShift worker.
   COMMAND_TYPE_DELETE_SECRETS            = 38;
+
+  // Check a previously-started model download container.
+  // The control plane sends the container ID returned by COMMAND_TYPE_DOWNLOAD_MODEL;
+  // the worker replies immediately with whether the container has exited and fails
+  // the command if the exit code was non-zero. With abort set it removes the
+  // container instead. The control plane calls this in a loop.
+  COMMAND_TYPE_CHECK_MODEL_DOWNLOAD      = 39;
 }

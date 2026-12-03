@@ -19,6 +19,11 @@ func LoadYAMLList[T any](fsys fs.FS, dir, name string) ([]T, error) {
 		return nil, fmt.Errorf("failed to read %s: %w", name, err)
 	}
 
+	return ParseYAMLList[T](data, name)
+}
+
+// ParseYAMLList parses data as a YAML list. name is only used in the error message.
+func ParseYAMLList[T any](data []byte, name string) ([]T, error) {
 	var items []T
 	if err := yaml.Unmarshal(data, &items); err != nil {
 		return nil, fmt.Errorf("failed to parse %s: %w", name, err)

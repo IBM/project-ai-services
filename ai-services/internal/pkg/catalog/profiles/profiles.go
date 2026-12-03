@@ -37,6 +37,11 @@ func List(fsys fs.FS, dir string) ([]Profile, error) {
 	return utils.LoadYAMLList[Profile](fsys, dir, FileName)
 }
 
+// Parse returns the profiles in the content of a profiles.yaml file.
+func Parse(data []byte) ([]Profile, error) {
+	return utils.ParseYAMLList[Profile](data, FileName)
+}
+
 // ByID indexes profiles by their id.
 func ByID(list []Profile) map[string]Profile {
 	m := make(map[string]Profile, len(list))

@@ -77,10 +77,14 @@ func DownloadModel(ctx context.Context, model, targetDir string) error {
 	return DownloadModelContainer(ctx, model, targetDir)
 }
 
-func DownloadModelContainer(ctx context.Context, model, targetDir string) error {
+// StartModelDownloadContainer launches the tools container that downloads model
+// and returns the container ID immediately without waiting for the download to
+// finish. The caller is responsible for checking completion via PollModelDownload
+// or WaitForModelDownload.
+func StartModelDownloadContainer(ctx context.Context, model, targetDir string) (string, error) {
 	absTargetDir, err := filepath.Abs(targetDir)
 	if err != nil {
-		return fmt.Errorf("failed to resolve absolute path for %s: %w", targetDir, err)
+		return "", fmt.Errorf("failed to resolve absolute path for %s: %w", targetDir, err)
 	}
 
 	logger.InfofCtx(ctx, "Downloading model %s to %s\n", model, targetDir)
@@ -88,7 +92,7 @@ func DownloadModelContainer(ctx context.Context, model, targetDir string) error 
 	// Get Podman client
 	runtimeClient, err := podman.NewPodmanClient()
 	if err != nil {
-		return fmt.Errorf("failed to create podman client: %w", err)
+		return "", fmt.Errorf("failed to create podman client: %w", err)
 	}
 
 	// Create container spec
@@ -107,8 +111,9 @@ func DownloadModelContainer(ctx context.Context, model, targetDir string) error 
 			`HF_HUB_OFFLINE=1 hf download "$0" --local-dir "/models/$0"; }`,
 		model,
 	}
-	rm := true
-	s.Remove = &rm
+	// Not auto-removed: the completion check must read the exit code first, then removes
+	// the container itself. With Remove=true the container vanishes on exit and a failed
+	// download would be indistinguishable from a successful one.
 
 	// Convert mounts
 	s.Mounts = []spec.Mount{
@@ -120,18 +125,65 @@ func DownloadModelContainer(ctx context.Context, model, targetDir string) error 
 		},
 	}
 
-	// Run container with spec, passing ctx so cancellation (e.g. mid-deployment delete)
-	// stops the download container immediately instead of blocking until it finishes.
-	exitCode, err := runtimeClient.RunContainerWithSpec(ctx, s)
+	containerID, err := runtimeClient.StartContainerWithSpec(ctx, s)
 	if err != nil {
-		return fmt.Errorf("failed to run container: %w", err)
+		return "", fmt.Errorf("failed to start model download container: %w", err)
 	}
 
-	if exitCode != 0 {
-		return fmt.Errorf("model download failed with exit code %d", exitCode)
+	return containerID, nil
+}
+
+// PollModelDownload checks the download container once and returns immediately.
+// done is false while the download is still running. When the container has exited it is
+// removed, and the error is non-nil if the download failed.
+func PollModelDownload(containerID string) (bool, error) {
+	runtimeClient, err := podman.NewPodmanClient()
+	if err != nil {
+		return false, fmt.Errorf("failed to create podman client: %w", err)
+	}
+
+	return runtimeClient.CheckContainerExit(containerID)
+}
+
+// AbortModelDownload force-removes the download container, which stops it.
+func AbortModelDownload(containerID string) error {
+	runtimeClient, err := podman.NewPodmanClient()
+	if err != nil {
+		return fmt.Errorf("failed to create podman client: %w", err)
+	}
+
+	return runtimeClient.RemoveContainer(containerID)
+}
+
+// WaitForModelDownload waits for the download container identified by containerID to exit
+// (bounded by constants.ModelDownloadTimeout) and returns an error if the download failed.
+// It respects ctx cancellation so it integrates cleanly with deployment timeouts.
+func WaitForModelDownload(ctx context.Context, containerID string) error {
+	runtimeClient, err := podman.NewPodmanClient()
+	if err != nil {
+		return fmt.Errorf("failed to create podman client: %w", err)
+	}
+
+	ctx, stop := context.WithTimeout(ctx, constants.ModelDownloadTimeout)
+	defer stop()
+
+	if err := runtimeClient.WaitForContainerExit(ctx, containerID, constants.ModelDownloadPollInterval); err != nil {
+		return fmt.Errorf("model download failed: %w", err)
 	}
 
 	logger.InfolnCtx(ctx, "Model downloaded successfully")
 
 	return nil
+}
+
+// DownloadModelContainer is a convenience wrapper that starts the download
+// container and immediately waits for it to finish. It is used by the local
+// (non-worker) deployment path and the standalone `model download` CLI command.
+func DownloadModelContainer(ctx context.Context, model, targetDir string) error {
+	containerID, err := StartModelDownloadContainer(ctx, model, targetDir)
+	if err != nil {
+		return err
+	}
+
+	return WaitForModelDownload(ctx, containerID)
 }

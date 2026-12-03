@@ -45,28 +45,44 @@ func NewModelExecutor(
 // gateway, then mark it Running. Any failure moves the component to Error. The component row has
 // already been written (as Downloading) by the caller, and ExecuteLocal never panics.
 //
+// If ctx is cancelled (the model is being deleted mid-deployment) the deployment stops and
+// returns without touching the status: the deletion owns it from then on.
+//
 // A caller that needs the phases separately, as the application flow does, calls Prepare, Start
 // and Fail itself; ExecuteLocal is just those three in order.
 func (e *ModelExecutor) ExecuteLocal(ctx context.Context, plan *types.LocalPlan) {
 	defer func() {
 		if r := recover(); r != nil {
-			e.Fail(ctx, plan, fmt.Errorf("panic: %v", r))
+			e.failUnlessCancelled(ctx, plan, fmt.Errorf("panic: %v", r))
 		}
 	}()
 
 	if err := e.Prepare(ctx, plan); err != nil {
-		e.Fail(ctx, plan, err)
+		e.failUnlessCancelled(ctx, plan, err)
 
 		return
 	}
 
 	if _, err := e.Start(ctx, plan); err != nil {
-		e.Fail(ctx, plan, err)
+		e.failUnlessCancelled(ctx, plan, err)
 
 		return
 	}
 
 	logger.InfofCtx(ctx, "Local model %s (%s) deployed successfully", plan.Req.Name, plan.ComponentID)
+}
+
+// failUnlessCancelled records the failure with Fail, except when the deployment was cancelled.
+// A cancellation is not a failure: it means the model is being deleted, and writing Error here
+// would overwrite the Deleting status the deletion has saved.
+func (e *ModelExecutor) failUnlessCancelled(ctx context.Context, plan *types.LocalPlan, cause error) {
+	if errors.Is(ctx.Err(), context.Canceled) {
+		logger.InfofCtx(ctx, "Deployment of model %s cancelled (deletion in progress)", plan.ComponentID)
+
+		return
+	}
+
+	e.Fail(ctx, plan, cause)
 }
 
 // Prepare is the download phase: it pulls the images and downloads the model weights on the

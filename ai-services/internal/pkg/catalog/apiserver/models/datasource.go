@@ -306,4 +306,23 @@ type DatasourceApplicationsResponse struct {
 	Applications []ConnectedApplicationItem `json:"applications"`
 }
 
+// DatasourceDataRequest holds the query parameters of GET /api/v1/datasources/:id/data.
+type DatasourceDataRequest struct {
+	// Type is the data/metadata type discriminator (e.g. tables, columns).
+	Type string `form:"type"`
+	// Table is the target table name; required when Type is columns.
+	Table string `form:"table"`
+	// CreatedBy is set from the auth context, never from the request. The datasource must be owned by this user.
+	CreatedBy string `form:"-"`
+}
+
+// DatasourceDataResponse is the unified response envelope for GET /api/v1/datasources/:id/data.
+type DatasourceDataResponse struct {
+	DatasourceID uuid.UUID      `json:"datasource_id"`
+	Provider     string         `json:"provider"`
+	Type         string         `json:"type"`
+	Metadata     map[string]any `json:"metadata,omitempty"`
+	Data         any            `json:"data"`
+}
+
 // Made with Bob

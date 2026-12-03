@@ -1,7 +1,7 @@
 -- +goose Up
 -- +goose StatementBegin
 ALTER TABLE components
-    ADD COLUMN name VARCHAR(100),
+    ADD COLUMN name VARCHAR(100) UNIQUE,
     ADD COLUMN created_by VARCHAR(100) NOT NULL;
 
 ALTER TYPE component_status ADD VALUE IF NOT EXISTS 'Downloading';

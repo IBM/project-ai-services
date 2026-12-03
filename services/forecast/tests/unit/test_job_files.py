@@ -18,7 +18,7 @@ pytestmark = pytest.mark.unit
 
 LOAD = LoadJob(
     connector_id=UUID("c9e66790-7425-40de-944b-e07fc1f90ae7"),
-    source_table="SALES.ORDERS",
+    source_table="ORDERS",
     columns=["REGION", "QUANTITY", "LATE"],
     connection_details={"host": "h", "port": 8076, "password": "encrypted", "certificate": None},
 )
@@ -26,7 +26,7 @@ LOAD = LoadJob(
 JOB = TrainingJob(
     job_id=7,
     connector_id=UUID("c9e66790-7425-40de-944b-e07fc1f90ae7"),
-    source_table="SALES.ORDERS",
+    source_table="ORDERS",
     target_column="LATE",
     input_names=["REGION", "QUANTITY"],
 )
@@ -264,9 +264,9 @@ def test_a_directory_in_place_of_a_file_gives_nothing(tmp_path):
 
 
 def test_a_failure_message_is_read(tmp_path):
-    job_files.write_failure(tmp_path, "Table SALES.ORDERS has no rows")
+    job_files.write_failure(tmp_path, "Table ORDERS has no rows")
 
-    assert job_files.read_failure(tmp_path) == "Table SALES.ORDERS has no rows"
+    assert job_files.read_failure(tmp_path) == "Table ORDERS has no rows"
 
 
 def test_a_long_failure_message_is_cut(tmp_path):

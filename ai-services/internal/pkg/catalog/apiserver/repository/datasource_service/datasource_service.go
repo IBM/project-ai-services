@@ -50,6 +50,8 @@ type DatasourceService struct {
 	encryptionKey   string
 	// testers maps providerID → ConnectionTester. Populated by NewDatasourceService.
 	testers map[string]ConnectionTester
+	// dataProviders maps providerID → DatasourceDataProvider. Populated by NewDatasourceService.
+	dataProviders map[string]DatasourceDataProvider
 }
 
 // DefaultTesters returns the ConnectionTester for every known datasource provider, keyed by
@@ -60,6 +62,14 @@ func DefaultTesters() map[string]ConnectionTester {
 		catalogconstants.DatasourceProviderObjectStorage: NewObjectStorageTester(),
 		catalogconstants.DatasourceProviderFileSystem:    NewFileSystemTester(),
 		catalogconstants.DatasourceProviderDb2ForI:       NewDb2ForITester(),
+	}
+}
+
+// DefaultDataProviders returns the DatasourceDataProvider for every known datasource provider
+// supporting data queries, keyed by provider ID.
+func DefaultDataProviders() map[string]DatasourceDataProvider {
+	return map[string]DatasourceDataProvider{
+		catalogconstants.DatasourceProviderDb2ForI: NewDb2ForIDataProvider(),
 	}
 }
 
@@ -85,6 +95,7 @@ func NewDatasourceService(
 		workerRegistry:  workerRegistry,
 		encryptionKey:   encryptionKey,
 		testers:         DefaultTesters(),
+		dataProviders:   DefaultDataProviders(),
 	}
 }
 
@@ -1527,6 +1538,55 @@ func (s *DatasourceService) buildApplicationDatasourceItem(connectorID uuid.UUID
 	}
 
 	return item
+}
+
+// GetDatasourceData executes generic data queries for supported datasource providers.
+func (s *DatasourceService) GetDatasourceData(
+	ctx context.Context,
+	datasourceID uuid.UUID,
+	req apimodels.DatasourceDataRequest,
+) (*apimodels.DatasourceDataResponse, error) {
+	conn, err := s.loadConnector(ctx, datasourceID)
+	if err != nil {
+		return nil, err
+	}
+
+	if req.CreatedBy != "" && conn.CreatedBy != req.CreatedBy {
+		return nil, validators.Forbidden("user does not own this datasource")
+	}
+
+	dataProvider, ok := s.dataProviders[conn.Provider]
+	if !ok || dataProvider == nil {
+		return nil, &ValidationError{
+			Code:    http.StatusBadRequest,
+			Message: fmt.Sprintf("Datasource provider %q does not support the data query API", conn.Provider),
+		}
+	}
+
+	if err := dataProvider.ValidateDataRequest(ctx, req); err != nil {
+		return nil, err
+	}
+
+	decryptedParams, err := s.decryptedConnectionDetails(ctx, conn)
+	if err != nil {
+		return nil, fmt.Errorf("failed to decrypt connection metadata: %w", err)
+	}
+
+	ctxTimeout, cancel := context.WithTimeout(ctx, connectionTestTimeout)
+	defer cancel()
+
+	result, err := dataProvider.FetchData(ctxTimeout, decryptedParams, req)
+	if err != nil {
+		return nil, err
+	}
+
+	return &apimodels.DatasourceDataResponse{
+		DatasourceID: conn.ID,
+		Provider:     conn.Provider,
+		Type:         req.Type,
+		Metadata:     result.Metadata,
+		Data:         result.Data,
+	}, nil
 }
 
 // Made with Bob

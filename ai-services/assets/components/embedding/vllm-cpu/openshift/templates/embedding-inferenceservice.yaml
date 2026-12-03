@@ -17,9 +17,17 @@ spec:
       type: Recreate
     maxReplicas: 1
     minReplicas: 1
+    volumes:
+      - name: dshm
+        emptyDir:
+          medium: Memory
+          sizeLimit: {{ .Values.shmSize | quote }}
     model:
       modelFormat:
         name: vLLM
+      volumeMounts:
+        - name: dshm
+          mountPath: /dev/shm
       resources:
         requests:
           cpu: {{ .Values.resources.requests.cpu | quote }}
