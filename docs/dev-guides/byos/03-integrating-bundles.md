@@ -306,7 +306,7 @@ Common causes:
   - `profiles.yaml` is missing from the archive root or is empty.
   - A model in `models.yaml` references a profile not defined in `profiles.yaml`, or `models.yaml` / `profiles.yaml` contains duplicate ids.
   - A profile's `params.resources` is malformed (e.g. `memory` is not an integer number of bytes).
-- `component_type` carries `name`/`short_name`, or `default: true` is set.
+- `component_type` carries a `name` or `short_name` that differs from the catalog's value for that component type id, or `default: true` is set.
 - The `podman/metadata.yaml` or `values.yaml` is missing.
 - A template file has a syntax error.
 

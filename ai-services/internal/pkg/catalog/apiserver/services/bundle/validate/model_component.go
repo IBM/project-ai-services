@@ -2,8 +2,6 @@ package validate
 
 import (
 	"archive/tar"
-	"fmt"
-	"net/http"
 	"slices"
 	"strings"
 
@@ -13,8 +11,11 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/profiles"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/validators"
-	"go.yaml.in/yaml/v3"
 )
+
+// bundleProviderID stands in for the provider id when a bundle's profiles are resolved before
+// the bundle is installed; it only appears in error messages.
+const bundleProviderID = "bundle"
 
 // ValidateModelComponent validates the model-specific files (models.yaml, profiles.yaml)
 // and metadata (litellm configuration) when a component bundle declares category: models.
@@ -77,38 +78,23 @@ func readModelFiles(archiveBytes []byte, topDir string) (modelsBytes, profilesBy
 
 func validateLiteLLMConfig(cfg *types.LiteLLMConfig) error {
 	if cfg == nil {
-		return &validators.ValidationError{
-			Code:    http.StatusUnprocessableEntity,
-			Message: "metadata.yaml: 'litellm' configuration is required for category: models",
-		}
+		return validators.Unprocessable("metadata.yaml: 'litellm' configuration is required for category: models")
 	}
 
 	if strings.TrimSpace(cfg.Provider) == "" {
-		return &validators.ValidationError{
-			Code:    http.StatusUnprocessableEntity,
-			Message: "metadata.yaml: litellm: 'provider' is required",
-		}
+		return validators.Unprocessable("metadata.yaml: litellm: 'provider' is required")
 	}
 
 	if strings.TrimSpace(cfg.ModelMode) == "" {
-		return &validators.ValidationError{
-			Code:    http.StatusUnprocessableEntity,
-			Message: "metadata.yaml: litellm: 'model_mode' is required",
-		}
+		return validators.Unprocessable("metadata.yaml: litellm: 'model_mode' is required")
 	}
 
 	if strings.TrimSpace(cfg.APIBasePath) == "" {
-		return &validators.ValidationError{
-			Code:    http.StatusUnprocessableEntity,
-			Message: "metadata.yaml: litellm: 'api_base_path' is required",
-		}
+		return validators.Unprocessable("metadata.yaml: litellm: 'api_base_path' is required")
 	}
 
 	if !strings.HasPrefix(cfg.APIBasePath, "/") {
-		return &validators.ValidationError{
-			Code:    http.StatusUnprocessableEntity,
-			Message: "metadata.yaml: litellm: 'api_base_path' must start with '/'",
-		}
+		return validators.Unprocessable("metadata.yaml: litellm: 'api_base_path' must start with '/'")
 	}
 
 	return nil
@@ -116,25 +102,16 @@ func validateLiteLLMConfig(cfg *types.LiteLLMConfig) error {
 
 func validateModelsYAML(data []byte) ([]types.Model, error) {
 	if len(data) == 0 {
-		return nil, &validators.ValidationError{
-			Code:    http.StatusUnprocessableEntity,
-			Message: fmt.Sprintf("model component bundle must contain '%s' at the root", constants.ModelsFileName),
-		}
+		return nil, validators.Unprocessable("model component bundle must contain '%s' at the root", constants.ModelsFileName)
 	}
 
-	var list []types.Model
-	if err := yaml.Unmarshal(data, &list); err != nil {
-		return nil, &validators.ValidationError{
-			Code:    http.StatusUnprocessableEntity,
-			Message: fmt.Sprintf("failed to parse %s: %s", constants.ModelsFileName, err),
-		}
+	list, err := models.Parse(data)
+	if err != nil {
+		return nil, validators.Unprocessable("%s", err)
 	}
 
 	if len(list) == 0 {
-		return nil, &validators.ValidationError{
-			Code:    http.StatusUnprocessableEntity,
-			Message: fmt.Sprintf("%s must contain at least one model", constants.ModelsFileName),
-		}
+		return nil, validators.Unprocessable("%s must contain at least one model", constants.ModelsFileName)
 	}
 
 	seen := make(map[string]struct{}, len(list))
@@ -143,10 +120,7 @@ func validateModelsYAML(data []byte) ([]types.Model, error) {
 			return nil, err
 		}
 		if _, dup := seen[m.ID]; dup {
-			return nil, &validators.ValidationError{
-				Code:    http.StatusUnprocessableEntity,
-				Message: fmt.Sprintf("%s: duplicate model id %q", constants.ModelsFileName, m.ID),
-			}
+			return nil, validators.Unprocessable("%s: duplicate model id %q", constants.ModelsFileName, m.ID)
 		}
 		seen[m.ID] = struct{}{}
 	}
@@ -156,28 +130,16 @@ func validateModelsYAML(data []byte) ([]types.Model, error) {
 
 func validateModelEntry(m types.Model) error {
 	if strings.TrimSpace(m.ID) == "" {
-		return &validators.ValidationError{
-			Code:    http.StatusUnprocessableEntity,
-			Message: fmt.Sprintf("%s: model 'id' is required", constants.ModelsFileName),
-		}
+		return validators.Unprocessable("%s: model 'id' is required", constants.ModelsFileName)
 	}
 	if strings.TrimSpace(m.Name) == "" {
-		return &validators.ValidationError{
-			Code:    http.StatusUnprocessableEntity,
-			Message: fmt.Sprintf("%s: model %q: 'name' is required", constants.ModelsFileName, m.ID),
-		}
+		return validators.Unprocessable("%s: model %q: 'name' is required", constants.ModelsFileName, m.ID)
 	}
 	if len(m.Profiles) == 0 {
-		return &validators.ValidationError{
-			Code:    http.StatusUnprocessableEntity,
-			Message: fmt.Sprintf("%s: model %q must specify at least one profile in 'profiles'", constants.ModelsFileName, m.ID),
-		}
+		return validators.Unprocessable("%s: model %q must specify at least one profile in 'profiles'", constants.ModelsFileName, m.ID)
 	}
 	if strings.TrimSpace(m.DefaultProfile) == "" {
-		return &validators.ValidationError{
-			Code:    http.StatusUnprocessableEntity,
-			Message: fmt.Sprintf("%s: model %q: 'default_profile' is required", constants.ModelsFileName, m.ID),
-		}
+		return validators.Unprocessable("%s: model %q: 'default_profile' is required", constants.ModelsFileName, m.ID)
 	}
 
 	return nil
@@ -185,25 +147,16 @@ func validateModelEntry(m types.Model) error {
 
 func validateProfilesYAML(data []byte) ([]profiles.Profile, error) {
 	if len(data) == 0 {
-		return nil, &validators.ValidationError{
-			Code:    http.StatusUnprocessableEntity,
-			Message: fmt.Sprintf("model component bundle must contain '%s' at the root", profiles.FileName),
-		}
+		return nil, validators.Unprocessable("model component bundle must contain '%s' at the root", profiles.FileName)
 	}
 
-	var list []profiles.Profile
-	if err := yaml.Unmarshal(data, &list); err != nil {
-		return nil, &validators.ValidationError{
-			Code:    http.StatusUnprocessableEntity,
-			Message: fmt.Sprintf("failed to parse %s: %s", profiles.FileName, err),
-		}
+	list, err := profiles.Parse(data)
+	if err != nil {
+		return nil, validators.Unprocessable("%s", err)
 	}
 
 	if len(list) == 0 {
-		return nil, &validators.ValidationError{
-			Code:    http.StatusUnprocessableEntity,
-			Message: fmt.Sprintf("%s must contain at least one profile", profiles.FileName),
-		}
+		return nil, validators.Unprocessable("%s must contain at least one profile", profiles.FileName)
 	}
 
 	seen := make(map[string]struct{}, len(list))
@@ -212,10 +165,7 @@ func validateProfilesYAML(data []byte) ([]profiles.Profile, error) {
 			return nil, err
 		}
 		if _, dup := seen[pr.ID]; dup {
-			return nil, &validators.ValidationError{
-				Code:    http.StatusUnprocessableEntity,
-				Message: fmt.Sprintf("%s: duplicate profile id %q", profiles.FileName, pr.ID),
-			}
+			return nil, validators.Unprocessable("%s: duplicate profile id %q", profiles.FileName, pr.ID)
 		}
 		seen[pr.ID] = struct{}{}
 	}
@@ -225,22 +175,13 @@ func validateProfilesYAML(data []byte) ([]profiles.Profile, error) {
 
 func validateProfileEntry(pr profiles.Profile) error {
 	if strings.TrimSpace(pr.ID) == "" {
-		return &validators.ValidationError{
-			Code:    http.StatusUnprocessableEntity,
-			Message: fmt.Sprintf("%s: profile 'id' is required", profiles.FileName),
-		}
+		return validators.Unprocessable("%s: profile 'id' is required", profiles.FileName)
 	}
 	if strings.TrimSpace(pr.Name) == "" {
-		return &validators.ValidationError{
-			Code:    http.StatusUnprocessableEntity,
-			Message: fmt.Sprintf("%s: profile %q: 'name' is required", profiles.FileName, pr.ID),
-		}
+		return validators.Unprocessable("%s: profile %q: 'name' is required", profiles.FileName, pr.ID)
 	}
 	if pr.Params == nil {
-		return &validators.ValidationError{
-			Code:    http.StatusUnprocessableEntity,
-			Message: fmt.Sprintf("%s: profile %q: 'params' is required", profiles.FileName, pr.ID),
-		}
+		return validators.Unprocessable("%s: profile %q: 'params' is required", profiles.FileName, pr.ID)
 	}
 
 	return nil
@@ -252,46 +193,15 @@ func crossValidateModelsAndProfiles(modelsList []types.Model, profilesList []pro
 	for i := range modelsList {
 		m := &modelsList[i]
 
-		if _, ok := profilesMap[m.DefaultProfile]; !ok {
-			return &validators.ValidationError{
-				Code: http.StatusUnprocessableEntity,
-				Message: fmt.Sprintf(
-					"%s: model %q default_profile %q is not defined in %s",
-					constants.ModelsFileName, m.ID, m.DefaultProfile, profiles.FileName,
-				),
-			}
-		}
-
 		if !slices.Contains(m.Profiles, m.DefaultProfile) {
-			return &validators.ValidationError{
-				Code: http.StatusUnprocessableEntity,
-				Message: fmt.Sprintf(
-					"%s: model %q default_profile %q is not listed in its 'profiles'",
-					constants.ModelsFileName, m.ID, m.DefaultProfile,
-				),
-			}
+			return validators.Unprocessable("%s: model %q default_profile %q is not listed in its 'profiles'", constants.ModelsFileName, m.ID, m.DefaultProfile)
 		}
 
-		for _, profID := range m.Profiles {
-			if _, ok := profilesMap[profID]; !ok {
-				return &validators.ValidationError{
-					Code: http.StatusUnprocessableEntity,
-					Message: fmt.Sprintf(
-						"%s: model %q references profile %q which is not defined in %s",
-						constants.ModelsFileName, m.ID, profID, profiles.FileName,
-					),
-				}
-			}
-		}
-
-		// Build the deploy profiles exactly as the catalog does at runtime, so a malformed
-		// resources section (e.g. non-integer memory) is rejected at upload time instead of
-		// breaking the model's deploy options later.
-		if _, err := models.BuildDeployProfiles(m, profilesMap, "bundle", types.Resources{}); err != nil {
-			return &validators.ValidationError{
-				Code:    http.StatusUnprocessableEntity,
-				Message: fmt.Sprintf("%s: %s", profiles.FileName, err),
-			}
+		// Build the deploy profiles exactly as the catalog does at runtime. This rejects a model
+		// that lists an undefined profile, and a malformed resources section (e.g. non-integer
+		// memory), at upload time instead of breaking the model's deploy options later.
+		if _, err := models.BuildDeployProfiles(m, profilesMap, bundleProviderID, types.Resources{}); err != nil {
+			return validators.Unprocessable("%s: %s", profiles.FileName, err)
 		}
 	}
 

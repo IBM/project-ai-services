@@ -3,12 +3,9 @@ package bundle
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
-	"slices"
 	"strings"
 	"sync"
 
@@ -17,7 +14,6 @@ import (
 	bundlemetadata "github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/bundle/validate/metadata"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/db/models"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/db/repository"
-	"github.com/project-ai-services/ai-services/internal/pkg/catalog/profiles"
 	catalogtypes "github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/validators"
 )
@@ -55,6 +51,20 @@ func NewBundleService(repo repository.BundleRepository, svcRepo repository.Servi
 	}
 }
 
+// componentCatalogIDSep joins the component type and provider id of a component bundle's catalog_id.
+const componentCatalogIDSep = "--"
+
+// compositeCatalogID builds a component bundle's catalog_id: "<component_type>--<id>".
+func compositeCatalogID(compType, id string) string {
+	return compType + componentCatalogIDSep + id
+}
+
+// splitCatalogID is the inverse of compositeCatalogID. It splits on the first separator and
+// reports false when catalogID is not in "<component_type>--<id>" form.
+func splitCatalogID(catalogID string) (compType, id string, ok bool) {
+	return strings.Cut(catalogID, componentCatalogIDSep)
+}
+
 // metaFields extracts the four identity strings from either a *bundlemetadata.ServiceMetadataYAML
 // or *bundlemetadata.ComponentMetadataYAML. It is called once after peekMetadata so that the
 // rest of the pipeline works with plain strings rather than type-switching repeatedly.
@@ -63,7 +73,7 @@ func metaFields(meta any) (catalogType, catalogID, version, name string) {
 	case *bundlemetadata.ServiceMetadataYAML:
 		return m.Type, m.ID, m.Version, m.Name
 	case *bundlemetadata.ComponentMetadataYAML:
-		return m.Type, m.ComponentType.ID + "--" + m.ID, m.Version, m.Name
+		return m.Type, compositeCatalogID(m.ComponentType.ID, m.ID), m.Version, m.Name
 	}
 	panic("metaFields: unexpected metadata type") // unreachable — parseMetadataYAML rejects all other types
 }
@@ -90,37 +100,61 @@ func (s *bundleService) ValidateBundle(_ context.Context, file io.Reader) (any, 
 		return nil, err
 	}
 
-	result, _, err := s.validateArchive(archiveBytes, meta, topDir)
+	validated, err := s.validateArchive(archiveBytes, meta, topDir)
+	if err != nil {
+		return nil, err
+	}
 
-	return result, err
+	return validated.result, nil
 }
 
-// validateArchive runs the full validation of an already-peeked archive. Besides the result it
-// returns the models a model component bundle declares (nil for any other bundle), so callers
-// need not parse models.yaml a second time.
-func (s *bundleService) validateArchive(archiveBytes []byte, meta any, topDir string) (any, []catalogtypes.Model, error) {
-	var bundleModels []catalogtypes.Model
+// validatedBundle is the outcome of a successful validateArchive.
+type validatedBundle struct {
+	// result is the validation response returned to API callers.
+	result any
+	// models are the models a model component bundle declares (nil for any other bundle), so
+	// callers need not parse models.yaml a second time.
+	models []catalogtypes.Model
+}
+
+// validateArchive runs the full validation of an already-peeked archive.
+func (s *bundleService) validateArchive(archiveBytes []byte, meta any, topDir string) (validatedBundle, error) {
+	var validated validatedBundle
 
 	switch m := meta.(type) {
 	case *bundlemetadata.ServiceMetadataYAML:
 		if err := validateServiceModelRecommendations(s.catalog, m); err != nil {
-			return nil, nil, err
+			return validatedBundle{}, err
 		}
 	case *bundlemetadata.ComponentMetadataYAML:
 		if err := s.checkComponentTypeNames(m.ComponentType); err != nil {
-			return nil, nil, err
+			return validatedBundle{}, err
 		}
 
 		var err error
-		if bundleModels, err = validate.ValidateModelComponent(archiveBytes, topDir, m); err != nil {
-			return nil, nil, err
+		if validated.models, err = validate.ValidateModelComponent(archiveBytes, topDir, m); err != nil {
+			return validatedBundle{}, err
 		}
 	}
 
-	// Podman and OpenShift validations are independent — run them concurrently.
-	// topDir is threaded in from peekMetadata so each validator skips its own
-	// inferTopDir scan of the same bytes.
 	_, _, rootVersion, _ := metaFields(meta)
+	if err := validateRuntimes(archiveBytes, topDir, rootVersion); err != nil {
+		return validatedBundle{}, err
+	}
+
+	result, err := buildValidationResult(meta)
+	if err != nil {
+		return validatedBundle{}, err
+	}
+	validated.result = result
+
+	return validated, nil
+}
+
+// validateRuntimes runs the Podman and OpenShift validations, which are independent, concurrently.
+// topDir is threaded in from peekMetadata so each validator skips its own inferTopDir scan of the
+// same bytes.
+func validateRuntimes(archiveBytes []byte, topDir, rootVersion string) error {
 	runtimeValidators := []validate.BundleValidator{
 		validate.NewPodmanBundleValidator(),
 		validate.NewOpenShiftBundleValidator(),
@@ -141,16 +175,11 @@ func (s *bundleService) validateArchive(archiveBytes []byte, meta any, topDir st
 
 	for err := range errCh {
 		if err != nil {
-			return nil, nil, err
+			return err
 		}
 	}
 
-	result, err := buildValidationResult(meta)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	return result, bundleModels, nil
+	return nil
 }
 
 // checkComponentTypeNames returns a ValidationError when the bundle's component_type 'name' or
@@ -171,18 +200,22 @@ func (s *bundleService) checkComponentTypeNames(ct catalogtypes.ComponentType) e
 		if c.ComponentType.ID != ct.ID {
 			continue
 		}
-		if ct.Name != "" && c.ComponentType.Name != "" && ct.Name != c.ComponentType.Name {
-			return &validators.ValidationError{
-				Code:    http.StatusUnprocessableEntity,
-				Message: fmt.Sprintf("metadata.yaml: component_type %q name %q does not match the catalog's %q", ct.ID, ct.Name, c.ComponentType.Name),
-			}
+		if err := compareComponentTypeNames(ct, c.ComponentType); err != nil {
+			return err
 		}
-		if ct.ShortName != "" && c.ComponentType.ShortName != "" && ct.ShortName != c.ComponentType.ShortName {
-			return &validators.ValidationError{
-				Code:    http.StatusUnprocessableEntity,
-				Message: fmt.Sprintf("metadata.yaml: component_type %q short_name %q does not match the catalog's %q", ct.ID, ct.ShortName, c.ComponentType.ShortName),
-			}
-		}
+	}
+
+	return nil
+}
+
+// compareComponentTypeNames returns a ValidationError when a non-empty 'name' or 'short_name' of
+// ct differs from the non-empty counterpart in the catalog's component type.
+func compareComponentTypeNames(ct, catalogCT catalogtypes.ComponentType) error {
+	if ct.Name != "" && catalogCT.Name != "" && ct.Name != catalogCT.Name {
+		return validators.Unprocessable("metadata.yaml: component_type %q name %q does not match the catalog's %q", ct.ID, ct.Name, catalogCT.Name)
+	}
+	if ct.ShortName != "" && catalogCT.ShortName != "" && ct.ShortName != catalogCT.ShortName {
+		return validators.Unprocessable("metadata.yaml: component_type %q short_name %q does not match the catalog's %q", ct.ID, ct.ShortName, catalogCT.ShortName)
 	}
 
 	return nil
@@ -198,20 +231,14 @@ func (s *bundleService) checkCatalogCollision(meta any) error {
 	switch m := meta.(type) {
 	case *bundlemetadata.ServiceMetadataYAML:
 		if s.catalog.ServiceExists(m.ID) {
-			return &validators.ValidationError{
-				Code:    http.StatusUnprocessableEntity,
-				Message: fmt.Sprintf("metadata.yaml: service id %q conflicts with an existing catalog service; choose a unique id", m.ID),
-			}
+			return validators.Unprocessable("metadata.yaml: service id %q conflicts with an existing catalog service; choose a unique id", m.ID)
 		}
 		if err := checkNameCollisionServices(s.catalog, m.Name); err != nil {
 			return err
 		}
 	case *bundlemetadata.ComponentMetadataYAML:
 		if s.catalog.ComponentExists(m.ComponentType.ID, m.ID) {
-			return &validators.ValidationError{
-				Code:    http.StatusUnprocessableEntity,
-				Message: fmt.Sprintf("metadata.yaml: component %q (type: %s) conflicts with an existing catalog component; choose a unique id", m.ID, m.ComponentType.ID),
-			}
+			return validators.Unprocessable("metadata.yaml: component %q (type: %s) conflicts with an existing catalog component; choose a unique id", m.ID, m.ComponentType.ID)
 		}
 		if err := checkNameCollisionComponents(s.catalog, m.ComponentType.ID, m.Name); err != nil {
 			return err
@@ -232,10 +259,7 @@ func checkNameCollisionServices(catalog CatalogProvider, name string) error {
 	lower := strings.ToLower(name)
 	for _, svc := range services {
 		if strings.ToLower(svc.Name) == lower {
-			return &validators.ValidationError{
-				Code:    http.StatusUnprocessableEntity,
-				Message: fmt.Sprintf("metadata.yaml: service name %q conflicts with an existing catalog service name; choose a unique name", name),
-			}
+			return validators.Unprocessable("metadata.yaml: service name %q conflicts with an existing catalog service name; choose a unique name", name)
 		}
 	}
 
@@ -253,245 +277,7 @@ func checkNameCollisionComponents(catalog CatalogProvider, componentType, name s
 	lower := strings.ToLower(name)
 	for _, comp := range components {
 		if comp.ComponentType.ID == componentType && strings.ToLower(comp.Name) == lower {
-			return &validators.ValidationError{
-				Code:    http.StatusUnprocessableEntity,
-				Message: fmt.Sprintf("metadata.yaml: component name %q conflicts with an existing %s component name; choose a unique name", name, componentType),
-			}
-		}
-	}
-
-	return nil
-}
-
-// validateServiceModelRecommendations validates that any model recommendations declared in
-// a service metadata.yaml match declared dependencies and valid catalog providers, models, and profiles.
-func validateServiceModelRecommendations(catalog CatalogProvider, meta *bundlemetadata.ServiceMetadataYAML) error {
-	if len(meta.Models) == 0 {
-		return nil
-	}
-
-	depSet := make(map[string]bool, len(meta.Dependencies))
-	for _, dep := range meta.Dependencies {
-		depSet[dep.ID] = true
-	}
-
-	for _, contract := range meta.Models {
-		if err := validateServiceModelContract(catalog, contract, depSet); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-func validateServiceModelContract(catalog CatalogProvider, contract catalogtypes.ServiceModelContract, depSet map[string]bool) error {
-	if strings.TrimSpace(contract.ComponentType) == "" {
-		return &validators.ValidationError{
-			Code:    http.StatusUnprocessableEntity,
-			Message: "metadata.yaml: models: 'componentType' is required",
-		}
-	}
-
-	if !depSet[contract.ComponentType] {
-		return &validators.ValidationError{
-			Code: http.StatusUnprocessableEntity,
-			Message: fmt.Sprintf(
-				"metadata.yaml: models: componentType %q is not declared in service dependencies",
-				contract.ComponentType,
-			),
-		}
-	}
-
-	if catalog != nil && !catalog.IsModelComponentType(contract.ComponentType) {
-		return &validators.ValidationError{
-			Code: http.StatusUnprocessableEntity,
-			Message: fmt.Sprintf(
-				"metadata.yaml: models: componentType %q is not a model component type",
-				contract.ComponentType,
-			),
-		}
-	}
-
-	for _, p := range contract.Providers {
-		if err := validateContractProvider(catalog, contract.ComponentType, p); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-func validateContractProvider(catalog CatalogProvider, compType string, p catalogtypes.ServiceProviderContract) error {
-	if strings.TrimSpace(p.ProviderID) == "" {
-		return &validators.ValidationError{
-			Code:    http.StatusUnprocessableEntity,
-			Message: fmt.Sprintf("metadata.yaml: models: provider 'id' is required for componentType %q", compType),
-		}
-	}
-
-	if catalog == nil {
-		return nil
-	}
-
-	if !catalog.ComponentExists(compType, p.ProviderID) {
-		return &validators.ValidationError{
-			Code: http.StatusUnprocessableEntity,
-			Message: fmt.Sprintf(
-				"metadata.yaml: models: provider %q does not exist for component type %q",
-				p.ProviderID, compType,
-			),
-		}
-	}
-
-	for _, rec := range p.Recommendations {
-		if err := validateProviderRecommendation(catalog, compType, p.ProviderID, rec); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-func validateProviderRecommendation(catalog CatalogProvider, compType, providerID string, rec catalogtypes.ModelRecommendation) error {
-	if strings.TrimSpace(rec.Model) == "" {
-		return &validators.ValidationError{
-			Code:    http.StatusUnprocessableEntity,
-			Message: fmt.Sprintf("metadata.yaml: models: recommendation 'model' is required for provider %q", providerID),
-		}
-	}
-
-	m, err := catalog.FindModel(compType, providerID, rec.Model)
-	if err != nil {
-		return fmt.Errorf("failed to check model %q for provider %q: %w", rec.Model, providerID, err)
-	}
-	if m == nil {
-		return &validators.ValidationError{
-			Code: http.StatusUnprocessableEntity,
-			Message: fmt.Sprintf(
-				"metadata.yaml: models: model %q is not supported by provider %q",
-				rec.Model, providerID,
-			),
-		}
-	}
-
-	if rec.Profile != "" {
-		if _, err := catalog.ResolveModelProfile(compType, providerID, rec.Model, rec.Profile); err != nil {
-			// Only an unsupported profile is the uploader's mistake; anything else (e.g. an
-			// unreadable profiles.yaml) is a server-side failure.
-			if !errors.Is(err, profiles.ErrNotSupported) {
-				return fmt.Errorf("failed to check profile %q for model %q under provider %q: %w", rec.Profile, rec.Model, providerID, err)
-			}
-
-			return &validators.ValidationError{
-				Code: http.StatusUnprocessableEntity,
-				Message: fmt.Sprintf(
-					"metadata.yaml: models: profile %q is not valid for model %q under provider %q: %s",
-					rec.Profile, rec.Model, providerID, err,
-				),
-			}
-		}
-	}
-
-	return nil
-}
-
-// checkServiceRecommendationsAfterReplace returns a 409 ValidationError when replacing the model
-// component identified by catalogID with newModels would leave a catalog service recommending a
-// model or profile the new bundle no longer provides. It is a no-op for non-model bundles
-// (newModels == nil) and when no catalog is available.
-func (s *bundleService) checkServiceRecommendationsAfterReplace(catalogID string, newModels []catalogtypes.Model) error {
-	if s.catalog == nil || newModels == nil {
-		return nil
-	}
-
-	compType, providerID, ok := strings.Cut(catalogID, "--")
-	if !ok {
-		return nil
-	}
-
-	profilesByModel := make(map[string][]string, len(newModels))
-	for _, m := range newModels {
-		profilesByModel[m.ID] = m.Profiles
-	}
-
-	return s.forEachServiceRecommendation(compType, providerID, func(svc catalogtypes.Service, rec catalogtypes.ModelRecommendation) error {
-		modelProfiles, found := profilesByModel[rec.Model]
-		if !found {
-			return &validators.ValidationError{
-				Code: http.StatusConflict,
-				Message: fmt.Sprintf(
-					"cannot replace bundle: service %q recommends model %q which the new bundle does not provide",
-					svc.ID, rec.Model,
-				),
-			}
-		}
-		if rec.Profile != "" && !slices.Contains(modelProfiles, rec.Profile) {
-			return &validators.ValidationError{
-				Code: http.StatusConflict,
-				Message: fmt.Sprintf(
-					"cannot replace bundle: service %q recommends profile %q for model %q which the new bundle does not provide",
-					svc.ID, rec.Profile, rec.Model,
-				),
-			}
-		}
-
-		return nil
-	})
-}
-
-// checkNoServiceRecommendations returns a 409 ValidationError when a catalog service declares the
-// provider identified by catalogID in its model recommendations, since deleting the bundle would
-// leave that declaration pointing at a provider that no longer exists.
-func (s *bundleService) checkNoServiceRecommendations(catalogType, catalogID string) error {
-	if s.catalog == nil || catalogType != bundlemetadata.CatalogTypeComponent {
-		return nil
-	}
-
-	compType, providerID, ok := strings.Cut(catalogID, "--")
-	if !ok {
-		return nil
-	}
-
-	services, err := s.catalog.ListServices()
-	if err != nil {
-		return fmt.Errorf("failed to check service model recommendations: %w", err)
-	}
-
-	for _, svc := range services {
-		for _, contract := range svc.Models {
-			if contract.ComponentType != compType {
-				continue
-			}
-			for _, p := range contract.Providers {
-				if p.ProviderID == providerID {
-					return &validators.ValidationError{
-						Code: http.StatusConflict,
-						Message: fmt.Sprintf(
-							"cannot delete bundle: service %q declares provider %q for component type %q in its model recommendations",
-							svc.ID, providerID, compType,
-						),
-					}
-				}
-			}
-		}
-	}
-
-	return nil
-}
-
-// forEachServiceRecommendation calls fn for every model recommendation that a catalog service
-// declares for the given component type and provider, stopping at the first error.
-func (s *bundleService) forEachServiceRecommendation(compType, providerID string, fn func(catalogtypes.Service, catalogtypes.ModelRecommendation) error) error {
-	services, err := s.catalog.ListServices()
-	if err != nil {
-		return fmt.Errorf("failed to check service model recommendations: %w", err)
-	}
-
-	for _, svc := range services {
-		for _, rec := range svc.ModelRecommendations(compType, providerID) {
-			if err := fn(svc, rec); err != nil {
-				return err
-			}
+			return validators.Unprocessable("metadata.yaml: component name %q conflicts with an existing %s component name; choose a unique name", name, componentType)
 		}
 	}
 
@@ -541,13 +327,7 @@ func (s *bundleService) ProcessBundle(ctx context.Context, file io.Reader, userI
 		return nil, fmt.Errorf("conflict check failed: %w", err)
 	}
 	if existing != nil {
-		return nil, &validators.ValidationError{
-			Code: http.StatusConflict,
-			Message: fmt.Sprintf(
-				"bundle with catalog_id %q already exists (id: %s); use PUT to update",
-				catalogID, existing.ID,
-			),
-		}
+		return nil, validators.Conflict("bundle with catalog_id %q already exists (id: %s); use PUT to update", catalogID, existing.ID)
 	}
 
 	// Step 2a: catalog collision check — catches embedded/built-in catalog items
@@ -624,16 +404,10 @@ func (s *bundleService) insertActivateAndFetch(ctx context.Context, catalogType,
 //  2. name must not collide with any other catalog entry (skipped when the name is unchanged).
 func (s *bundleService) checkReplaceIdentity(meta any, existing *BundleResponse, catalogType, catalogID, name string) error {
 	if catalogID != existing.CatalogID {
-		return &validators.ValidationError{
-			Code:    http.StatusUnprocessableEntity,
-			Message: fmt.Sprintf("catalog_id mismatch: archive contains %q but existing bundle has %q", catalogID, existing.CatalogID),
-		}
+		return validators.Unprocessable("catalog_id mismatch: archive contains %q but existing bundle has %q", catalogID, existing.CatalogID)
 	}
 	if catalogType != existing.CatalogType {
-		return &validators.ValidationError{
-			Code:    http.StatusUnprocessableEntity,
-			Message: fmt.Sprintf("catalog_type mismatch: archive contains %q but existing bundle has %q", catalogType, existing.CatalogType),
-		}
+		return validators.Unprocessable("catalog_type mismatch: archive contains %q but existing bundle has %q", catalogType, existing.CatalogType)
 	}
 
 	if s.catalog == nil || strings.EqualFold(name, existing.Name) {
@@ -680,7 +454,7 @@ func (s *bundleService) ReplaceBundle(ctx context.Context, existing *BundleRespo
 	}
 
 	// Step 3: full validation — same rules as POST /validate, no re-read needed.
-	_, bundleModels, err := s.validateArchive(archiveBytes, meta, topDir)
+	validated, err := s.validateArchive(archiveBytes, meta, topDir)
 	if err != nil {
 		return nil, err
 	}
@@ -692,8 +466,10 @@ func (s *bundleService) ReplaceBundle(ctx context.Context, existing *BundleRespo
 
 	// Step 3b: guard — reject if the new model bundle drops a model or profile that an
 	// installed service recommends.
-	if err := s.checkServiceRecommendationsAfterReplace(catalogID, bundleModels); err != nil {
-		return nil, err
+	if catalogType == bundlemetadata.CatalogTypeComponent {
+		if err := s.checkServiceRecommendationsAfterReplace(catalogID, validated.models); err != nil {
+			return nil, err
+		}
 	}
 
 	existingID, err := uuid.Parse(existing.ID)
@@ -777,10 +553,7 @@ func (s *bundleService) replaceBundleFiles(ctx context.Context, existingID uuid.
 func (s *bundleService) GetBundleByID(ctx context.Context, bundleID string) (*BundleResponse, error) {
 	id, err := uuid.Parse(bundleID)
 	if err != nil {
-		return nil, &validators.ValidationError{
-			Code:    http.StatusBadRequest,
-			Message: fmt.Sprintf("invalid bundle id %q", bundleID),
-		}
+		return nil, validators.BadRequest("invalid bundle id %q", bundleID)
 	}
 
 	row, err := s.repo.GetByID(ctx, id)
@@ -937,34 +710,21 @@ func (s *bundleService) checkNoRunningInstances(ctx context.Context, operation, 
 			return fmt.Errorf("failed to check running services: %w", err)
 		}
 		if exists {
-			return &validators.ValidationError{
-				Code: http.StatusConflict,
-				Message: fmt.Sprintf(
-					"cannot %s bundle: one or more services are currently running with catalog_id %q",
-					operation, catalogID,
-				),
-			}
+			return validators.Conflict("cannot %s bundle: one or more services are currently running with catalog_id %q", operation, catalogID)
 		}
 
 	case bundlemetadata.CatalogTypeComponent:
-		// catalog_id is "<component_type>--<provider>"; split on the first "--".
-		parts := strings.SplitN(catalogID, "--", splitTwo)
-		if len(parts) != splitTwo {
+		// catalog_id is "<component_type>--<provider>".
+		componentType, provider, ok := splitCatalogID(catalogID)
+		if !ok {
 			return fmt.Errorf("malformed component catalog_id %q: expected <type>--<provider>", catalogID)
 		}
-		componentType, provider := parts[0], parts[1]
 		exists, err := s.compRepo.ExistsByTypeAndProvider(ctx, componentType, provider)
 		if err != nil {
 			return fmt.Errorf("failed to check running components: %w", err)
 		}
 		if exists {
-			return &validators.ValidationError{
-				Code: http.StatusConflict,
-				Message: fmt.Sprintf(
-					"cannot %s bundle: one or more components are currently running with type %q and provider %q",
-					operation, componentType, provider,
-				),
-			}
+			return validators.Conflict("cannot %s bundle: one or more components are currently running with type %q and provider %q", operation, componentType, provider)
 		}
 	}
 

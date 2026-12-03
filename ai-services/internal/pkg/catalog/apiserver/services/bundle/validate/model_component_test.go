@@ -141,7 +141,7 @@ func TestValidateModelComponent_ProfileNotDefined(t *testing.T) {
 	})
 
 	_, err := validate.ValidateModelComponent(archive, "bundle", meta)
-	assertValidationError(t, err, http.StatusUnprocessableEntity, "references profile \"ghost-profile\" which is not defined in profiles.yaml")
+	assertValidationError(t, err, http.StatusUnprocessableEntity, "lists profile 'ghost-profile' which is not defined in profiles.yaml")
 }
 
 func TestValidateModelComponent_DefaultProfileNotInProfilesList(t *testing.T) {

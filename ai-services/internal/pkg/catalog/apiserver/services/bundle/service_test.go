@@ -1974,8 +1974,12 @@ func TestCheckServiceRecommendationsAfterReplace(t *testing.T) {
 	}
 	svc := &bundleService{catalog: cat}
 
-	t.Run("non-model bundle is skipped", func(t *testing.T) {
-		require.NoError(t, svc.checkServiceRecommendationsAfterReplace("llm--my-provider", nil))
+	t.Run("replaced by non-model bundle returns 409", func(t *testing.T) {
+		err := svc.checkServiceRecommendationsAfterReplace("llm--my-provider", nil)
+		assertValidationError(t, err, http.StatusConflict, `recommends model "m1"`)
+	})
+	t.Run("non-model replacement of an unrecommended provider is allowed", func(t *testing.T) {
+		require.NoError(t, svc.checkServiceRecommendationsAfterReplace("llm--another", nil))
 	})
 	t.Run("model dropped returns 409", func(t *testing.T) {
 		err := svc.checkServiceRecommendationsAfterReplace("llm--my-provider", []catalogtypes.Model{{ID: "other", Profiles: []string{"compact"}}})

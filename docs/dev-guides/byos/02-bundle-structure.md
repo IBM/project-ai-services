@@ -90,7 +90,7 @@ litellm:
   api_base_path: "/v1"
 ```
 
-> The `component_type` field is required for components, and must be the bare type id (not the `id`/`name`/`short_name` block the built-in catalog uses). Missing values are rejected with `422`.
+> The `component_type` field is required for components. It is normally the bare type id, as in the example above. It may instead be the `id`/`name`/`short_name` block the built-in catalog uses. In that form `name` and `short_name` are optional, but if you set them for a type that already exists in the catalog they must match the catalog's values, otherwise the bundle is rejected with `422`. A type id the catalog does not know yet is accepted with any names. A missing `component_type` is also rejected with `422`.
 >
 > `category` is optional. `category: models` is a **special category**: it marks a component as a model provider and enables the extra requirements described in [§1.6](#16-model-components-category-models). Components of any other type — e.g. a vector store or a new type of your own — omit `category`, and none of those requirements apply. The `default` field is reserved for built-in providers: an uploaded component must not set `default: true`.
 
@@ -105,7 +105,7 @@ litellm:
 
 Two bundles with the same bare `id` but different `component_type` values are stored as entirely independent records and can coexist simultaneously.
 
-> See [`assets/services/summarize/metadata.yaml`](assets/services/summarize/metadata.yaml) for a real service example — `summarize` declares `dependencies: [{id: llm}]` and `standalone: true`.
+> See [`assets/services/summarize/metadata.yaml`](../../../ai-services/assets/services/summarize/metadata.yaml) for a real service example — `summarize` declares `dependencies: [{id: llm}]` and `standalone: true`.
 
 ---
 
@@ -159,7 +159,7 @@ resources:
   storage: 10737418240             # bytes (10 GiB)
 ```
 
-> See [`assets/services/summarize/podman/metadata.yaml`](assets/services/summarize/podman/metadata.yaml) for the real three-layer pattern (secret → postgres → service pod).
+> See [`assets/services/summarize/podman/metadata.yaml`](../../../ai-services/assets/services/summarize/podman/metadata.yaml) for the real three-layer pattern (secret → postgres → service pod).
 
 **`values.yaml`** (Podman):
 
@@ -170,15 +170,15 @@ myservice:
   log_level: "INFO"
 ```
 
-> See [`assets/services/summarize/podman/values.yaml`](assets/services/summarize/podman/values.yaml) for a real example including a `# @generate:password` field.
+> See [`assets/services/summarize/podman/values.yaml`](../../../ai-services/assets/services/summarize/podman/values.yaml) for a real example including a `# @generate:password` field.
 
 > **Reference — full Podman file tree for `summarize`:**
-> [`assets/services/summarize/podman/metadata.yaml`](assets/services/summarize/podman/metadata.yaml) ·
-> [`assets/services/summarize/podman/values.yaml`](assets/services/summarize/podman/values.yaml) ·
-> [`assets/services/summarize/podman/values.schema.json`](assets/services/summarize/podman/values.schema.json) ·
-> [`assets/services/summarize/podman/templates/postgres-secret.yaml.tmpl`](assets/services/summarize/podman/templates/postgres-secret.yaml.tmpl) ·
-> [`assets/services/summarize/podman/templates/postgres.yaml.tmpl`](assets/services/summarize/podman/templates/postgres.yaml.tmpl) ·
-> [`assets/services/summarize/podman/templates/summarize-api.yaml.tmpl`](assets/services/summarize/podman/templates/summarize-api.yaml.tmpl)
+> [`assets/services/summarize/podman/metadata.yaml`](../../../ai-services/assets/services/summarize/podman/metadata.yaml) ·
+> [`assets/services/summarize/podman/values.yaml`](../../../ai-services/assets/services/summarize/podman/values.yaml) ·
+> [`assets/services/summarize/podman/values.schema.json`](../../../ai-services/assets/services/summarize/podman/values.schema.json) ·
+> [`assets/services/summarize/podman/templates/postgres-secret.yaml.tmpl`](../../../ai-services/assets/services/summarize/podman/templates/postgres-secret.yaml.tmpl) ·
+> [`assets/services/summarize/podman/templates/postgres.yaml.tmpl`](../../../ai-services/assets/services/summarize/podman/templates/postgres.yaml.tmpl) ·
+> [`assets/services/summarize/podman/templates/summarize-api.yaml.tmpl`](../../../ai-services/assets/services/summarize/podman/templates/summarize-api.yaml.tmpl)
 
 ---
 
@@ -231,7 +231,7 @@ version: "1.0.0"
 appVersion: "1.0.0"
 ```
 
-> See [`assets/services/summarize/openshift/Chart.yaml`](assets/services/summarize/openshift/Chart.yaml) for the real example.
+> See [`assets/services/summarize/openshift/Chart.yaml`](../../../ai-services/assets/services/summarize/openshift/Chart.yaml) for the real example.
 
 **Runtime `metadata.yaml`** (OpenShift — note: no `podTemplateExecutions`):
 
@@ -244,7 +244,7 @@ resources:
   storage: 10737418240             # bytes (10 GiB)
 ```
 
-> Unlike Podman, there is no `podTemplateExecutions` field — Helm applies all files in `templates/` as one release. See [`assets/services/summarize/openshift/metadata.yaml`](assets/services/summarize/openshift/metadata.yaml).
+> Unlike Podman, there is no `podTemplateExecutions` field — Helm applies all files in `templates/` as one release. See [`assets/services/summarize/openshift/metadata.yaml`](../../../ai-services/assets/services/summarize/openshift/metadata.yaml).
 
 **`values.yaml`** (OpenShift — Helm values, typically includes resource requests/limits):
 
@@ -261,7 +261,7 @@ myservice:
       memory: "512Mi"
 ```
 
-> Unlike the Podman `values.yaml`, the OpenShift version typically embeds Kubernetes-style `resources.requests/limits` directly in values. See [`assets/services/summarize/openshift/values.yaml`](assets/services/summarize/openshift/values.yaml).
+> Unlike the Podman `values.yaml`, the OpenShift version typically embeds Kubernetes-style `resources.requests/limits` directly in values. See [`assets/services/summarize/openshift/values.yaml`](../../../ai-services/assets/services/summarize/openshift/values.yaml).
 
 **Template variable differences (Podman vs OpenShift):**
 
@@ -274,10 +274,10 @@ myservice:
 | Conditional | `{{- if .Values.x }}` | `{{- if .Values.x }}` |
 
 > **Reference — full OpenShift file tree for `summarize`:**
-> [`assets/services/summarize/openshift/Chart.yaml`](assets/services/summarize/openshift/Chart.yaml) ·
-> [`assets/services/summarize/openshift/metadata.yaml`](assets/services/summarize/openshift/metadata.yaml) ·
-> [`assets/services/summarize/openshift/values.yaml`](assets/services/summarize/openshift/values.yaml) ·
-> [`assets/services/summarize/openshift/templates/`](assets/services/summarize/openshift/templates/) — Deployment, Service, Route, StatefulSet, PVC, Secret
+> [`assets/services/summarize/openshift/Chart.yaml`](../../../ai-services/assets/services/summarize/openshift/Chart.yaml) ·
+> [`assets/services/summarize/openshift/metadata.yaml`](../../../ai-services/assets/services/summarize/openshift/metadata.yaml) ·
+> [`assets/services/summarize/openshift/values.yaml`](../../../ai-services/assets/services/summarize/openshift/values.yaml) ·
+> [`assets/services/summarize/openshift/templates/`](../../../ai-services/assets/services/summarize/openshift/templates/) — Deployment, Service, Route, StatefulSet, PVC, Secret
 
 ---
 
@@ -329,7 +329,7 @@ Day N:
 {{- end }}
 ```
 
-> See [`assets/services/chat/podman/steps/info.md`](assets/services/chat/podman/steps/info.md) and [`assets/services/summarize/podman/steps/info.md`](assets/services/summarize/podman/steps/info.md) for real examples.
+> See [`assets/services/chat/podman/steps/info.md`](../../../ai-services/assets/services/chat/podman/steps/info.md) and [`assets/services/summarize/podman/steps/info.md`](../../../ai-services/assets/services/summarize/podman/steps/info.md) for real examples.
 
 #### `vars_file.yaml` — variable bindings
 
@@ -382,7 +382,7 @@ containers:
     alias: MY_SERVICE_STATUS
 ```
 
-> See [`assets/services/summarize/podman/steps/vars_file.yaml`](assets/services/summarize/podman/steps/vars_file.yaml) (Podman) and [`assets/services/summarize/openshift/steps/vars_file.yaml`](assets/services/summarize/openshift/steps/vars_file.yaml) (OpenShift) for real examples.
+> See [`assets/services/summarize/podman/steps/vars_file.yaml`](../../../ai-services/assets/services/summarize/podman/steps/vars_file.yaml) (Podman) and [`assets/services/summarize/openshift/steps/vars_file.yaml`](../../../ai-services/assets/services/summarize/openshift/steps/vars_file.yaml) (OpenShift) for real examples.
 
 **`hosts` — expose route URLs or host IP:**
 
@@ -402,7 +402,7 @@ hosts:
     type: route               # fetches all routes; each route name is uppercased and suffixed with _ROUTE
 ```
 
-> When `type: route` is used, the platform fetches every OpenShift Route in the namespace and exposes them as `<ROUTE_NAME_UPPERCASED>_ROUTE`. For example a Route named `my-service-api` becomes `{{ .MY_SERVICE_API_ROUTE }}`. See [`assets/catalog/openshift/steps/vars_file.yaml`](assets/catalog/openshift/steps/vars_file.yaml) for a real example.
+> When `type: route` is used, the platform fetches every OpenShift Route in the namespace and exposes them as `<ROUTE_NAME_UPPERCASED>_ROUTE`. For example a Route named `my-service-api` becomes `{{ .MY_SERVICE_API_ROUTE }}`. See [`assets/catalog/openshift/steps/vars_file.yaml`](../../../ai-services/assets/catalog/openshift/steps/vars_file.yaml) for a real example.
 
 **Complete `vars_file.yaml` — Podman service:**
 
@@ -548,7 +548,7 @@ labels:
   ai-services.io/volume: "postgres-myservice-{{ .InstanceSlug }},myservice-db-secret-{{ .InstanceSlug }}"
 ```
 
-> The `summarize` secret template uses this exact pattern. See [`assets/services/summarize/podman/templates/postgres-secret.yaml.tmpl`](assets/services/summarize/podman/templates/postgres-secret.yaml.tmpl).
+> The `summarize` secret template uses this exact pattern. See [`assets/services/summarize/podman/templates/postgres-secret.yaml.tmpl`](../../../ai-services/assets/services/summarize/podman/templates/postgres-secret.yaml.tmpl).
 
 **Example — simple service pod with no secrets or volumes:**
 
@@ -557,7 +557,7 @@ labels:
   ai-services.io/template: "{{ .TemplateID }}"
 ```
 
-> The `summarize` main service pod (`summarize-api`) creates no secrets or volumes of its own, so only the required `ai-services.io/template` label is present. See [`assets/services/summarize/podman/templates/summarize-api.yaml.tmpl`](assets/services/summarize/podman/templates/summarize-api.yaml.tmpl).
+> The `summarize` main service pod (`summarize-api`) creates no secrets or volumes of its own, so only the required `ai-services.io/template` label is present. See [`assets/services/summarize/podman/templates/summarize-api.yaml.tmpl`](../../../ai-services/assets/services/summarize/podman/templates/summarize-api.yaml.tmpl).
 
 ### 2.3 Routing Annotations (Services)
 
@@ -591,7 +591,7 @@ annotations:
   ai-services.io/routes: "8080:my-service-api-{{ .InstanceSlug }}:api"
 ```
 
-> The `summarize` service is API-only and routes port `6000` to the `summarize-api` upstream. See the `annotations` block in [`assets/services/summarize/podman/templates/summarize-api.yaml.tmpl`](assets/services/summarize/podman/templates/summarize-api.yaml.tmpl).
+> The `summarize` service is API-only and routes port `6000` to the `summarize-api` upstream. See the `annotations` block in [`assets/services/summarize/podman/templates/summarize-api.yaml.tmpl`](../../../ai-services/assets/services/summarize/podman/templates/summarize-api.yaml.tmpl).
 
 ### 2.4 Injected Dependency Values & Hardware Profile Mapping (Services)
 
@@ -601,79 +601,88 @@ This mechanism works dynamically across all component types (`llm`, `embedding`,
 
 #### 2.4.1 Hardware Profile Resolution & Mapping
 
-For model components (`category: models`), the model server parameters and hardware sizing are governed by hardware profiles defined in the provider's `profiles.yaml`.
+For model components (`category: models`), the model server parameters and hardware sizing come from the hardware profiles in the provider's `profiles.yaml`.
 
-**Resolution Order:**
-At deploy time, the active hardware profile is resolved in the following priority order:
-1. **User Selection / Override**: Profile explicitly chosen by the user at deployment time.
-2. **Service Recommendation**: Profile recommended for that model in the service's `metadata.yaml` `models:` contract.
-3. **Model Default**: The model's `default_profile` declared in `models.yaml`.
-4. **Provider Default**: The provider's default profile marked `default: true` in `profiles.yaml`.
+**Resolution order when a service is deployed.** The planner resolves the profile of each model the service uses:
+1. **Existing instance**: when the service attaches to a model instance that is already running (`instance_id`), the profile stored on that instance is used.
+2. **Service recommendation**: otherwise, the profile recommended for that model in the service's `metadata.yaml` `models:` block.
+3. **Model default**: the model's `default_profile` in `models.yaml`.
+4. **Provider default**: the profile flagged `default: true` in `profiles.yaml`.
 
-**Automatic Value Flattening & Injection:**
-All parameters defined in the chosen profile's `params` map in `profiles.yaml` are flattened and merged directly into `.Values.<component_type>.*`. This includes context sizes, batch limits, memory allocations, and accelerator configurations.
+Steps 2–4 are the catalog's profile resolution with the service's recommendation passed in as the requested profile. The deploy request for a service has no profile field, so users do not choose one there. A recommended profile that the provider does not define or the model does not list is rejected with `400`.
+
+**Resolution order for a standalone model** (`POST /api/v1/models`): the `profile` field of the request, else the model's `default_profile`, else the profile flagged `default: true`. Service recommendations do not apply.
+
+**Automatic value injection.** Every key of the chosen profile's `params` is merged into `.Values.<component_type>.*`, together with `profile` (the resolved profile id). `params.resources` is merged into `.Values.<component_type>.resources`. Profile values are applied last, so request params cannot override them.
 
 #### 2.4.2 Injected Values Reference
 
 **Model Components (`llm`, `embedding`, `reranker`, etc.)**
 
+Services reach a model through the LiteLLM gateway, never the model server directly. The gateway values below are merged into the service once the model is deployed.
+
 | Value path | Type | Description |
 |---|---|---|
-| `.Values.<type>.host` | string | Hostname/DNS of the running model server or LiteLLM gateway proxy. |
-| `.Values.<type>.port` | string / int | Service/container port (e.g. `8000` for LLM, `8001` for embedding, `8002` for reranker). |
+| `.Values.<type>.host` | string | Host of the LiteLLM gateway. |
+| `.Values.<type>.port` | string | Port of the LiteLLM gateway (e.g. `4000`). |
+| `.Values.<type>.path` | string | Gateway path prefix. Append it after `host:port` (it can be empty). |
+| `.Values.<type>.key` | string | Virtual API key for the gateway, scoped to the application and to this model deployment. Store it in a Secret rather than in the pod spec (see below). |
+| `.Values.<type>.tokenize_endpoint` | string | Full URL of the gateway's `/tokenize` passthrough for this model. |
+| `.Values.<type>.instance_id` | string | ID of the model instance. It is also the tag of `key`. |
+| `.Values.<type>.instanceSlug` | string | Short slug (10 characters) of the model instance ID, used to name secrets. |
 | `.Values.<type>.model` | string | Full served model identifier (e.g. `ibm-granite/granite-4.1-8b-fp8`). |
-| `.Values.<type>.profile` | string | ID of the resolved hardware profile (e.g. `compact-4k`, `standard`, `balanced`). |
-| `.Values.<type>.maxModelLen` | int | Maximum token context window size from profile `params.maxModelLen`. |
-| `.Values.<type>.maxBatchSize` | int | Maximum concurrent batch size from profile `params.maxBatchSize`. |
-| `.Values.<type>.maxNumBatchedTokens` | int | Maximum batched tokens from profile `params.maxNumBatchedTokens`. |
-| `.Values.<type>.shmSize` | string | Shared memory size allocated to inference container (e.g. `"2Gi"`). |
-| `.Values.<type>.resources.memory` | int | RAM in bytes allocated to the model server from profile resources. |
-| `.Values.<type>.resources.accelerators` | map[string]int | Accelerator card allocations (e.g. `ibm.com/spyre_pf: 2`). |
-| `.Values.<type>.apiKey` | string | Per-application virtual API key generated for secure gateway access (empty if unauthenticated). |
-| `.Values.<type>.instanceSlug` | string | Unique instance slug of the resolved component. |
+| `.Values.<type>.profile` | string | ID of the resolved hardware profile (e.g. `compact-4k`, `standard`). |
+| `.Values.<type>.resources.memory` | int | RAM in bytes from the profile's `params.resources.memory`, when the profile sets it. |
+| `.Values.<type>.resources.accelerators` | map[string]int | Accelerator cards from the profile's `params.resources.accelerators`, when the profile sets it (e.g. `ibm.com/spyre_pf: 2`). |
+| `.Values.<type>.<param>` | any | Any other key in the profile's `params`. It is present only when the profile defines it. The shipped profiles define `maxModelLen` and `maxBatchSize` (`vllm-spyre`, `vllm-cpu`), `shmSize` (`vllm-spyre`) and `maxNumBatchedTokens` (`vllm-cpu`). A custom provider can define any keys it needs. |
 
 **Infrastructure Components (`vector_store`, etc.)**
 
 | Value path | Type | Description |
 |---|---|---|
 | `.Values.vector_store.host` | string | Hostname of the vector-store pod (e.g. `opensearch`). |
-| `.Values.vector_store.port` | string / int | Container port (e.g. `9200` for OpenSearch). |
+| `.Values.vector_store.port` | string | Container port (e.g. `9200` for OpenSearch). |
 | `.Values.vector_store.instanceSlug` | string | Instance slug of the resolved vector-store component. |
-| `.Values.vector_store.auth.username` | string | Injected database username (if authentication enabled). |
-| `.Values.vector_store.auth.password` | string | Injected database password (if authentication enabled). |
+
+Credentials are not injected as values. The shipped services read them from the component's Secret instead, e.g. `opensearch-secret-{{ .Values.vector_store.instanceSlug }}` in [`chat`](../../../ai-services/assets/services/chat/podman/templates/chat-bot.yaml.tmpl).
 
 #### 2.4.3 Example: Consuming Injected Model Values in Service Templates
 
-Below is an example of a service pod template (`my-service.yaml.tmpl`) dynamically consuming injected model and profile values:
+Below is an example of a service pod template (`my-service.yaml.tmpl`) consuming injected model and profile values. The gateway `key` is passed through a Secret, as the shipped services do:
 
 ```yaml
 apiVersion: v1
 kind: Pod
 metadata:
-  name: my-service-{{ .InstanceSlug }}
+  name: "my-service-{{ .InstanceSlug }}"
   labels:
     ai-services.io/template: "{{ .TemplateID }}"
-    ai-services.io/instance: "{{ .InstanceSlug }}"
+    ai-services.io/secret: "llm-{{ .Values.llm.instanceSlug }}-secret-key-{{ .InstanceSlug }}"
+    ai-services.io/volume: "llm-{{ .Values.llm.instanceSlug }}-secret-key-{{ .InstanceSlug }}"
 spec:
+  volumes:
+    - name: llm-secret-key
+      secret:
+        secretName: "llm-{{ .Values.llm.instanceSlug }}-secret-key-{{ .InstanceSlug }}"
   containers:
     - name: api
       image: "quay.io/my-org/my-ai-service:latest"
       env:
-        # LiteLLM Proxy or Model Inference endpoint
-        - name: MODEL_ENDPOINT
-          value: "http://{{ .Values.llm.host }}:{{ .Values.llm.port }}/v1"
-        - name: MODEL_NAME
+        - name: LLM_ENDPOINT
+          value: "http://{{ .Values.llm.host }}:{{ .Values.llm.port }}{{ .Values.llm.path }}"
+        - name: LLM_MODEL
           value: "{{ .Values.llm.model }}"
-        - name: MODEL_PROFILE
+        - name: LLM_PROFILE
           value: "{{ .Values.llm.profile }}"
-        # Pass context length dynamically from resolved hardware profile
+        # Present only when the resolved profile defines maxModelLen
         - name: MAX_CONTEXT_TOKENS
           value: "{{ .Values.llm.maxModelLen }}"
-        {{- if .Values.llm.apiKey }}
-        - name: API_KEY
-          value: "{{ .Values.llm.apiKey }}"
-        {{- end }}
+      volumeMounts:
+        - mountPath: /etc/secret/llm-secret-key
+          name: llm-secret-key
 ```
+
+The Secret itself comes from a separate template in an earlier `podTemplateExecutions` layer, as in [`summarize`](../../../ai-services/assets/services/summarize/podman/templates/llm-secret-key.yaml.tmpl). It stores `{{ .Values.llm.key }}` under the key `key`, and the container reads it from `/etc/secret/llm-secret-key/key`.
 
 > **Custom components work the same way.** The injection key is always the component **type** (`llm`, `embedding`, `reranker`, `vector_store`), never the provider ID. Your service template needs no changes to work with built-in or custom components interchangeably.
 
@@ -693,7 +702,7 @@ podTemplateExecutions:
   - [myservice.yaml.tmpl]             # layer 3: service pod starts after database is ready
 ```
 
-> This is exactly the pattern used by `summarize`. See [`assets/services/summarize/podman/metadata.yaml`](assets/services/summarize/podman/metadata.yaml):
+> This is exactly the pattern used by `summarize`. See [`assets/services/summarize/podman/metadata.yaml`](../../../ai-services/assets/services/summarize/podman/metadata.yaml):
 > ```yaml
 > podTemplateExecutions:
 >   - [postgres-secret.yaml.tmpl]   # layer 1
@@ -735,7 +744,7 @@ postgres:
   password: ""
 ```
 
-> The `summarize` service uses `@generate:password` on its postgres `password` field. See [`assets/services/summarize/podman/values.yaml`](assets/services/summarize/podman/values.yaml).
+> The `summarize` service uses `@generate:password` on its postgres `password` field. See [`assets/services/summarize/podman/values.yaml`](../../../ai-services/assets/services/summarize/podman/values.yaml).
 
 ### 2.7 `values.schema.json` — User-Configurable Parameters
 
