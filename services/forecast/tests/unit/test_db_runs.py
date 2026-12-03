@@ -271,3 +271,46 @@ def test_every_function_runs_in_one_transaction_of_its_own(database, call):
     call()
 
     assert len(database.opened) == 1
+
+
+# ---------------------------------------------------------------------------
+# Boot recovery
+# ---------------------------------------------------------------------------
+
+
+def test_fail_unfinished_jobs_fails_every_running_job_and_its_training_connector(database):
+    session = database()
+    session.execute.return_value.all.return_value = [(3, CONNECTOR_ID), (4, None)]
+
+    assert runs.fail_unfinished_jobs() == [3, 4]
+
+    jobs_update, connectors_update = (sql(call.args[0]) for call in session.execute.call_args_list)
+    assert "UPDATE jobs SET status='FAILED'" in jobs_update and "message='The API stopped" in jobs_update
+    assert "finished_at=" in jobs_update and "WHERE jobs.status = 'RUNNING'" in jobs_update
+    assert "QUEUED" not in jobs_update
+    assert "UPDATE connectors SET status='FAILED'" in connectors_update
+    assert str(CONNECTOR_ID) in connectors_update and "connectors.status = 'TRAINING'" in connectors_update
+
+
+def test_fail_unfinished_jobs_leaves_the_connectors_alone_when_nothing_was_running(database):
+    session = database()
+    session.execute.return_value.all.return_value = []
+
+    assert runs.fail_unfinished_jobs() == []
+
+    assert session.execute.call_count == 1
+
+
+def test_forecaster_names_are_the_directory_names_of_the_rows(database):
+    session = database()
+    session.execute.return_value.all.return_value = [(CONNECTOR_ID, 7), (CONNECTOR_ID, 9)]
+
+    assert runs.list_forecaster_names() == {f"fc_{CONNECTOR_ID}_7", f"fc_{CONNECTOR_ID}_9"}
+
+
+def test_scheduled_connectors_are_those_with_a_schedule(database):
+    session = database()
+    session.execute.return_value.all.return_value = [(CONNECTOR_ID, "daily")]
+
+    assert runs.list_scheduled_connectors() == [(str(CONNECTOR_ID), "daily")]
+    assert "training_configs.schedule IS NOT NULL" in sql(session.execute.call_args.args[0])

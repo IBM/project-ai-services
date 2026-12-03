@@ -22,6 +22,9 @@ from forecast.db.connection import get_db_session
 from forecast.db.models import Connector, ConnectorStatus, Forecaster, Job, JobStatus, TrainingConfig
 from forecast.errors import PermanentFailure
 from forecast.utils.job_files import LoadJob, TrainingJob
+from forecast.utils.names import forecaster_name
+
+_INTERRUPTED = "The API stopped before the job finished."
 
 
 def _now() -> datetime:
@@ -175,3 +178,42 @@ def mark_failed(job_id: int, message: str, attempts: int) -> None:
         if connector is not None:
             connector.status = ConnectorStatus.FAILED
             connector.message = message
+
+
+def fail_unfinished_jobs() -> list[int]:
+    """Boot recovery: set every job that is still RUNNING FAILED, and the connector that was TRAINING for it.
+
+    No training survives a restart of the API, so a RUNNING job found at startup is one that was cut off.
+    There is no QUEUED state: a job exists only from the moment it runs. Returns the ``seq`` of the jobs.
+    """
+    with get_db_session() as session:
+        rows = session.execute(
+            update(Job)
+            .where(Job.status == JobStatus.RUNNING)
+            .values(status=JobStatus.FAILED, message=_INTERRUPTED, finished_at=_now())
+            .returning(Job.seq, Job.connector_id)
+        ).all()
+        connector_ids = {connector_id for _, connector_id in rows if connector_id is not None}
+        if connector_ids:
+            session.execute(
+                update(Connector)
+                .where(Connector.id.in_(connector_ids), Connector.status == ConnectorStatus.TRAINING)
+                .values(status=ConnectorStatus.FAILED, message=_INTERRUPTED)
+            )
+        return [seq for seq, _ in rows]
+
+
+def list_forecaster_names() -> set[str]:
+    """The name (directory and Triton model) of every forecaster that has a row. A row means ready."""
+    with get_db_session() as session:
+        rows = session.execute(select(Forecaster.connector_id, Forecaster.version)).all()
+        return {forecaster_name(connector_id, version) for connector_id, version in rows}
+
+
+def list_scheduled_connectors() -> list[tuple[str, str]]:
+    """The ``(connector_id, schedule)`` of every connector whose training configuration has a schedule."""
+    with get_db_session() as session:
+        rows = session.execute(
+            select(TrainingConfig.connector_id, TrainingConfig.schedule).where(TrainingConfig.schedule.is_not(None))
+        ).all()
+        return [(str(connector_id), schedule) for connector_id, schedule in rows]
