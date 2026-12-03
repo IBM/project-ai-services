@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog"
 	apimodels "github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/models"
+	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/models/deletion"
 	modelsvc "github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/models/deployment"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/models/deployment/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/models/keys"
@@ -1675,4 +1676,100 @@ func (c *connectorsByID) GetByID(_ context.Context, id uuid.UUID, _ bool) (*dbmo
 	}
 
 	return nil, dbrepo.ErrConnectorNotFound
+}
+
+// Delete removes the component, like the real repository does once a model is undeployed.
+func (m *mockComponentRepo) Delete(_ context.Context, id uuid.UUID) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if c, ok := m.byID[id]; ok {
+		delete(m.components, c.Name)
+		delete(m.byID, id)
+	}
+
+	return nil
+}
+
+// GetServiceCountByDependency reports that no service uses the model, so it can be deleted.
+func (m *mockSvcDepRepo) GetServiceCountByDependency(context.Context, []uuid.UUID, dbmodels.DependencyType) (map[uuid.UUID]int, error) {
+	return nil, nil
+}
+
+// cancelAwareDeployer blocks in Prepare until its context is cancelled, like a long model download
+// that stops when the model is deleted. started is closed when Prepare is entered and cancelled
+// when it has seen the cancellation.
+type cancelAwareDeployer struct {
+	started   chan struct{}
+	cancelled chan struct{}
+}
+
+func (*cancelAwareDeployer) Check(context.Context, runtime.Runtime, []*types.LocalPlan) error {
+	return nil
+}
+
+func (d *cancelAwareDeployer) Prepare(ctx context.Context, _ *types.LocalPlan) error {
+	close(d.started)
+
+	<-ctx.Done()
+	close(d.cancelled)
+
+	return ctx.Err()
+}
+
+func (*cancelAwareDeployer) Start(context.Context, *types.LocalPlan) (types.ModelEndpoints, error) {
+	return types.ModelEndpoints{}, errors.New("Start must not be reached after a cancel")
+}
+
+// noPodsRuntime is a Podman runtime with no pods, so deleting a model finds nothing to remove.
+type noPodsRuntime struct{ runtime.Runtime }
+
+func (noPodsRuntime) Type() runtimeTypes.RuntimeType { return runtimeTypes.RuntimeTypePodman }
+
+func (noPodsRuntime) ListPods(context.Context, map[string][]string) ([]runtimeTypes.Pod, error) {
+	return nil, nil
+}
+
+// Deleting a model that is still downloading must cancel the deployment, and the cancelled
+// deployment must not overwrite the Deleting status with Error.
+func TestDeleteModel_Local_CancelsDeploymentInFlight(t *testing.T) {
+	deployer := &cancelAwareDeployer{started: make(chan struct{}), cancelled: make(chan struct{})}
+	lite := &mockLiteLLMClient{}
+	svc, repo := newLocalServiceWith(t, deployer, lite, &fakeWorkers{rt: noPodsRuntime{}})
+	svc.deletionExecutor = deletion.NewExecutor(repo, newMockConnectorRepo(), lite)
+	svc.svcDepRepo = &mockSvcDepRepo{}
+
+	resp, err := svc.CreateModel(context.Background(), localRequest())
+	require.NoError(t, err)
+
+	id, err := uuid.Parse(resp.ID)
+	require.NoError(t, err)
+
+	select {
+	case <-deployer.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the deployment never started")
+	}
+
+	svc.modelRepo = &mockModelRepo{rows: []dbrepo.ModelRow{{
+		ID:             id,
+		DeploymentType: constants.DeploymentTypeLocal,
+		CreatedBy:      "test-user",
+	}}}
+
+	delResp, err := svc.DeleteModel(context.Background(), id, "test-user")
+	require.NoError(t, err)
+	assert.Equal(t, string(dbmodels.ComponentStatusDeleting), delResp.Status)
+
+	select {
+	case <-deployer.cancelled:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the delete did not cancel the in-flight deployment")
+	}
+
+	require.Eventually(t, func() bool { return repo.get(id) == nil }, 5*time.Second, 10*time.Millisecond,
+		"the component row should be removed once the model is undeployed")
+
+	assert.Equal(t, []dbmodels.ComponentStatus{dbmodels.ComponentStatusDeleting}, repo.statusHistory(id),
+		"the cancelled deployment must not record Error or Deploying; only the deletion owns the status")
 }
