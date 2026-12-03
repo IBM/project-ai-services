@@ -29,14 +29,6 @@ spec:
     ports:
     - containerPort: 8000
       protocol: TCP
-    volumeMounts:
-    - mountPath: /dev/shm
-      name: dshm
-  volumes:
-  - emptyDir:
-      medium: Memory
-      sizeLimit: 512Mi
-    name: dshm
   multiModel: false
   supportedModelFormats:
   - autoSelect: true

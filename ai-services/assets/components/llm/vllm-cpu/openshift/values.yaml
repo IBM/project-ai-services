@@ -1,6 +1,7 @@
 model: ""
 maxModelLen: 8096
 maxBatchSize: 32
+shmSize: "512Mi"
 resources:
   requests:
     memory: "150Gi"
