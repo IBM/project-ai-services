@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -122,6 +123,26 @@ func (c *ModelClient) GetModel(ctx context.Context, id string) (*ModelDetail, er
 	}
 
 	return &result, nil
+}
+
+// GetModelWithRefresh retrieves full details for a specific model by ID.
+// If the server returns 401 Unauthorized, it refreshes the access token once and retries.
+func (c *ModelClient) GetModelWithRefresh(ctx context.Context, id string) (*ModelDetail, error) {
+	result, err := c.GetModel(ctx, id)
+	if err != nil {
+		var httpErr *HTTPError
+		if errors.As(err, &httpErr) && httpErr.StatusCode == http.StatusUnauthorized {
+			if refreshErr := c.client.RefreshToken(ctx); refreshErr != nil {
+				return nil, err
+			}
+
+			return c.GetModel(ctx, id)
+		}
+
+		return nil, err
+	}
+
+	return result, nil
 }
 
 // DeleteModel deletes a model, local or remote, by ID. A local model is undeployed

@@ -323,26 +323,42 @@ func TestWaitForModelReady_ClientErrorFailsFast(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, httpErr.StatusCode)
 }
 
-func TestWaitForModelReady_TransientErrorReportedOnTimeout(t *testing.T) {
+func TestWaitForModelReady_RefreshTokenSuccess(t *testing.T) {
 	origInterval, origTimeout := modelPollInterval, modelPollTimeout
 	modelPollInterval = 10 * time.Millisecond
-	modelPollTimeout = 100 * time.Millisecond
+	modelPollTimeout = 5 * time.Second
 	t.Cleanup(func() {
 		modelPollInterval, modelPollTimeout = origInterval, origTimeout
 	})
 
-	setupRegisterServer(t, func(w http.ResponseWriter, _ *http.Request) {
+	var modelCalls int
+	setupRegisterServer(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusInternalServerError)
-		_, _ = w.Write([]byte(`{"error":"boom"}`))
+		if r.URL.Path == "/api/v1/auth/refresh" {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"access_token":"new-token","refresh_token":"new-refresh","expires_in":3600}`))
+			return
+		}
+		if r.URL.Path == "/api/v1/models/model-123" {
+			modelCalls++
+			if modelCalls == 1 {
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = w.Write([]byte(`{"error":"unauthorized"}`))
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"id":"model-123","status":"Running"}`))
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
 	})
 
 	client, err := catalogClient.NewModelClient(context.Background())
 	require.NoError(t, err)
+
 	err = waitForModelReady(context.Background(), client, "model-123", "granite-llm")
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "timeout waiting for model 'granite-llm' to be ready")
-	assert.Contains(t, err.Error(), "last error:")
+	require.NoError(t, err)
+	assert.Equal(t, 2, modelCalls)
 }
 
 func TestWaitForModelReady_ContextCancelled(t *testing.T) {

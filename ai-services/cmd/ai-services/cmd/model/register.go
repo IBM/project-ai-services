@@ -282,23 +282,10 @@ func waitForModelReady(ctx context.Context, modelClient *catalogClient.ModelClie
 		Name:     fmt.Sprintf("model '%s'", name),
 	}
 
-	var lastErr error
-	aborted := false
-
 	err := cliUtils.PollUntil(ctx, opts, func(ctx context.Context) (bool, error) {
-		m, err := modelClient.GetModel(ctx, id)
+		m, err := modelClient.GetModelWithRefresh(ctx, id)
 		if err != nil {
-			// Client errors (e.g. 401, 403, 404) will not resolve by retrying, so fail fast.
-			if cliUtils.IsPermanentPollError(err) {
-				aborted = true
-
-				return false, fmt.Errorf("failed to get status of model '%s': %w", name, err)
-			}
-
-			// Tolerate transient errors and keep polling, remembering the last one.
-			lastErr = err
-
-			return false, nil
+			return false, fmt.Errorf("failed to get status of model '%s': %w", name, err)
 		}
 
 		s.UpdateMessage(fmt.Sprintf("%s (status: %s)", waitMsg, m.Status))
@@ -306,11 +293,6 @@ func waitForModelReady(ctx context.Context, modelClient *catalogClient.ModelClie
 		return evaluateModelStatus(name, m)
 	})
 	if err != nil {
-		// On timeout, surface the last transient error so the real cause is not hidden.
-		if !aborted && lastErr != nil && ctx.Err() == nil {
-			err = fmt.Errorf("%w (last error: %v)", err, lastErr)
-		}
-
 		s.Fail(fmt.Sprintf("Model '%s' registration failed: %v", name, err))
 
 		return err

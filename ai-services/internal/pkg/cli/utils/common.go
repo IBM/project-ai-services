@@ -320,16 +320,3 @@ func PollUntil(ctx context.Context, opts PollOptions, check PollCheck) error {
 	}
 }
 
-// IsPermanentPollError reports whether err is a 4xx HTTP error that retrying cannot fix.
-// 408 (Request Timeout) and 429 (Too Many Requests) are treated as transient.
-func IsPermanentPollError(err error) bool {
-	var httpErr *catalogClient.HTTPError
-	if !errors.As(err, &httpErr) {
-		return false
-	}
-
-	code := httpErr.StatusCode
-
-	return code >= http.StatusBadRequest && code < http.StatusInternalServerError &&
-		code != http.StatusRequestTimeout && code != http.StatusTooManyRequests
-}

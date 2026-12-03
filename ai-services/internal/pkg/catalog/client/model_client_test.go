@@ -10,6 +10,8 @@ import (
 	"github.com/go-resty/resty/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/project-ai-services/ai-services/internal/pkg/catalog/config"
 )
 
 func newTestModelClient(t *testing.T, handler http.HandlerFunc) *ModelClient {
@@ -53,6 +55,107 @@ func TestModelClient_GetModel(t *testing.T) {
 	assert.Equal(t, "granite-llm", detail.Name)
 	require.Len(t, detail.Applications, 1)
 	assert.Equal(t, "my-app", detail.Applications[0].Name)
+}
+
+func TestModelClient_GetModelWithRefresh(t *testing.T) {
+	t.Run("success without refresh", func(t *testing.T) {
+		mc := newTestModelClient(t, func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, "/api/v1/models/abc", r.URL.Path)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":"abc","name":"granite-llm"}`))
+		})
+
+		detail, err := mc.GetModelWithRefresh(context.Background(), "abc")
+		require.NoError(t, err)
+		assert.Equal(t, "granite-llm", detail.Name)
+	})
+
+	t.Run("401 refreshes token and retries", func(t *testing.T) {
+		var modelCalls int
+		var srvURL string
+
+		tmp := t.TempDir()
+		t.Setenv("HOME", tmp)
+		t.Setenv("XDG_CONFIG_HOME", tmp)
+
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			if r.URL.Path == "/api/v1/auth/refresh" {
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(`{"access_token":"new-token","refresh_token":"new-refresh","expires_in":3600}`))
+				return
+			}
+			if r.URL.Path == "/api/v1/models/abc" {
+				modelCalls++
+				if modelCalls == 1 {
+					w.WriteHeader(http.StatusUnauthorized)
+					_, _ = w.Write([]byte(`{"error":"unauthorized"}`))
+					return
+				}
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(`{"id":"abc","name":"granite-llm"}`))
+				return
+			}
+			w.WriteHeader(http.StatusNotFound)
+		}))
+		t.Cleanup(srv.Close)
+		srvURL = srv.URL
+
+		client := &Client{
+			serverURL:  srvURL,
+			httpClient: resty.New().SetBaseURL(srvURL),
+			creds: config.Credentials{
+				ServerURL:    srvURL,
+				AccessToken:  "old-token",
+				RefreshToken: "refresh-token",
+			},
+		}
+		mc := &ModelClient{client: client}
+
+		detail, err := mc.GetModelWithRefresh(context.Background(), "abc")
+		require.NoError(t, err)
+		assert.Equal(t, "granite-llm", detail.Name)
+		assert.Equal(t, 2, modelCalls)
+	})
+
+	t.Run("401 refresh failure returns error", func(t *testing.T) {
+		var srvURL string
+
+		tmp := t.TempDir()
+		t.Setenv("HOME", tmp)
+		t.Setenv("XDG_CONFIG_HOME", tmp)
+
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			if r.URL.Path == "/api/v1/auth/refresh" {
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = w.Write([]byte(`{"error":"invalid refresh token"}`))
+				return
+			}
+			if r.URL.Path == "/api/v1/models/abc" {
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = w.Write([]byte(`{"error":"unauthorized"}`))
+				return
+			}
+			w.WriteHeader(http.StatusNotFound)
+		}))
+		t.Cleanup(srv.Close)
+		srvURL = srv.URL
+
+		client := &Client{
+			serverURL:  srvURL,
+			httpClient: resty.New().SetBaseURL(srvURL),
+			creds: config.Credentials{
+				ServerURL:    srvURL,
+				AccessToken:  "old-token",
+				RefreshToken: "refresh-token",
+			},
+		}
+		mc := &ModelClient{client: client}
+
+		_, err := mc.GetModelWithRefresh(context.Background(), "abc")
+		require.Error(t, err)
+	})
 }
 
 func TestModelClient_DeleteModel_Local(t *testing.T) {
