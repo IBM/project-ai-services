@@ -337,15 +337,15 @@ definitions:
         allOf:
         - $ref: '#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_models.DatasourceProviderInfo'
         description: Provider contains the provider ID and its resolved display name.
-      service_details:
-        allOf:
-        - $ref: '#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_models.ServiceSyncDetails'
-        description: ServiceDetails contains live sync state fetched from the linked
-          service.
       status:
         description: 'Status is the catalog-side connectivity health: "connected"
           or "offline".'
         type: string
+      sync_details:
+        allOf:
+        - $ref: '#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_models.ServiceSyncDetails'
+        description: SyncDetails contains live sync state fetched from the linked
+          service.
     type: object
   github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_models.GetDatasourceResponse:
     properties:
@@ -609,7 +609,7 @@ definitions:
           ServiceDetails holds the service-specific fields returned by the service, forwarded as-is
           (e.g. last_sync_at and total_files for Digitize; last_trained_at and table for Forecast).
         type: object
-      sync_status:
+      status:
         description: SyncStatus is the current sync state from the service. Set to
           "unknown" when unreachable.
         type: string
@@ -1875,9 +1875,9 @@ paths:
       - Datasources
     get:
       description: Returns the catalog identity and live sync state of a datasource
-        connected to the given application. Sync fields are sourced from the linked
-        service and degrade gracefully to sync_status "unknown" when the service is
-        unreachable.
+        connected to the given application. Live sync state is returned under sync_details,
+        sourced from the linked service, and degrades gracefully to status "unknown"
+        when the service is unreachable.
       parameters:
       - description: Application ID (UUID)
         in: path

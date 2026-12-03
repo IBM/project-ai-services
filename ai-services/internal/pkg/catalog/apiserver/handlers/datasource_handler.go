@@ -555,7 +555,7 @@ func parseDatasourceIDs(ids []string) ([]uuid.UUID, error) {
 // GetApplicationDatasource godoc
 //
 //	@Summary		Get datasource status for an application
-//	@Description	Returns the catalog identity and live sync state of a datasource connected to the given application. Sync fields are sourced from the linked service and degrade gracefully to sync_status "unknown" when the service is unreachable.
+//	@Description	Returns the catalog identity and live sync state of a datasource connected to the given application. Live sync state is returned under sync_details, sourced from the linked service, and degrades gracefully to status "unknown" when the service is unreachable.
 //	@Tags			Datasources
 //	@Produce		json
 //	@Security		BearerAuth

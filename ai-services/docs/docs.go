@@ -536,7 +536,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns the catalog identity and live sync state of a datasource connected to the given application. Sync fields are sourced from the linked service and degrade gracefully to sync_status \"unknown\" when the service is unreachable.",
+                "description": "Returns the catalog identity and live sync state of a datasource connected to the given application. Live sync state is returned under sync_details, sourced from the linked service, and degrades gracefully to status \"unknown\" when the service is unreachable.",
                 "produces": [
                     "application/json"
                 ],
@@ -4094,17 +4094,17 @@ const docTemplate = `{
                         }
                     ]
                 },
-                "service_details": {
-                    "description": "ServiceDetails contains live sync state fetched from the linked service.",
+                "status": {
+                    "description": "Status is the catalog-side connectivity health: \"connected\" or \"offline\".",
+                    "type": "string"
+                },
+                "sync_details": {
+                    "description": "SyncDetails contains live sync state fetched from the linked service.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_models.ServiceSyncDetails"
                         }
                     ]
-                },
-                "status": {
-                    "description": "Status is the catalog-side connectivity health: \"connected\" or \"offline\".",
-                    "type": "string"
                 }
             }
         },
@@ -4457,7 +4457,7 @@ const docTemplate = `{
                     "type": "object",
                     "additionalProperties": {}
                 },
-                "sync_status": {
+                "status": {
                     "description": "SyncStatus is the current sync state from the service. Set to \"unknown\" when unreachable.",
                     "type": "string"
                 }

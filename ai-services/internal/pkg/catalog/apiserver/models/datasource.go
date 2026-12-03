@@ -137,7 +137,7 @@ func (s *ConnectorSyncState) UnmarshalJSON(data []byte) error {
 // This matches the err_msg pattern used in ConnectedApplicationItem.
 type ServiceSyncDetails struct {
 	// SyncStatus is the current sync state from the service. Set to "unknown" when unreachable.
-	SyncStatus string `json:"sync_status"`
+	SyncStatus string `json:"status"`
 	// Message contains the current status and phase description from the connector
 	// (e.g. "x new files found", "Processing x/y files", or error details).
 	// Omitted when empty.
@@ -153,9 +153,10 @@ type ServiceSyncDetails struct {
 // GetApplicationDatasourceResponse is the response body for
 // GET /api/v1/applications/:id/datasources/:datasource_id.
 // Catalog identity fields (id, name, status, provider) are sourced from the connectors
-// table; live sync fields are nested under service_details and sourced from the linked
-// service. When the service is unreachable, service_details degrades gracefully:
-// sync_status = "unknown", err_msg populated and no service-specific fields are returned.
+// table; live sync fields are nested under sync_details and sourced from the linked service.
+// The service-specific fields are in sync_details.service_details. When the service is
+// unreachable, sync_details degrades gracefully: status = "unknown", err_msg populated and no
+// service-specific fields are returned.
 type GetApplicationDatasourceResponse struct {
 	// ID is the UUID of the datasource connector.
 	ID string `json:"id"`
@@ -167,8 +168,8 @@ type GetApplicationDatasourceResponse struct {
 	Message string `json:"message,omitempty"`
 	// Provider contains the provider ID and its resolved display name.
 	Provider DatasourceProviderInfo `json:"provider"`
-	// ServiceDetails contains live sync state fetched from the linked service.
-	ServiceDetails ServiceSyncDetails `json:"service_details"`
+	// SyncDetails contains live sync state fetched from the linked service.
+	SyncDetails ServiceSyncDetails `json:"sync_details"`
 }
 
 // ConnectorItem is one entry returned by GET /v1/connectors on the service pod.

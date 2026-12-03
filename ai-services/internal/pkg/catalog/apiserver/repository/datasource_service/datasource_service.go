@@ -986,15 +986,15 @@ func (s *DatasourceService) GetApplicationDatasource(ctx context.Context, applic
 		logger.WarningfCtx(ctx, "worker not reachable for application %s: %v", applicationID, proxyErr)
 	}
 
-	serviceDetails := s.fetchServiceSyncDetails(ctx, proxy, datasourceID, baseURL)
+	syncDetails := s.fetchServiceSyncDetails(ctx, proxy, datasourceID, baseURL)
 
 	return &apimodels.GetApplicationDatasourceResponse{
-		ID:             connector.ID.String(),
-		Name:           connector.Name,
-		Status:         string(connector.Status),
-		Message:        connector.Message,
-		Provider:       apimodels.DatasourceProviderInfo{ID: connector.Provider, Name: providerName},
-		ServiceDetails: serviceDetails,
+		ID:          connector.ID.String(),
+		Name:        connector.Name,
+		Status:      string(connector.Status),
+		Message:     connector.Message,
+		Provider:    apimodels.DatasourceProviderInfo{ID: connector.Provider, Name: providerName},
+		SyncDetails: syncDetails,
 	}, nil
 }
 

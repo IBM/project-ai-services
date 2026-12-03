@@ -133,3 +133,28 @@ func TestConnectDatasourceRequest_OmitsEmptyServiceSettings(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(body), `"service_settings":{"table":"t"}`)
 }
+
+func TestGetApplicationDatasourceResponse_JSONShape(t *testing.T) {
+	resp := GetApplicationDatasourceResponse{
+		ID:       "5f1c",
+		Name:     "sales-bucket",
+		Status:   "connected",
+		Provider: DatasourceProviderInfo{ID: "object_storage", Name: "Object Storage"},
+		SyncDetails: ServiceSyncDetails{
+			SyncStatus:     "up to date",
+			ServiceDetails: map[string]any{"last_sync_at": "2026-12-03T10:15:00Z", "total_files": 12},
+		},
+	}
+
+	body, err := json.Marshal(resp)
+	require.NoError(t, err)
+
+	assert.JSONEq(t, `{
+		"id": "5f1c", "name": "sales-bucket", "status": "connected",
+		"provider": {"id": "object_storage", "name": "Object Storage"},
+		"sync_details": {
+			"status": "up to date",
+			"service_details": {"last_sync_at": "2026-12-03T10:15:00Z", "total_files": 12}
+		}
+	}`, string(body))
+}
