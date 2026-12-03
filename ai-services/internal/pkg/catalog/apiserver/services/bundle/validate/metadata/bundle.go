@@ -150,15 +150,14 @@ func parseComponentMetadataYAML(data []byte) (*ComponentMetadataYAML, error) {
 }
 
 // validateComponentPlatformFields rejects fields that only the platform may set. An uploaded
-// bundle must not claim to be the default provider of its component type or define the display
-// names of a component type. Any component type and category is allowed; only the "models"
-// category triggers extra validation (see validate.ValidateModelComponent).
+// bundle must not claim to be the default provider of its component type. Any component type and
+// category is allowed; only the "models" category triggers extra validation (see
+// validate.ValidateModelComponent). The component_type 'name' and 'short_name' may be given, but
+// must agree with the catalog's existing component type (checked when the bundle is validated
+// against the catalog, as this package has no access to it).
 func validateComponentPlatformFields(m *ComponentMetadataYAML) error {
 	if m.Default {
 		return &validators.ValidationError{Code: http.StatusUnprocessableEntity, Message: "metadata.yaml: 'default' must not be set to true for an uploaded component"}
-	}
-	if m.ComponentType.Name != "" || m.ComponentType.ShortName != "" {
-		return &validators.ValidationError{Code: http.StatusUnprocessableEntity, Message: "metadata.yaml: 'component_type' must be the component type id only; 'name' and 'short_name' are not allowed"}
 	}
 
 	return nil

@@ -181,8 +181,6 @@ func TestParseRootMetadata_ComponentPlatformFieldsRejected(t *testing.T) {
 		wantMsg       string
 	}{
 		{"default true", "component_type: llm", "models", "default: true\n", "'default' must not be set to true"},
-		{"component_type name", "component_type:\n  id: llm\n  name: LLM", "models", "", "'name' and 'short_name' are not allowed"},
-		{"component_type short_name", "component_type:\n  id: llm\n  short_name: LLM", "models", "", "'name' and 'short_name' are not allowed"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

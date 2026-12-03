@@ -107,6 +107,10 @@ func (s *bundleService) validateArchive(archiveBytes []byte, meta any, topDir st
 			return nil, nil, err
 		}
 	case *bundlemetadata.ComponentMetadataYAML:
+		if err := s.checkComponentTypeNames(m.ComponentType); err != nil {
+			return nil, nil, err
+		}
+
 		var err error
 		if bundleModels, err = validate.ValidateModelComponent(archiveBytes, topDir, m); err != nil {
 			return nil, nil, err
@@ -147,6 +151,41 @@ func (s *bundleService) validateArchive(archiveBytes []byte, meta any, topDir st
 	}
 
 	return result, bundleModels, nil
+}
+
+// checkComponentTypeNames returns a ValidationError when the bundle's component_type 'name' or
+// 'short_name' differs from the one the catalog already has for that component type id. A bundle
+// reusing a type must agree with it; a new type, or omitted names, are accepted. Returns nil when
+// catalog is nil (CLI/test paths).
+func (s *bundleService) checkComponentTypeNames(ct catalogtypes.ComponentType) error {
+	if s.catalog == nil || (ct.Name == "" && ct.ShortName == "") {
+		return nil
+	}
+
+	components, err := s.catalog.ListComponents()
+	if err != nil {
+		return fmt.Errorf("component type check failed: %w", err)
+	}
+
+	for _, c := range components {
+		if c.ComponentType.ID != ct.ID {
+			continue
+		}
+		if ct.Name != "" && c.ComponentType.Name != "" && ct.Name != c.ComponentType.Name {
+			return &validators.ValidationError{
+				Code:    http.StatusUnprocessableEntity,
+				Message: fmt.Sprintf("metadata.yaml: component_type %q name %q does not match the catalog's %q", ct.ID, ct.Name, c.ComponentType.Name),
+			}
+		}
+		if ct.ShortName != "" && c.ComponentType.ShortName != "" && ct.ShortName != c.ComponentType.ShortName {
+			return &validators.ValidationError{
+				Code:    http.StatusUnprocessableEntity,
+				Message: fmt.Sprintf("metadata.yaml: component_type %q short_name %q does not match the catalog's %q", ct.ID, ct.ShortName, c.ComponentType.ShortName),
+			}
+		}
+	}
+
+	return nil
 }
 
 // checkCatalogCollision returns a ValidationError when the metadata conflicts with a

@@ -1540,6 +1540,40 @@ func TestValidateBundle_ComponentBundle(t *testing.T) {
 	assert.Equal(t, "2.0.0", result.Version)
 }
 
+// TestCheckComponentTypeNames verifies that a bundle reusing an existing component type must
+// carry the catalog's name and short_name, while omitted names and new types are accepted.
+func TestCheckComponentTypeNames(t *testing.T) {
+	existing := catalogtypes.ComponentType{ID: "llm", Name: "Large language model (LLM)", ShortName: "LLM"}
+	catalog := &mockCatalogProvider{
+		listComponents: func() ([]catalogtypes.Component, error) {
+			return []catalogtypes.Component{{ID: "vllm-spyre", ComponentType: existing}}, nil
+		},
+	}
+	svc := &bundleService{catalog: catalog}
+
+	tests := []struct {
+		name    string
+		ct      catalogtypes.ComponentType
+		wantMsg string
+	}{
+		{"same names", existing, ""},
+		{"id only", catalogtypes.ComponentType{ID: "llm"}, ""},
+		{"new type with names", catalogtypes.ComponentType{ID: "brand_new", Name: "Anything", ShortName: "ANY"}, ""},
+		{"different name", catalogtypes.ComponentType{ID: "llm", Name: "Other", ShortName: "LLM"}, "name \"Other\" does not match"},
+		{"different short_name", catalogtypes.ComponentType{ID: "llm", Name: existing.Name, ShortName: "X"}, "short_name \"X\" does not match"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := svc.checkComponentTypeNames(tc.ct)
+			if tc.wantMsg == "" {
+				require.NoError(t, err)
+				return
+			}
+			assertValidationError(t, err, http.StatusUnprocessableEntity, tc.wantMsg)
+		})
+	}
+}
+
 // TestProcessBundle_ServiceCollision_Returns422 verifies that POST /bundles rejects
 // an archive whose service id is already registered in the catalog (e.g. an embedded
 // item with no bundles-table row, so GetActiveByCatalogID alone would miss it).
