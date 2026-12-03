@@ -65,12 +65,7 @@ export const ActionCell = ({
     rowId={rowId}
     rowData={rowData}
     onDelete={(id) => onDeleteClick?.(id)}
-    isDeleteEnabled={(status) =>
-      status === DEPLOYMENT_STATUS.RUNNING ||
-      status === DEPLOYMENT_STATUS.CONNECTED ||
-      status === DEPLOYMENT_STATUS.ERROR ||
-      status === DEPLOYMENT_STATUS.OFFLINE
-    }
+    isDeleteEnabled={(status) => status !== DEPLOYMENT_STATUS.DELETING}
   />
 );
 
