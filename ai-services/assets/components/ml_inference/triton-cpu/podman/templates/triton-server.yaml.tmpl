@@ -25,6 +25,11 @@ spec:
       ports:
         - containerPort: 8000     # must be first: the deployer gives this port to consumers
         - containerPort: 8002
+      resources:
+        requests:
+          memory: "6Gi"
+        limits:
+          memory: "6Gi"
       livenessProbe:
         httpGet:
           path: /v2/health/live

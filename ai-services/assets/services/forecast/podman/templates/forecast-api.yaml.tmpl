@@ -102,6 +102,13 @@ spec:
           value: "http://{{ .Values.ml_inference.host }}:{{ .Values.ml_inference.port }}"
         - name: MODEL_REPO_PATH
           value: "/models"
+        - name: WORKER_MEMORY_LIMIT_MB
+          value: "9900"
+      resources:
+        requests:
+          memory: "12Gi"
+        limits:
+          memory: "12Gi"
       volumeMounts:
         - mountPath: /var/cache:z
           name: cache

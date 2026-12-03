@@ -7,6 +7,6 @@ podTemplateExecutions:
 
 # Resource requirements
 resources:
-  cpu: 0 # to be provided by DEV
-  memory: 0 # to be provided by DEV
-  storage: 0 # to be provided by DEV
+  cpu: 8 # forecast-api max
+  memory: 12884901888 # 12Gi in bytes: forecast-api limit
+  storage: 13958643712 # 13Gi in bytes: 5Gi PostgreSQL volume + 8Gi cache volume (training scratch)
