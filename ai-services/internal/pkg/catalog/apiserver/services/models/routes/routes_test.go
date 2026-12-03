@@ -128,6 +128,17 @@ func TestRegister(t *testing.T) {
 		assert.Equal(t, "w1.example.com", adCP.egress[0].ServerName)
 	})
 
+	t.Run("a worker joined with an IPv6 --address is dialed at the bracketed IP", func(t *testing.T) {
+		v6CP, v6WK := &fakeProxy{}, &fakeProxy{}
+		v6M := newTestManager(fakeDomains{suffix: "example.com", address: "2001:db8::9"}, v6CP, v6WK)
+
+		_, err := v6M.Register(context.Background(), nil, "w1", id, "model-pod:8000")
+		require.NoError(t, err)
+		require.Len(t, v6CP.egress, 1)
+		assert.Equal(t, "[2001:db8::9]:9443", v6CP.egress[0].DialUpstream)
+		assert.Equal(t, "w1.example.com", v6CP.egress[0].ServerName)
+	})
+
 	t.Run("custom worker private ingress port", func(t *testing.T) {
 		customCP, customWK := &fakeProxy{}, &fakeProxy{}
 		customM := newTestManager(fakeDomains{suffix: "example.com", port: "8443"}, customCP, customWK)

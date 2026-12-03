@@ -4,6 +4,7 @@ package routes
 import (
 	"context"
 	"fmt"
+	"net"
 	"time"
 
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
@@ -32,7 +33,7 @@ func LiteLLMEgressRoute(host, address, port string) proxy.EgressRoute {
 	return proxy.EgressRoute{
 		ID:                     workerconstants.LiteLLMEgressRouteID,
 		PathPrefix:             workerconstants.LiteLLMPathPrefix,
-		DialUpstream:           dialHost + ":" + port,
+		DialUpstream:           net.JoinHostPort(dialHost, port),
 		ClientCertPath:         workerconstants.WorkerTLSDir + "/tls.crt",
 		EncryptedClientKeyPath: workerconstants.WorkerTLSDir + "/tls.key",
 		SecretFilePath:         workerconstants.WorkerMTLSKeyPath,

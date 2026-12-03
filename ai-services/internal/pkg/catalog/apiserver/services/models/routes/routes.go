@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"strings"
 
@@ -130,7 +131,7 @@ func (m *Manager) Register(ctx context.Context, rt runtime.Runtime, workerName s
 	if err := cp.RegisterEgressRoute(ctx, proxy.EgressRoute{
 		ID:                     EgressRouteID(componentID),
 		PathPrefix:             prefix,
-		DialUpstream:           dialHost + ":" + workerPort,
+		DialUpstream:           net.JoinHostPort(dialHost, workerPort),
 		ClientCertPath:         workerconstants.GatewayPKIDir + "/" + cpClientCertFile,
 		EncryptedClientKeyPath: workerconstants.GatewayPKIDir + "/" + cpClientKeyFile,
 		SecretFilePath:         cpSecretDir + "/" + mtlsSecretKey,

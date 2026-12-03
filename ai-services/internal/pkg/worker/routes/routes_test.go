@@ -49,6 +49,13 @@ func TestLiteLLMEgressRoute_Address(t *testing.T) {
 	assert.Equal(t, "catalog-worker-gateway.example.com", r.ServerName, "the name is still the one verified")
 }
 
+func TestLiteLLMEgressRoute_IPv6Address(t *testing.T) {
+	r := LiteLLMEgressRoute("catalog-worker-gateway.example.com", "2001:db8::7", "9444")
+
+	assert.Equal(t, "[2001:db8::7]:9444", r.DialUpstream, "an IPv6 address must be bracketed")
+	assert.Equal(t, "catalog-worker-gateway.example.com", r.ServerName)
+}
+
 func TestRegisterLiteLLMEgress(t *testing.T) {
 	t.Run("success on first attempt", func(t *testing.T) {
 		rp := &recordingProxy{}
