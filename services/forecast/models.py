@@ -117,7 +117,7 @@ class ServiceSettings(BaseModel):
 
 
 class ForecastRequest(RootModel[list[dict[str, Any]]]):
-    """Request body of POST /v1/forecast: a JSON array with one object per row to forecast."""
+    """Request body of POST /v1/connectors/{connector_id}/forecasts: a JSON array with one object per row to forecast."""
 
 
 class ConnectorCreateRequest(BaseModel):
@@ -247,7 +247,7 @@ class JobResult(BaseModel):
 
 
 class JobItem(BaseModel):
-    """One training job in the metrics response."""
+    """One training job in the jobs response."""
 
     seq: int
     status: str
@@ -259,8 +259,8 @@ class JobItem(BaseModel):
     result: Optional[JobResult] = None
 
 
-class ConnectorMetricsResponse(BaseModel):
-    """Response of GET /v1/connectors/{connector_id}/metrics (developer use only)."""
+class ConnectorJobsResponse(BaseModel):
+    """Response of GET /v1/connectors/{connector_id}/jobs (developer use only)."""
 
     connector_id: str
     versions: ConnectorVersions

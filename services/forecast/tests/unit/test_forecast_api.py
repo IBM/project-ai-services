@@ -1,5 +1,5 @@
 """
-Unit tests for the Forecast prediction and listing endpoints (/v1/forecast).
+Unit tests for the Forecast prediction and listing endpoints (/v1/connectors/{id}/forecasters and /forecasts).
 """
 
 import asyncio
@@ -61,7 +61,6 @@ def db():
         yield session
 
     defaults = {
-        "get_default_connector": None,
         "get_connector": None,
         "list_forecasters": [],
         "get_forecaster": None,
@@ -114,49 +113,7 @@ def _mock_forecaster(version=12, **overrides):
 
 
 # ---------------------------------------------------------------------------
-# GET /v1/forecast
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.unit
-def test_list_default_forecasters_returns_200(client, db):
-    db.get_default_connector.return_value = _mock_connector()
-    db.list_forecasters.return_value = [
-        _mock_forecaster(version=12),
-        _mock_forecaster(version=11),
-    ]
-
-    response = client.get("/v1/forecast")
-    assert response.status_code == 200
-    data = response.json()
-    assert len(data) == 2
-    assert data[0]["version"] == 12
-    assert data[0]["metrics"]["validation_score"] == 0.91
-    assert data[0]["created_at"] == "2026-10-26T09:12:00Z"
-    assert data[1]["version"] == 11
-
-
-@pytest.mark.unit
-def test_list_default_forecasters_404_when_no_connector(client, db):
-    db.get_default_connector.return_value = None
-
-    response = client.get("/v1/forecast")
-    assert response.status_code == 404
-    _assert_envelope(response.json(), "RESOURCE_NOT_FOUND", 404)
-
-
-@pytest.mark.unit
-def test_list_default_forecasters_empty_when_no_forecasters(client, db):
-    db.get_default_connector.return_value = _mock_connector()
-    db.list_forecasters.return_value = []
-
-    response = client.get("/v1/forecast")
-    assert response.status_code == 200
-    assert response.json() == []
-
-
-# ---------------------------------------------------------------------------
-# GET /v1/forecast/{connector_id}
+# GET /v1/connectors/{connector_id}/forecasters
 # ---------------------------------------------------------------------------
 
 
@@ -165,7 +122,7 @@ def test_list_connector_forecasters_returns_200(client, db):
     db.get_connector.return_value = _mock_connector()
     db.list_forecasters.return_value = [_mock_forecaster(version=15)]
 
-    response = client.get(f"/v1/forecast/{CONNECTOR_ID}")
+    response = client.get(f"/v1/connectors/{CONNECTOR_ID}/forecasters")
     assert response.status_code == 200
     data = response.json()
     assert len(data) == 1
@@ -176,45 +133,21 @@ def test_list_connector_forecasters_returns_200(client, db):
 def test_list_connector_forecasters_404_when_not_found(client, db):
     db.get_connector.return_value = None
 
-    response = client.get(f"/v1/forecast/{CONNECTOR_ID}")
+    response = client.get(f"/v1/connectors/{CONNECTOR_ID}/forecasters")
     assert response.status_code == 404
     _assert_envelope(response.json(), "RESOURCE_NOT_FOUND", 404)
 
 
 @pytest.mark.unit
 def test_list_connector_forecasters_422_on_invalid_uuid(client, db):
-    response = client.get("/v1/forecast/invalid-uuid-123")
+    response = client.get("/v1/connectors/invalid-uuid-123/forecasters")
     assert response.status_code == 422
     _assert_envelope(response.json(), "INVALID_REQUEST", 422)
 
 
 # ---------------------------------------------------------------------------
-# POST /v1/forecast & POST /v1/forecast/{connector_id}
+# POST /v1/connectors/{connector_id}/forecasts
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.unit
-def test_forecast_default_success_array_payload(client, db):
-    db.get_default_connector.return_value = _mock_connector()
-    db.get_newest_forecaster.return_value = _mock_forecaster(version=12)
-
-    triton_predictions = [
-        {"prediction": "N", "confidence": 0.87},
-        {"prediction": "Y", "confidence": 0.64},
-    ]
-
-    with patch("forecast.triton_client.triton.run_inference", return_value=triton_predictions) as mock_infer:
-        payload = [
-            {"REGION": "EMEA", "QUANTITY": 12, "UNIT_PRICE": 19.99},
-            {"REGION": "APAC", "QUANTITY": 3, "UNIT_PRICE": 249.0},
-        ]
-        response = client.post("/v1/forecast", json=payload)
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["version"] == 12
-    assert body["predictions"] == triton_predictions
-    mock_infer.assert_called_once()
 
 
 @pytest.mark.unit
@@ -226,7 +159,7 @@ def test_forecast_with_specific_version(client, db):
 
     with patch("forecast.triton_client.triton.run_inference", return_value=triton_predictions) as mock_infer:
         payload = [{"REGION": "US", "QUANTITY": 1, "UNIT_PRICE": 10.0}]
-        response = client.post(f"/v1/forecast/{CONNECTOR_ID}?version=7", json=payload)
+        response = client.post(f"/v1/connectors/{CONNECTOR_ID}/forecasts?version=7", json=payload)
 
     assert response.status_code == 200
     assert response.json()["version"] == 7
@@ -242,7 +175,7 @@ def test_forecast_empty_instances_fails_400(client, db):
     db.get_connector.return_value = _mock_connector()
     db.get_newest_forecaster.return_value = _mock_forecaster(version=12)
 
-    response = client.post(f"/v1/forecast/{CONNECTOR_ID}", json=[])
+    response = client.post(f"/v1/connectors/{CONNECTOR_ID}/forecasts", json=[])
     assert response.status_code == 400
     _assert_envelope(response.json(), "INVALID_REQUEST", 400)
 
@@ -252,12 +185,12 @@ def test_forecast_invalid_body_format_fails_422(client, db):
     db.get_connector.return_value = _mock_connector()
     db.get_newest_forecaster.return_value = _mock_forecaster(version=12)
 
-    response = client.post(f"/v1/forecast/{CONNECTOR_ID}", json="not-a-list")
+    response = client.post(f"/v1/connectors/{CONNECTOR_ID}/forecasts", json="not-a-list")
     assert response.status_code == 422
     _assert_envelope(response.json(), "INVALID_REQUEST", 422)
 
     # Object instead of array also fails 422
-    response_obj = client.post(f"/v1/forecast/{CONNECTOR_ID}", json={"foo": "bar"})
+    response_obj = client.post(f"/v1/connectors/{CONNECTOR_ID}/forecasts", json={"foo": "bar"})
     assert response_obj.status_code == 422
     _assert_envelope(response_obj.json(), "INVALID_REQUEST", 422)
 
@@ -269,7 +202,7 @@ def test_forecast_missing_column_fails_400(client, db):
 
     # Missing UNIT_PRICE
     payload = [{"REGION": "EMEA", "QUANTITY": 10}]
-    response = client.post(f"/v1/forecast/{CONNECTOR_ID}", json=payload)
+    response = client.post(f"/v1/connectors/{CONNECTOR_ID}/forecasts", json=payload)
     assert response.status_code == 400
     _assert_envelope(response.json(), "INVALID_REQUEST", 400)
     assert "missing required column" in response.json()["error"]["message"]
@@ -282,7 +215,7 @@ def test_forecast_unknown_column_fails_400(client, db):
 
     # Extra UNKNOWN_COL
     payload = [{"REGION": "EMEA", "QUANTITY": 10, "UNIT_PRICE": 20.0, "UNKNOWN_COL": "val"}]
-    response = client.post(f"/v1/forecast/{CONNECTOR_ID}", json=payload)
+    response = client.post(f"/v1/connectors/{CONNECTOR_ID}/forecasts", json=payload)
     assert response.status_code == 400
     _assert_envelope(response.json(), "INVALID_REQUEST", 400)
     assert "unknown column" in response.json()["error"]["message"]
@@ -294,7 +227,7 @@ def test_forecast_null_column_value_fails_400(client, db):
     db.get_newest_forecaster.return_value = _mock_forecaster(version=12)
 
     payload = [{"REGION": "EMEA", "QUANTITY": None, "UNIT_PRICE": 20.0}]
-    response = client.post(f"/v1/forecast/{CONNECTOR_ID}", json=payload)
+    response = client.post(f"/v1/connectors/{CONNECTOR_ID}/forecasts", json=payload)
     assert response.status_code == 400
     _assert_envelope(response.json(), "INVALID_REQUEST", 400)
     assert "cannot be null" in response.json()["error"]["message"]
@@ -306,7 +239,7 @@ def test_forecast_no_ready_forecaster_fails_404(client, db):
     db.get_newest_forecaster.return_value = None
 
     payload = [{"REGION": "EMEA", "QUANTITY": 10, "UNIT_PRICE": 20.0}]
-    response = client.post(f"/v1/forecast/{CONNECTOR_ID}", json=payload)
+    response = client.post(f"/v1/connectors/{CONNECTOR_ID}/forecasts", json=payload)
     assert response.status_code == 404
     _assert_envelope(response.json(), "RESOURCE_NOT_FOUND", 404)
 
@@ -317,7 +250,7 @@ def test_forecast_specific_version_not_found_fails_404(client, db):
     db.get_forecaster.return_value = None
 
     payload = [{"REGION": "EMEA", "QUANTITY": 10, "UNIT_PRICE": 20.0}]
-    response = client.post(f"/v1/forecast/{CONNECTOR_ID}?version=999", json=payload)
+    response = client.post(f"/v1/connectors/{CONNECTOR_ID}/forecasts?version=999", json=payload)
     assert response.status_code == 404
     _assert_envelope(response.json(), "RESOURCE_NOT_FOUND", 404)
 
@@ -329,7 +262,7 @@ def test_forecast_triton_unavailable_returns_503(client, db):
 
     with patch("httpx.AsyncClient.post", side_effect=httpx.ConnectError("Connection refused")):
         payload = [{"REGION": "EMEA", "QUANTITY": 10, "UNIT_PRICE": 20.0}]
-        response = client.post(f"/v1/forecast/{CONNECTOR_ID}", json=payload)
+        response = client.post(f"/v1/connectors/{CONNECTOR_ID}/forecasts", json=payload)
 
     assert response.status_code == 503
     _assert_envelope(response.json(), "TRITON_UNAVAILABLE", 503)
@@ -346,7 +279,7 @@ def test_forecast_exceeding_max_rows_fails_400(client, db):
             {"REGION": "APAC", "QUANTITY": 2, "UNIT_PRICE": 20.0},
             {"REGION": "LATAM", "QUANTITY": 3, "UNIT_PRICE": 30.0},
         ]
-        response = client.post(f"/v1/forecast/{CONNECTOR_ID}", json=payload)
+        response = client.post(f"/v1/connectors/{CONNECTOR_ID}/forecasts", json=payload)
 
     assert response.status_code == 400
     _assert_envelope(response.json(), "INVALID_REQUEST", 400)
@@ -359,7 +292,7 @@ def test_forecast_with_invalid_non_positive_version_fails_400(client, db):
     db.get_newest_forecaster.return_value = _mock_forecaster(version=12)
 
     payload = [{"REGION": "EMEA", "QUANTITY": 1, "UNIT_PRICE": 10.0}]
-    response = client.post(f"/v1/forecast/{CONNECTOR_ID}?version=0", json=payload)
+    response = client.post(f"/v1/connectors/{CONNECTOR_ID}/forecasts?version=0", json=payload)
     assert response.status_code == 400
     _assert_envelope(response.json(), "INVALID_REQUEST", 400)
     assert "positive integer" in response.json()["error"]["message"]
@@ -371,7 +304,7 @@ def test_forecast_complex_json_fails_400(client, db):
     db.get_newest_forecaster.return_value = _mock_forecaster(version=12)
 
     payload = [{"CONFIG": {"nested": "dict"}}]
-    response = client.post(f"/v1/forecast/{CONNECTOR_ID}", json=payload)
+    response = client.post(f"/v1/connectors/{CONNECTOR_ID}/forecasts", json=payload)
     assert response.status_code == 400
     _assert_envelope(response.json(), "INVALID_REQUEST", 400)
     assert "cannot be complex JSON type" in response.json()["error"]["message"]
@@ -381,7 +314,7 @@ def test_forecast_complex_json_fails_400(client, db):
 def test_forecast_unknown_connector_fails_404(client, db):
     db.get_connector.return_value = None
 
-    response = client.post(f"/v1/forecast/{CONNECTOR_ID}", json=[{"REGION": "EMEA"}])
+    response = client.post(f"/v1/connectors/{CONNECTOR_ID}/forecasts", json=[{"REGION": "EMEA"}])
 
     assert response.status_code == 404
     _assert_envelope(response.json(), "RESOURCE_NOT_FOUND", 404)
@@ -785,11 +718,11 @@ def test_triton_run_inference_output_dimension_mismatch_raises_500():
 
 
 @pytest.mark.unit
-def test_get_default_forecasters_pool_timeout_fails_429(client):
+def test_get_connector_forecasters_pool_timeout_fails_429(client):
     from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
     with _patched_db_session(side_effect=PoolTimeoutError("Pool timed out")):
-        response = client.get("/v1/forecast")
+        response = client.get(f"/v1/connectors/{CONNECTOR_ID}/forecasters")
 
     assert response.status_code == 429
     _assert_envelope(response.json(), "SERVER_BUSY", 429)
@@ -800,7 +733,7 @@ def test_get_connector_forecasters_sqlalchemy_error_fails_500(client):
     from sqlalchemy.exc import SQLAlchemyError
 
     with _patched_db_session(side_effect=SQLAlchemyError("DB exploded")):
-        response = client.get(f"/v1/forecast/{CONNECTOR_ID}")
+        response = client.get(f"/v1/connectors/{CONNECTOR_ID}/forecasters")
 
     assert response.status_code == 500
     _assert_envelope(response.json(), "DATABASE_ERROR", 500)
@@ -815,131 +748,10 @@ def test_get_connector_forecasters_lock_55p03_fails_409(client):
     exc.orig = orig
 
     with _patched_db_session(side_effect=exc):
-        response = client.get(f"/v1/forecast/{CONNECTOR_ID}")
+        response = client.get(f"/v1/connectors/{CONNECTOR_ID}/forecasters")
 
     assert response.status_code == 409
     _assert_envelope(response.json(), "RESOURCE_LOCKED", 409)
-
-
-@pytest.mark.unit
-def test_post_forecast_default_db_error_fails_500(client):
-    from sqlalchemy.exc import SQLAlchemyError
-
-    with _patched_db_session(side_effect=SQLAlchemyError("DB error")):
-        response = client.post(
-            "/v1/forecast", json=[{"REGION": "EMEA", "QUANTITY": 10, "UNIT_PRICE": 20.0}]
-        )
-
-    assert response.status_code == 500
-    _assert_envelope(response.json(), "DATABASE_ERROR", 500)
-
-
-# ---------------------------------------------------------------------------
-# POST /v1/forecast (default connector) edge paths
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.unit
-def test_post_forecast_default_no_connector_fails_404(client, db):
-    db.get_default_connector.return_value = None
-
-    payload = [{"REGION": "EMEA", "QUANTITY": 10, "UNIT_PRICE": 20.0}]
-    response = client.post("/v1/forecast", json=payload)
-
-    assert response.status_code == 404
-    _assert_envelope(response.json(), "RESOURCE_NOT_FOUND", 404)
-    assert "No connector found" in response.json()["error"]["message"]
-
-
-@pytest.mark.unit
-def test_post_forecast_default_no_ready_forecaster_fails_404(client, db):
-    db.get_default_connector.return_value = _mock_connector()
-    db.get_newest_forecaster.return_value = None
-
-    payload = [{"REGION": "EMEA", "QUANTITY": 10, "UNIT_PRICE": 20.0}]
-    response = client.post("/v1/forecast", json=payload)
-
-    assert response.status_code == 404
-    _assert_envelope(response.json(), "RESOURCE_NOT_FOUND", 404)
-    assert "No ready forecaster found" in response.json()["error"]["message"]
-
-
-@pytest.mark.unit
-def test_post_forecast_default_failed_connector_without_training_details_fails_404(client, db):
-    # The oldest connector is one that was stored as FAILED: no training_configs row, no forecaster.
-    db.get_default_connector.return_value = _mock_connector(
-        status="FAILED",
-        message="A connector already exists. Only one connector is supported.",
-        source_table=None,
-        target_column=None,
-        schedule=None,
-        input_columns=None,
-        last_trained_at=None,
-    )
-    db.get_newest_forecaster.return_value = None
-
-    response = client.post("/v1/forecast", json=[{"REGION": "EMEA"}])
-
-    assert response.status_code == 404
-    _assert_envelope(response.json(), "RESOURCE_NOT_FOUND", 404)
-    assert "No ready forecaster found" in response.json()["error"]["message"]
-
-
-@pytest.mark.unit
-def test_post_forecast_default_specific_version_success(client, db):
-    db.get_default_connector.return_value = _mock_connector()
-    db.get_forecaster.return_value = _mock_forecaster(version=5)
-
-    mock_preds = [{"prediction": "Y", "confidence": 0.92}]
-    payload = [{"REGION": "EMEA", "QUANTITY": 10, "UNIT_PRICE": 20.0}]
-
-    with patch("forecast.triton_client.triton.run_inference", return_value=mock_preds) as mock_infer:
-        response = client.post("/v1/forecast?version=5", json=payload)
-
-    assert response.status_code == 200
-    data = response.json()
-    assert data["version"] == 5
-    assert data["predictions"] == mock_preds
-    mock_infer.assert_called_once_with(
-        model_name=f"fc_{CONNECTOR_ID}_5",
-        instances=payload,
-        input_columns=_mock_connector().input_columns,
-    )
-
-
-@pytest.mark.unit
-def test_post_forecast_default_specific_version_not_found_fails_404(client, db):
-    db.get_default_connector.return_value = _mock_connector()
-    db.get_forecaster.return_value = None
-
-    payload = [{"REGION": "EMEA", "QUANTITY": 10, "UNIT_PRICE": 20.0}]
-    response = client.post("/v1/forecast?version=99", json=payload)
-
-    assert response.status_code == 404
-    _assert_envelope(response.json(), "RESOURCE_NOT_FOUND", 404)
-    assert "version 99 not found" in response.json()["error"]["message"]
-
-
-@pytest.mark.unit
-def test_post_forecast_default_invalid_version_fails_400(client, db):
-    db.get_default_connector.return_value = _mock_connector()
-
-    payload = [{"REGION": "EMEA", "QUANTITY": 10, "UNIT_PRICE": 20.0}]
-    response = client.post("/v1/forecast?version=-1", json=payload)
-
-    assert response.status_code == 400
-    _assert_envelope(response.json(), "INVALID_REQUEST", 400)
-
-
-@pytest.mark.unit
-def test_post_forecast_default_empty_instances_fails_400(client, db):
-    db.get_default_connector.return_value = _mock_connector()
-    db.get_newest_forecaster.return_value = _mock_forecaster(version=12)
-
-    response = client.post("/v1/forecast", json=[])
-
-    assert response.status_code == 400
-    _assert_envelope(response.json(), "INVALID_REQUEST", 400)
 
 
 # ---------------------------------------------------------------------------
