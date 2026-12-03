@@ -58,7 +58,7 @@ const SolutionCard = ({
         <div className={styles.iconContainer}>
           <IconComponent size={32} />
         </div>
-        <Tooltip align="top" label="IBM certified">
+        <Tooltip align="top" label="IBM">
           <button className={styles.indicatorIcon} type="button">
             <Badge size={16} />
           </button>

@@ -2391,6 +2391,95 @@
                 }
             }
         },
+        "/datasources/{id}/data": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Queries a datasource connector dynamically for live data or schema metadata (e.g. tables, columns) without exposing credentials. Supported types depend on the provider. Only the owner of the datasource may query it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Datasources"
+                ],
+                "summary": "Fetch datasource details or schema metadata",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Datasource UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Data/metadata type discriminator (e.g. tables, columns)",
+                        "name": "type",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Target table name (required when type=columns)",
+                        "name": "table",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Datasource data",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_models.DatasourceDataResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request parameters or unsupported provider",
+                        "schema": {
+                            "$ref": "#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Datasource is owned by another user",
+                        "schema": {
+                            "$ref": "#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Datasource or table not found",
+                        "schema": {
+                            "$ref": "#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Failed to connect to target datasource",
+                        "schema": {
+                            "$ref": "#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse"
+                        }
+                    },
+                    "504": {
+                        "description": "Datasource query timed out",
+                        "schema": {
+                            "$ref": "#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/models": {
             "get": {
                 "security": [
@@ -3383,7 +3472,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Pre-registers a worker by name, creates a pending DB row, and returns a single-use bootstrap token.\nThe operator passes this token when starting the worker daemon (`worker join --token \u003ctoken\u003e`).",
+                "description": "Pre-registers a worker by name, creates a pending DB row, and returns a single-use bootstrap token.\nThe operator passes this token and the returned gateway_fingerprint when starting the worker daemon\n(`worker join --token \u003ctoken\u003e --gateway-fingerprint \u003cfingerprint\u003e`); the fingerprint lets the worker authenticate the gateway before sending the token.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3868,6 +3957,25 @@
                     "type": "string"
                 },
                 "error": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_models.DatasourceDataResponse": {
+            "type": "object",
+            "properties": {
+                "data": {},
+                "datasource_id": {
+                    "type": "string"
+                },
+                "metadata": {
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "provider": {
+                    "type": "string"
+                },
+                "type": {
                     "type": "string"
                 }
             }
@@ -5560,6 +5668,10 @@
             "type": "object",
             "properties": {
                 "gateway_address": {
+                    "type": "string"
+                },
+                "gateway_fingerprint": {
+                    "description": "GatewayFingerprint is the SHA-256 fingerprint of the gateway's server\ncertificate. The worker must be given it together with the token.",
                     "type": "string"
                 },
                 "token": {

@@ -1,14 +1,142 @@
 import numpy as np
 import hashlib
 from tqdm import tqdm
-from opensearchpy import OpenSearch, helpers
+from opensearchpy import OpenSearch, helpers, exceptions as os_exc
+from opensearchpy.helpers import BulkIndexError
 
 from common.misc_utils import get_logger
-from common.vector_db import VectorStore, VectorStoreNotReadyError
+from common.vector_db import VectorStore, VectorStoreNotReadyError, VectorStoreErrorInfo
 from common.retry_utils import retry_on_transient_error
 from common.settings import settings
 
 logger = get_logger("OpenSearch")
+
+# Index layout version, stored in the index mapping under "_meta.schema_version".
+#   1 - legacy: metadata fields nested under a "metadata" object (no _meta marker)
+#   2 - current: metadata fields flattened to the top level
+# Must match the version written by the catalog restore scripts (ai-services).
+SCHEMA_VERSION = 2
+
+# Alias for backwards compatibility
+OpenSearchErrorInfo = VectorStoreErrorInfo
+
+# Map OpenSearch `error.type` / `root_cause[].type` directly to structured errors
+_ERROR_TYPE_MAP: dict[str, VectorStoreErrorInfo] = {
+    "index_create_block_exception": OpenSearchErrorInfo(
+        code="VECTOR_DB_STORAGE_FULL",
+        summary="Vector database storage limit reached",
+        message="Vector database storage limit reached (index creation blocked). Free up disk space or adjust OpenSearch watermarks.",
+        retryable=False,
+    ),
+    "cluster_block_exception": OpenSearchErrorInfo(
+        code="VECTOR_DB_READ_ONLY",
+        summary="Vector database is in read-only mode",
+        message="Vector database is blocking writes (likely due to disk watermark limits). Free up disk space to resume indexing.",
+        retryable=False,
+    ),
+    "mapper_parsing_exception": OpenSearchErrorInfo(
+        code="VECTOR_SCHEMA_MISMATCH",
+        summary="Vector dimension or schema mismatch",
+        message="Vector dimension or index mapping does not match the configured embedding model.",
+        retryable=False,
+    ),
+    "circuit_breaking_exception": OpenSearchErrorInfo(
+        code="VECTOR_DB_OVERLOADED",
+        summary="Vector database out of memory",
+        message="Vector database memory circuit breaker tripped. Retry later or scale OpenSearch resources.",
+        retryable=True,
+    ),
+    "es_rejected_execution_exception": OpenSearchErrorInfo(
+        code="VECTOR_DB_OVERLOADED",
+        summary="Vector database is overloaded",
+        message="Vector database rejected the request due to high load. Retry shortly.",
+        retryable=True,
+    ),
+}
+
+
+def _extract_error_types(exc: os_exc.TransportError) -> set[str]:
+    """Extract structured error types from an OpenSearch TransportError."""
+    types: set[str] = set()
+    if exc.error:
+        types.add(str(exc.error).lower())
+
+    if isinstance(exc.info, dict):
+        err_body = exc.info.get("error")
+        if isinstance(err_body, dict):
+            if err_body.get("type"):
+                types.add(str(err_body["type"]).lower())
+            for cause in err_body.get("root_cause", []):
+                if isinstance(cause, dict) and cause.get("type"):
+                    types.add(str(cause["type"]).lower())
+
+    # Fallback check against raw message string for nested block codes
+    raw_str = f"{exc} {exc.info} {exc.args}".lower()
+    if "index_create_block_exception" in raw_str or "forbidden/10" in raw_str:
+        types.add("index_create_block_exception")
+    elif "read_only_allow_delete" in raw_str or "forbidden/12" in raw_str:
+        types.add("cluster_block_exception")
+    elif "illegal_argument_exception" in raw_str:
+        types.add("illegal_argument_exception")
+
+    return types
+
+
+def classify_opensearch_error(exc: Exception) -> VectorStoreErrorInfo:
+    """Classify an OpenSearch exception into a structured, user-safe error."""
+    # 1. Connection / Timeout (always retryable)
+    if isinstance(exc, (os_exc.ConnectionError, os_exc.ConnectionTimeout)):
+        return VectorStoreErrorInfo(
+            code="VECTOR_DB_UNREACHABLE",
+            summary="Unable to connect to vector database",
+            message="Unable to connect to the vector database. Ensure OpenSearch is running and reachable.",
+            retryable=True,
+        )
+
+    # 2. Bulk indexing failures (extract first item's error type)
+    if isinstance(exc, BulkIndexError) and exc.errors:
+        first_err = next(iter(exc.errors[0].values()), {}).get("error", {})
+        err_type = str(first_err.get("type", "")).lower()
+        if err_type in _ERROR_TYPE_MAP:
+            return _ERROR_TYPE_MAP[err_type]
+
+    # 3. Structured TransportError inspection (covers 401, 403, 400, 429, 5xx)
+    if isinstance(exc, os_exc.TransportError):
+        error_types = _extract_error_types(exc)
+
+        # Check specific OpenSearch error types first (handles 403 cluster blocks before generic 403)
+        for err_type in error_types:
+            if err_type in _ERROR_TYPE_MAP:
+                return _ERROR_TYPE_MAP[err_type]
+
+        # Dimension mismatch sometimes surfaces as illegal_argument_exception
+        full_exc_text = f"{exc} {exc.info} {exc.args}".lower()
+        if "illegal_argument_exception" in error_types and "dimension" in full_exc_text:
+            return _ERROR_TYPE_MAP["mapper_parsing_exception"]
+
+        # AuthN / AuthZ (only reached if not a cluster_block_exception)
+        if isinstance(exc, os_exc.AuthenticationException) or exc.status_code == 401:
+            return VectorStoreErrorInfo(
+                code="VECTOR_DB_AUTH_FAILED",
+                summary="Vector database authentication failed",
+                message="Vector database authentication failed. Verify the configured OpenSearch credentials.",
+                retryable=False,
+            )
+        if isinstance(exc, os_exc.AuthorizationException) or exc.status_code == 403:
+            return VectorStoreErrorInfo(
+                code="VECTOR_DB_PERMISSION_DENIED",
+                summary="Vector database permission denied",
+                message="Vector database permission denied. The configured user lacks required index privileges.",
+                retryable=False,
+            )
+
+    # 4. Safe generic fallback (never leak raw driver internals to UI)
+    return VectorStoreErrorInfo(
+        code="VECTOR_DB_INDEX_FAILED",
+        summary="Failed to index document",
+        message="Failed to index document into the vector database. Check backend logs for details.",
+        retryable=False,
+    )
 
 
 def generate_chunk_id(doc_id: str, page_content: str) -> np.int64:
@@ -28,6 +156,10 @@ class OpensearchNotReadyError(VectorStoreNotReadyError):
     pass
 
 class OpensearchVectorStore(VectorStore):
+    def classify_error(self, exc: Exception) -> VectorStoreErrorInfo:
+        """Classify OpenSearch-specific exceptions into structured error info."""
+        return classify_opensearch_error(exc)
+
     def __init__(self):
 
         self.host = settings.vector_store.opensearch_host
@@ -87,31 +219,36 @@ class OpensearchVectorStore(VectorStore):
             logger.error(f"Failed to create hybrid search pipeline: {e}")
             raise
 
-    @retry_on_transient_error(max_retries=3, initial_delay=5.0, backoff_multiplier=2.0)
-    def _setup_index(self, dim):
-        logger.debug(f"Setting up index {self.index_name} with dimension {dim}")
+    def _index_body(self, dim):
+        """Return the settings and mappings for the index.
 
-        if self.client.indices.exists(index=self.index_name):
-            return
-
-        logger.debug(f"Creating new index {self.index_name}")
-
-        # index body: setting and mappings
-        index_body = {
+        All metadata fields are stored at the top level so they can be read back
+        via docvalue_fields at query time. _source is intentionally kept enabled:
+        backup/restore depends on it.
+        """
+        return {
             "settings": {
                 "index": {
                     "knn": True,  # Enable k-NN search functionality
                     "knn.algo_param.ef_search": 100,  # Number of candidates to consider during search (higher = more accurate but slower)
                     "number_of_shards": self.num_shards,  # Number of primary shards for data distribution
-                    'auto_expand_replicas': '0-all' # dynamically set the replicas based on nodes
+                    "auto_expand_replicas": "0-all"  # dynamically set the replicas based on nodes
                 }
             },
             "mappings": {
+                # Layout version marker. Catalog restore (ai-services opensearch
+                # scripts.go) uses "_meta.schema_version" to tell legacy (nested
+                # metadata) backups from current ones; keep it in sync.
+                "_meta": {"schema_version": SCHEMA_VERSION},
                 "properties": {
                     # Unique identifier for each chunk, generated from doc_id and content hash
-                    "chunk_id": {"type": "long"},
-                    
-                    # Vector embedding field for semantic search
+                    # doc_values=True is the default for long — kept explicit for clarity
+                    "chunk_id": {"type": "long", "doc_values": True},
+
+                    # Vector embedding field for semantic search.
+                    # knn_vector does not support doc_values; it is retrieved via
+                    # the knn engine itself and is intentionally excluded from
+                    # docvalue_fields at query time.
                     "embedding": {
                         "type": "knn_vector",
                         "dimension": dim,
@@ -125,34 +262,41 @@ class OpensearchVectorStore(VectorStore):
                             }
                         }
                     },
-                    
-                    # The actual text content of the chunk for keyword search and retrieval
+
+                    # The actual text content of the chunk for keyword search and retrieval.
+                    # Text fields do not support doc_values; store=True lets us
+                    # retrieve the value via stored_fields instead.
                     "text": {
                         "type": "text",
-                        "analyzer": "standard"
+                        "analyzer": "standard",
+                        "store": True
                     },
-                    
-                    # Metadata container for document attributes
-                    "metadata": {
-                        "dynamic": "true",  # Allow additional metadata fields to be added dynamically
-                        "properties": {
-                            "filename": {"type": "keyword"},  # Original filename
-                            "doc_id": {"type": "keyword"},  # Unique document identifier (UUID)
-                            "type": {"type": "keyword"},  # Document type (e.g., text, table)
-                            "source": {"type": "keyword"},  # Source of the text e.g: Chapter -> Section etc..
-                            "language": {"type": "keyword"},  # Language code (e.g., 'en', 'de') for language-specific filtering
-                            "page_number": {"type": "integer"},  # Page number where this chunk originated
-                            "chunk_index": {"type": "integer"},  # Sequential index of this chunk within the document
-                            "total_chunks": {"type": "integer"},  # Total number of chunks in the parent document
-                            "created_at": {"type": "date"}  # Timestamp when the chunk was indexed
-                        }
-                    }
+
+                    # --- Flattened metadata fields (formerly nested under "metadata") ---
+                    # All are keyword/integer/date which have doc_values by default.
+                    "filename":     {"type": "keyword"},   # Original filename
+                    "doc_id":       {"type": "keyword"},   # Unique document identifier (UUID)
+                    "type":         {"type": "keyword"},   # Document type (e.g., text, table)
+                    "source":       {"type": "keyword"},   # Source of the text e.g: Chapter -> Section etc.
+                    "language":     {"type": "keyword"},   # Language code (e.g., 'en', 'de')
+                    "page_number":  {"type": "integer"},   # Page number where this chunk originated
+                    "chunk_index":  {"type": "integer"},   # Sequential index of this chunk within the document
+                    "total_chunks": {"type": "integer"},   # Total number of chunks in the parent document
+                    "created_at":   {"type": "date"}       # Timestamp when the chunk was indexed
                 }
             }
         }
-        # Create the Index
+
+    @retry_on_transient_error(max_retries=3, initial_delay=5.0, backoff_multiplier=2.0)
+    def _setup_index(self, dim):
+        logger.debug(f"Setting up index {self.index_name} with dimension {dim}")
+
+        if self.client.indices.exists(index=self.index_name):
+            return
+
+        logger.debug(f"Creating new index {self.index_name}")
         try:
-            self.client.indices.create(index=self.index_name, body=index_body)
+            self.client.indices.create(index=self.index_name, body=self._index_body(dim))
             logger.debug(f"Index {self.index_name} created successfully with {dim} dimensions")
         except Exception as e:
             logger.error(f"Failed to create index {self.index_name}: {e}")
@@ -257,6 +401,9 @@ class OpensearchVectorStore(VectorStore):
                 if doc.get("created_at") is not None:
                     metadata["created_at"] = doc.get("created_at")
 
+                # Index all fields at the top level so OpenSearch stores them
+                # as doc_values columns (no nested metadata object);
+                # search retrieves them via docvalue_fields.
                 actions.append({
                     "_index": self.index_name,
                     "_id": str(cid),
@@ -264,7 +411,8 @@ class OpensearchVectorStore(VectorStore):
                         "chunk_id": cid,
                         "embedding": emb.tolist() if isinstance(emb, np.ndarray) else emb,
                         "text": pc,
-                        "metadata": metadata
+                        # Flattened metadata fields — top-level, not nested
+                        **metadata
                     }
                 })
 
@@ -334,46 +482,47 @@ class OpensearchVectorStore(VectorStore):
         logger.debug(f"Search mode: {mode}, limit: {limit}")
         params = {}
 
+        # Skip _source at query time (kept on the index for backup/reindex);
+        # retrieve field values via docvalue_fields (columnar) + stored_fields
+        # for "text" (text fields don't support doc_values, but store=True is set).
+        _retrieve = {
+            "_source": False,
+            "docvalue_fields": ["chunk_id", "filename", "doc_id", "type", "source",
+                                "language", "page_number", "chunk_index",
+                                "total_chunks", "created_at"],
+            "stored_fields": ["text"],
+        }
+        _lang_filter = {"term": {"language": language}} if language else None
+
         if mode == "dense":
-            # 1. Define the k-NN search body
             search_body = {
                 "size": top_k,
-                "_source": ["chunk_id", "text", "metadata"],
+                **_retrieve,
                 "query": {
                     "knn": {
                         "embedding": {
                             "vector": query_vector.tolist() if isinstance(query_vector, np.ndarray) else query_vector,
                             "k": limit,
-                            # Efficient pre-filtering
-                            "filter": {
-                                "term": {"metadata.language": language}
-                            } if language else {"match_all": {}}
+                            "filter": _lang_filter if _lang_filter else {"match_all": {}}
                         }
                     }
                 }
             }
         elif mode == "sparse":
-            # OpenSearch native Sparse Search (BM25 or Neural Sparse)
-            # Standard full-text match for sparse/keyword logic
             search_body = {
                 "size": top_k,
-                "_source": ["chunk_id", "text", "metadata"],
+                **_retrieve,
                 "query": {
                     "bool": {
-                        "must": [
-                            {"match": {"text": query}}
-                        ],
-                        "filter": [
-                            {"term": {"metadata.language": language}}
-                        ] if language else []
+                        "must": [{"match": {"text": query}}],
+                        "filter": [_lang_filter] if _lang_filter else []
                     }
                 }
             }
         elif mode == "hybrid":
-            # OpenSearch Hybrid Query combines Dense (k-NN) and Sparse (Match)
             search_body = {
-                "size": top_k, # Final number of results after fusion
-                "_source": ["chunk_id", "text", "metadata"],
+                "size": top_k,  # Final number of results after fusion
+                **_retrieve,
                 "query": {
                     "hybrid": {
                         "queries": [
@@ -383,7 +532,7 @@ class OpensearchVectorStore(VectorStore):
                                     "embedding": {
                                         "vector": query_vector.tolist() if isinstance(query_vector, np.ndarray) else query_vector,
                                         "k": limit,
-                                        "filter": {"term": {"metadata.language": language}} if language else None
+                                        "filter": _lang_filter
                                     }
                                 }
                             },
@@ -391,7 +540,7 @@ class OpensearchVectorStore(VectorStore):
                             {
                                 "bool": {
                                     "must": [{"match": {"text": query}}],
-                                    "filter": [{"term": {"metadata.language": language}}] if language else []
+                                    "filter": [_lang_filter] if _lang_filter else []
                                 }
                             }
                         ]
@@ -414,22 +563,44 @@ class OpensearchVectorStore(VectorStore):
             logger.error(f"Search query failed: {e}")
             raise
 
-        # Format results
+        # Format results — read from docvalue_fields / stored_fields since
+        # _source is not fetched. docvalue_fields returns each value as a list;
+        # unwrap the first element. stored_fields["text"] is also a list.
         results = []
         for idx, hit in enumerate(response["hits"]["hits"]):
-            source = hit["_source"]
-            # Flatten the structure for backward compatibility
-            result = {
-                "chunk_id": source.get("chunk_id"),
-                "text": source.get("text"),
-                "page_content": source.get("text"),  # Alias for backward compatibility
-                "score": hit["_score"]
+            fields = hit.get("fields", {})
+
+            def _fv(name, default=None):
+                """Unwrap a single docvalue / stored field list value."""
+                v = fields.get(name)
+                if v is None:
+                    return default
+                return v[0] if isinstance(v, list) else v
+
+            text = _fv("text")
+            metadata = {
+                "filename":     _fv("filename"),
+                "doc_id":       _fv("doc_id"),
+                "type":         _fv("type"),
+                "source":       _fv("source"),
+                "language":     _fv("language"),
+                "page_number":  _fv("page_number"),
+                "chunk_index":  _fv("chunk_index"),
+                "total_chunks": _fv("total_chunks"),
+                "created_at":   _fv("created_at"),
             }
-            # Add metadata fields
-            if "metadata" in source:
-                result.update(source["metadata"])
-                result["metadata"] = source["metadata"]  # Keep nested structure too
-            
+            # Strip None-valued metadata keys so downstream callers don't have to guard
+            metadata = {k: v for k, v in metadata.items() if v is not None}
+
+            result = {
+                "chunk_id":    _fv("chunk_id"),
+                "text":        text,
+                "page_content": text,   # Alias for backward compatibility
+                "score":       hit["_score"],
+                # Keep nested metadata dict for backward compatibility
+                "metadata":    metadata,
+                **metadata,             # Also flatten for direct field access
+            }
             results.append(result)
             logger.debug(f"Result {idx+1}: doc_id={result.get('doc_id', 'N/A')}, score={hit['_score']:.4f}")
 
@@ -473,12 +644,11 @@ class OpensearchVectorStore(VectorStore):
             logger.info(f"Index {self.index_name} does not exist.")
             return 0
 
-        # Construct terms query for batch deletion
-        # 'metadata.doc_id' is the nested keyword field in the mapping
+        # doc_id is now a top-level field (no longer nested under metadata)
         delete_query = {
             "query": {
                 "terms": {
-                    "metadata.doc_id": doc_ids
+                    "doc_id": doc_ids
                 }
             }
         }
@@ -521,10 +691,11 @@ class OpensearchVectorStore(VectorStore):
         self.client.indices.refresh(index=self.index_name)
 
         # STEP 2: Perform the actual deletion
+        # doc_id is now a top-level field (no longer nested under metadata)
         delete_query = {
             "query": {
                 "term": {
-                    "metadata.doc_id": str(doc_id).strip()
+                    "doc_id": str(doc_id).strip()
                 }
             }
         }

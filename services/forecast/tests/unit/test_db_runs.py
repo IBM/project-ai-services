@@ -110,7 +110,7 @@ def test_the_result_that_the_worker_reported_replaces_jobs_result(database):
 def job_row(connector=True, config=True):
     training_config = TrainingConfig(
         connector_id=CONNECTOR_ID,
-        source_table="SALES.ORDERS",
+        source_table="ORDERS",
         target_column="LATE",
         input_columns=["REGION", "QUANTITY"],  # Stored as a list of names, as the API validates it.
     )
@@ -123,7 +123,7 @@ def test_the_training_job_has_what_the_worker_needs_and_not_the_connector(databa
 
     job = runs.read_training_job(7)
 
-    assert (job.job_id, job.connector_id, job.source_table, job.target_column) == (7, CONNECTOR_ID, "SALES.ORDERS", "LATE")
+    assert (job.job_id, job.connector_id, job.source_table, job.target_column) == (7, CONNECTOR_ID, "ORDERS", "LATE")
     assert job.input_names == ["REGION", "QUANTITY"] and job.columns == ["REGION", "QUANTITY", "LATE"]
     query = sql(session.execute.call_args.args[0])
     assert "connectors" not in query  # The credentials stay with the loader.
@@ -160,7 +160,7 @@ def test_the_load_job_has_what_the_loader_needs_and_the_secrets_still_encrypted(
 
     load = runs.read_load_job(7)
 
-    assert load.connector_id == CONNECTOR_ID and load.source_table == "SALES.ORDERS"
+    assert load.connector_id == CONNECTOR_ID and load.source_table == "ORDERS"
     assert load.columns == ["REGION", "QUANTITY", "LATE"]  # The input columns, then the target.
     assert load.connection_details == {"host": "h", "password": "encrypted"}
     assert "connectors" in sql(session.execute.call_args.args[0])
@@ -271,3 +271,46 @@ def test_every_function_runs_in_one_transaction_of_its_own(database, call):
     call()
 
     assert len(database.opened) == 1
+
+
+# ---------------------------------------------------------------------------
+# Boot recovery
+# ---------------------------------------------------------------------------
+
+
+def test_fail_unfinished_jobs_fails_every_running_job_and_its_training_connector(database):
+    session = database()
+    session.execute.return_value.all.return_value = [(3, CONNECTOR_ID), (4, None)]
+
+    assert runs.fail_unfinished_jobs() == [3, 4]
+
+    jobs_update, connectors_update = (sql(call.args[0]) for call in session.execute.call_args_list)
+    assert "UPDATE jobs SET status='FAILED'" in jobs_update and "message='The API stopped" in jobs_update
+    assert "finished_at=" in jobs_update and "WHERE jobs.status = 'RUNNING'" in jobs_update
+    assert "QUEUED" not in jobs_update
+    assert "UPDATE connectors SET status='FAILED'" in connectors_update
+    assert str(CONNECTOR_ID) in connectors_update and "connectors.status = 'TRAINING'" in connectors_update
+
+
+def test_fail_unfinished_jobs_leaves_the_connectors_alone_when_nothing_was_running(database):
+    session = database()
+    session.execute.return_value.all.return_value = []
+
+    assert runs.fail_unfinished_jobs() == []
+
+    assert session.execute.call_count == 1
+
+
+def test_forecaster_names_are_the_directory_names_of_the_rows(database):
+    session = database()
+    session.execute.return_value.all.return_value = [(CONNECTOR_ID, 7), (CONNECTOR_ID, 9)]
+
+    assert runs.list_forecaster_names() == {f"fc_{CONNECTOR_ID}_7", f"fc_{CONNECTOR_ID}_9"}
+
+
+def test_scheduled_connectors_are_those_with_a_schedule(database):
+    session = database()
+    session.execute.return_value.all.return_value = [(CONNECTOR_ID, "daily")]
+
+    assert runs.list_scheduled_connectors() == [(str(CONNECTOR_ID), "daily")]
+    assert "training_configs.schedule IS NOT NULL" in sql(session.execute.call_args.args[0])

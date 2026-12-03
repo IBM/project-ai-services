@@ -27,6 +27,12 @@ func TestGatewayAddress(t *testing.T) {
 			Address{Host: "litellm.ai-services.svc.cluster.local", Port: constants.LiteLLMPort},
 			GatewayAddress(runtimeTypes.RuntimeTypeOpenShift, false))
 	})
+
+	t.Run("openshift, remote worker: the worker's Caddy private egress under /litellm", func(t *testing.T) {
+		assert.Equal(t,
+			Address{Host: "caddy", Port: "8080", PathPrefix: "/litellm"},
+			GatewayAddress(runtimeTypes.RuntimeTypeOpenShift, true))
+	})
 }
 
 func TestAddress_TokenizeEndpoint(t *testing.T) {

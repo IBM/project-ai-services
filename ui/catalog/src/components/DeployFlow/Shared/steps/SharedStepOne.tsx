@@ -30,6 +30,7 @@ interface RegisterState {
   workerName: string;
   token: string;
   gatewayAddress: string;
+  gatewayFingerprint: string;
   errorMessage: string;
 }
 
@@ -38,7 +39,14 @@ type RegisterAction =
   | { type: "CLOSE" }
   | { type: "SET_NAME"; payload: string }
   | { type: "SET_PHASE"; payload: RegisterPhase }
-  | { type: "SUCCESS"; payload: { token: string; gatewayAddress: string } }
+  | {
+      type: "SUCCESS";
+      payload: {
+        token: string;
+        gatewayAddress: string;
+        gatewayFingerprint: string;
+      };
+    }
   | { type: "ERROR"; payload: string };
 
 const REGISTER_INITIAL: RegisterState = {
@@ -47,6 +55,7 @@ const REGISTER_INITIAL: RegisterState = {
   workerName: "",
   token: "",
   gatewayAddress: "",
+  gatewayFingerprint: "",
   errorMessage: "",
 };
 
@@ -73,6 +82,7 @@ function registerReducer(
         phase: "success",
         token: action.payload.token,
         gatewayAddress: action.payload.gatewayAddress,
+        gatewayFingerprint: action.payload.gatewayFingerprint,
       };
     case "ERROR":
       return { ...state, phase: "error", errorMessage: action.payload };
@@ -229,6 +239,7 @@ export const SharedStepOne = ({
         payload: {
           token: result.token,
           gatewayAddress: result.gateway_address,
+          gatewayFingerprint: result.gateway_fingerprint,
         },
       });
     } catch (err) {
@@ -475,6 +486,7 @@ export const SharedStepOne = ({
         workerName={registerState.workerName}
         token={registerState.token}
         gatewayAddress={registerState.gatewayAddress}
+        gatewayFingerprint={registerState.gatewayFingerprint}
         errorMessage={registerState.errorMessage}
         onWorkerNameChange={(value) =>
           dispatchRegister({ type: "SET_NAME", payload: value })

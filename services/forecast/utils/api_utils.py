@@ -33,7 +33,7 @@ UNIQUE_VIOLATION = "23505"
 
 # The stored password is only ever used with these values; changing one needs a new password.
 # The certificate is not listed: a supplied certificate always needs a new password (see below).
-PASSWORD_BOUND_FIELDS = ("host", "port", "database", "username", "allow_insecure_connection")
+PASSWORD_BOUND_FIELDS = ("host", "port", "schema", "username", "allow_insecure_connection")
 
 TLS_BOTH_MESSAGE = (
     "Invalid TLS settings: the connector sets allow_insecure_connection and also has a "
@@ -90,7 +90,7 @@ def list_item(row: ConnectorListRow) -> ConnectorListItem:
 
 
 def job_item(row: JobRow) -> JobItem:
-    """Format a job database row into the metrics job history item."""
+    """Format a job database row into the jobs history item."""
     return JobItem(
         seq=row.seq,
         status=row.status,
@@ -181,14 +181,14 @@ def merge_connection_details(cid: str, config: dict, supplied: dict) -> dict:
 
     Raises INVALID_REQUEST when a kept secret cannot be decrypted, the merged details
     are invalid (both a certificate and allow_insecure_connection, or neither, included),
-    or the host, port, database, username or allow_insecure_connection
+    or the host, port, schema, username or allow_insecure_connection
     changes, or a certificate is supplied, without a new password.
     Raises INTERNAL_SERVER_ERROR when DB_ENCRYPTION_KEY is missing or invalid, because the
     service starts without it and secrets can then be neither read nor written.
     """
     try:
         # Only the fields that stay are decrypted, so an unreadable stored
-        # secret does not block a PUT that replaces it.
+        # secret does not block an update that replaces it.
         kept = decrypt_secrets(
             {
                 k: v
@@ -219,7 +219,7 @@ def merge_connection_details(cid: str, config: dict, supplied: dict) -> dict:
         )
 
     # A working connector must not be turned into one that cannot connect: refuse the update
-    # and change nothing. (POST stores such a connector as FAILED, but a PUT cannot repair that.)
+    # and change nothing. (POST stores such a connector as FAILED, but an update cannot repair that.)
     tls_problem = validate_tls_settings(merged.model_dump())
     if tls_problem:
         logger.warning(f"Update of connector {cid} rejected: {tls_problem}")
@@ -241,7 +241,7 @@ def merge_connection_details(cid: str, config: dict, supplied: dict) -> dict:
         )
         APIError.raise_error(
             ErrorCode.INVALID_REQUEST,
-            "Password must be supplied when host, port, database, username, "
+            "Password must be supplied when host, port, schema, username, "
             "allow_insecure_connection or certificate changes.",
         )
 

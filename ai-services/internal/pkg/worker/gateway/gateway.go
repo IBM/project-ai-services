@@ -55,27 +55,52 @@ type Gateway struct {
 	caKey      *ecdsa.PrivateKey
 	serverCert tls.Certificate
 	caCertPool *x509.CertPool
+
+	// reservedHosts are the control plane's own names (the SANs of serverCert). A worker
+	// may not claim one as its Route host.
+	reservedHosts []string
 }
 
 // New creates a Gateway backed by the given registry.
 // The PKI directory defaults to workerconstants.GatewayPKIDir and can be
-// overridden with the GATEWAY_PKI_DIR env var (local development only).
+// overridden with the workerconstants.GatewayPKIDirEnv env var (local development only).
 func New(ctx context.Context, reg *registry.Registry, runtimeType types.RuntimeType) (*Gateway, error) {
-	pkiDir := utils.GetEnv("GATEWAY_PKI_DIR", workerconstants.GatewayPKIDir)
+	pkiDir := utils.GetEnv(workerconstants.GatewayPKIDirEnv, workerconstants.GatewayPKIDir)
 
 	pki, err := loadOrGeneratePKI(ctx, pkiDir, runtimeType)
 	if err != nil {
 		return nil, fmt.Errorf("worker gateway: PKI init failed: %w", err)
 	}
 
+	reserved, err := serverCertSANs(pki.serverCert)
+	if err != nil {
+		return nil, fmt.Errorf("worker gateway: read server cert SANs: %w", err)
+	}
+
 	return &Gateway{
-		registry:    reg,
-		runtimeType: runtimeType,
-		caCert:      pki.caCert,
-		caKey:       pki.caKey,
-		serverCert:  pki.serverCert,
-		caCertPool:  pki.caCertPool,
+		registry:      reg,
+		runtimeType:   runtimeType,
+		caCert:        pki.caCert,
+		caKey:         pki.caKey,
+		serverCert:    pki.serverCert,
+		caCertPool:    pki.caCertPool,
+		reservedHosts: reserved,
 	}, nil
+}
+
+// serverCertSANs returns the DNS SANs of the gateway's server certificate, read from the
+// certificate itself so it is the same on first start and after a restart.
+func serverCertSANs(cert tls.Certificate) ([]string, error) {
+	if len(cert.Certificate) == 0 {
+		return nil, fmt.Errorf("server certificate is empty")
+	}
+
+	leaf, err := x509.ParseCertificate(cert.Certificate[0])
+	if err != nil {
+		return nil, err
+	}
+
+	return leaf.DNSNames, nil
 }
 
 // Start begins listening on addr (e.g. ":9191") and serves gRPC in a background goroutine.
@@ -171,7 +196,17 @@ func (g *Gateway) Register(ctx context.Context, req *workerpb.RegisterRequest) (
 	}
 
 	runtimeType := types.RuntimeType(req.GetRuntimeType())
-	dnsNames := workerCertDNSNames(workerName, runtimeType, req.GetMetadata())
+	dnsNames := workerCertDNSNames(workerName, runtimeType, req.GetMetadata(), g.reservedHosts)
+
+	// An OpenShift worker that reports a Route host the gateway will not certify (malformed, not
+	// fully qualified, or one of the control plane's own names) is rejected here, so it sees why
+	// instead of failing later with a TLS error. A worker that reports no host has no Caddy.
+	if host := req.GetMetadata()[workerconstants.MetaKeyClusterHost]; runtimeType == types.RuntimeTypeOpenShift && host != "" && !validateClusterHost(host, g.reservedHosts) {
+		logger.WarningfCtx(ctx, "WorkerGateway: registration rejected for worker=%s: clusterHost %q is not allowed", workerName, host)
+
+		return nil, status.Errorf(codes.InvalidArgument, "clusterHost %q is not a valid worker Route host: it must be a fully qualified name and not a control-plane host", host)
+	}
+
 	if len(dnsNames) == 0 {
 		logger.WarningfCtx(ctx, "WorkerGateway: worker=%s (runtime=%s) produced no DNS SANs — private-ingress hostname verification against this worker will fail",
 			workerName, runtimeType)

@@ -250,17 +250,6 @@ def list_ready_versions(session: Session, connector_id: str) -> list[int]:
     return list(session.scalars(stmt).all())
 
 
-def get_default_connector(session: Session) -> Optional[ConnectorRow]:
-    """Return the default (first) connector with training details, or None."""
-    stmt = (
-        _connector_select()
-        .order_by(Connector.attached_at.asc(), Connector.id.asc())
-        .limit(1)
-    )
-    row = session.execute(stmt).mappings().first()
-    return ConnectorRow(**row) if row is not None else None
-
-
 def _forecaster_select() -> Select:
     """Select the version, metrics and creation time of forecasters."""
     return select(Forecaster.version, Forecaster.metrics, Forecaster.created_at)

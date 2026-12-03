@@ -8,6 +8,10 @@ metadata:
     ai-services.io/version: {{ default .Chart.AppVersion | quote }}
 spec:
   replicas: 1
+  # The pod mounts the ReadWriteOnce worker-tls volume. A rolling update starts the new pod while the
+  # old one still holds it, which can leave it Pending.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       ai-services.io/application: {{ .Release.Name }}
@@ -41,6 +45,7 @@ spec:
             - grpcstream
             - "{{ .Values.worker.gatewayAddr }}"
             - --token={{ .Values.worker.token }}
+            - --gateway-fingerprint={{ .Values.worker.gatewayFingerprint }}
             - --runtime={{ .Values.worker.runtime }}
             - --namespace={{ .Release.Namespace }}
           env:
@@ -53,6 +58,11 @@ spec:
                 secretKeyRef:
                   name: worker-mtls-encryption-secret
                   key: mtls-encryption-key
+            {{- if .Values.caddy.enabled }}
+            # The worker Caddy runs in its own pod; its Admin API is reached through the caddy Service.
+            - name: CADDY_ADMIN_URL
+              value: "http://caddy:2019"
+            {{- end }}
           resources:
             requests:
               memory: "{{ .Values.worker.resources.requests.memory }}"

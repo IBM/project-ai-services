@@ -40,7 +40,7 @@ func JoinAsLocalWorker(ctx context.Context, rt *runtimeOpenshift.OpenshiftClient
 		return fmt.Errorf("worker join: check mTLS secret: %w", err)
 	}
 
-	token, err := configure.RegisterLocalWorkerIfNeeded(ctx, mtlsSecretExists, c)
+	token, fingerprint, err := configure.RegisterLocalWorkerIfNeeded(ctx, mtlsSecretExists, c)
 	if err != nil {
 		return fmt.Errorf("worker join: %w", err)
 	}
@@ -53,8 +53,9 @@ func JoinAsLocalWorker(ctx context.Context, rt *runtimeOpenshift.OpenshiftClient
 
 	opts := workertypes.OpenshiftWorkerOptions{
 		WorkerConnectionOptions: workertypes.WorkerConnectionOptions{
-			GatewayAddr: gatewayAddr,
-			Token:       token,
+			GatewayAddr:        gatewayAddr,
+			Token:              token,
+			GatewayFingerprint: fingerprint,
 		},
 	}
 

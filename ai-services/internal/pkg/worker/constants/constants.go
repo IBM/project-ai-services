@@ -43,8 +43,15 @@ const (
 	// the catalog pod template.
 	GatewayPKIDir = "/data/gateway-pki"
 
+	// GatewayPKIDirEnv overrides GatewayPKIDir when set (local development only).
+	GatewayPKIDirEnv = "GATEWAY_PKI_DIR"
+
 	// WorkerCaddyPodName is the name of the Caddy reverse-proxy pod.
-	WorkerCaddyPodName = "ai-services--caddy"
+	WorkerCaddyPodName = WorkerAppName + "--caddy"
+
+	// OpenShiftCaddyName is the name of the Caddy Deployment, Service and Route on OpenShift, in
+	// both the catalog and the worker release. The namespace already scopes it to the app.
+	OpenShiftCaddyName = "caddy"
 
 	// WorkerPodName is the name of the Pod running the worker gRPC stream service.
 	WorkerPodName = "ai-services--worker"
@@ -73,8 +80,14 @@ const (
 
 	// MetaKeyDomainSuffix is the worker metadata key for the worker's own DOMAIN_SUFFIX.
 	// Sent at Register time so the gateway can embed the worker's dial hostname
-	// (<workerName>.<domainSuffix>) as a SAN in the worker's certificate.
+	// (<workerName>.<domainSuffix>) as a SAN in the worker's certificate. Podman workers only.
 	MetaKeyDomainSuffix = "domainSuffix"
+
+	// MetaKeyClusterHost is the worker metadata key for the host of the worker's own Caddy
+	// Route, as assigned by the cluster. An OpenShift worker reads it from its Route and reports it
+	// at Register time; the gateway embeds it as the SAN of the worker's certificate and the control
+	// plane dials it, using it as the SNI. Empty for a worker without Caddy.
+	MetaKeyClusterHost = "clusterHost"
 
 	// MetaKeyPrivateIngressPort is the worker metadata key for the worker's private ingress port.
 	MetaKeyPrivateIngressPort = "privateIngressPort"
@@ -87,13 +100,15 @@ const (
 	// always reachable on port 443 via the cluster ingress router.
 	OpenShiftRoutePort = 443
 
-	// ArgParamWorkerToken, ArgParamWorkerGatewayAddr,
+	// ArgParamWorkerToken, ArgParamWorkerGatewayAddr, ArgParamWorkerGatewayFingerprint,
 	// ArgParamWorkerPodmanURI, and ArgParamWorkerAuthFile are template
 	// value-override keys used when deploying worker pods.
-	ArgParamWorkerToken       = "worker.token"
-	ArgParamWorkerGatewayAddr = "worker.gatewayAddr"
-	ArgParamWorkerPodmanURI   = "worker.podman.uri"
-	ArgParamWorkerAuthFile    = "worker.podman.authFileContent"
+	ArgParamWorkerToken              = "worker.token"
+	ArgParamWorkerGatewayAddr        = "worker.gatewayAddr"
+	ArgParamWorkerGatewayFingerprint = "worker.gatewayFingerprint"
+	ArgParamCaddyEnabled             = "caddy.enabled"
+	ArgParamWorkerPodmanURI          = "worker.podman.uri"
+	ArgParamWorkerAuthFile           = "worker.podman.authFileContent"
 
 	// WorkerGatewayName is the DNS name used by the catalog worker gateway route.
 	WorkerGatewayName = "catalog-worker-gateway"

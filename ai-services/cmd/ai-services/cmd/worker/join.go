@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 	"net"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	catalogUtils "github.com/project-ai-services/ai-services/internal/pkg/catalog/utils"
 	"github.com/project-ai-services/ai-services/internal/pkg/cli/flagvalidator"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
+	"github.com/project-ai-services/ai-services/internal/pkg/proxy"
 	"github.com/project-ai-services/ai-services/internal/pkg/runtime"
 	"github.com/project-ai-services/ai-services/internal/pkg/runtime/mock"
 	"github.com/project-ai-services/ai-services/internal/pkg/runtime/types"
@@ -38,9 +40,10 @@ const (
 // Flag variables for the worker join command.
 var (
 	// common flags.
-	token       string
-	runtimeType string
-	skipChecks  []string
+	token              string
+	gatewayFingerprint string
+	runtimeType        string
+	skipChecks         []string
 
 	// podman flags.
 	baseDir            string
@@ -63,28 +66,43 @@ gRPC worker-gateway using the bootstrap token, and holds the connection open.
 The command runs until interrupted (Ctrl-C). Heartbeats are sent every
 30 seconds so the control plane knows this worker is alive.
 
-Obtain a token first by running on the catalog node:
+Obtain a token and the gateway fingerprint first by running on the catalog node:
 
-  ai-services catalog worker register <name>`,
-	Example: `  # Minimal — required argument + flag only
-  ai-services worker join catalog.example.com:9191 --token <bootstrap-token>
+  ai-services catalog worker register <name>
+
+The fingerprint is the SHA-256 fingerprint of the catalog gateway's server
+certificate. The worker uses it to authenticate the gateway before sending the
+token, so transfer both values over a trusted channel.`,
+	Example: `  # Minimal — required argument + flags only
+  ai-services worker join catalog.example.com:9191 \
+      --token               <bootstrap-token> \
+      --gateway-fingerprint <gateway-fingerprint>
 
   # Custom base directory and HTTPS port
   ai-services worker join catalog.example.com:9191 \
-      --token      <bootstrap-token> \
-      --basedir    /data/ai-services \
-      --https-port 8443
+      --token               <bootstrap-token> \
+      --gateway-fingerprint <gateway-fingerprint> \
+      --basedir             /data/ai-services \
+      --https-port          8443
 
   # Custom SSL certificate
   ai-services worker join catalog.example.com:9191 \
-      --token    <bootstrap-token> \
-      --ssl-cert /path/to/cert.pem \
-      --ssl-key  /path/to/key.pem
+      --token               <bootstrap-token> \
+      --gateway-fingerprint <gateway-fingerprint> \
+      --ssl-cert            /path/to/cert.pem \
+      --ssl-key             /path/to/key.pem
 
   # Skip specific bootstrap validation checks
   ai-services worker join catalog.example.com:9191 \
-      --token           <bootstrap-token> \
-      --skip-validation rhn,power`,
+      --token               <bootstrap-token> \
+      --gateway-fingerprint <gateway-fingerprint> \
+      --skip-validation     rhn,power
+
+  # OpenShift
+  ai-services worker join catalog-worker-gateway-ai-services.apps.example.com:443 \
+      --runtime             openshift \
+      --token               <bootstrap-token> \
+      --gateway-fingerprint <gateway-fingerprint>`,
 	Args:    cobra.ExactArgs(1),
 	PreRunE: joinPreRunE,
 	RunE:    joinRunE,
@@ -112,16 +130,39 @@ func joinPreRunE(cmd *cobra.Command, _ []string) error {
 // buildWorkerFlagValidator registers every worker join flag with its runtime scope.
 func buildWorkerFlagValidator() *flagvalidator.FlagValidator {
 	return cmdcommon.BuildFlagValidator(
-		[]string{constants.TokenFlag},
+		[]string{constants.TokenFlag, constants.GatewayFingerprintFlag},
 		[]string{constants.BaseDirFlag, constants.HTTPSPortFlag, constants.PrivateIngressPortFlag, constants.DomainNameFlag, constants.SSLCertFlag, constants.SSLKeyFlag},
 		nil,
 	)
+}
+
+// normalizeGatewayFingerprint rejects a malformed fingerprint before anything is deployed, rather than
+// letting the worker pod crash-loop on it, and returns it as lowercase hex so that only validated
+// hex reaches the pod's command line.
+func normalizeGatewayFingerprint(fingerprint string) (string, error) {
+	fp, err := join.ParseGatewayFingerprint(fingerprint)
+	if err != nil {
+		return "", fmt.Errorf("invalid --%s: %w", constants.GatewayFingerprintFlag, err)
+	}
+
+	return hex.EncodeToString(fp), nil
 }
 
 func validateWorkerJoinFlags(ctx context.Context) error {
 	if token == "" {
 		return fmt.Errorf("required flag(s) %q not set", constants.TokenFlag)
 	}
+
+	if gatewayFingerprint == "" {
+		return fmt.Errorf("required flag(s) %q not set", constants.GatewayFingerprintFlag)
+	}
+
+	normalized, err := normalizeGatewayFingerprint(gatewayFingerprint)
+	if err != nil {
+		return err
+	}
+
+	gatewayFingerprint = normalized
 
 	if err := cmdcommon.ValidatePort(httpsPort, "HTTPS port"); err != nil {
 		return err
@@ -228,8 +269,9 @@ func joinRunE(cmd *cobra.Command, args []string) error {
 
 	return workerdeploy.DeployWorker(ctx, workertypes.DeployOpts{
 		WorkerConnectionOptions: workertypes.WorkerConnectionOptions{
-			Token:       token,
-			GatewayAddr: gatewayAddr,
+			Token:              token,
+			GatewayAddr:        gatewayAddr,
+			GatewayFingerprint: gatewayFingerprint,
 		},
 		Options: workertypes.Options{
 			CommonWorkerOptions: workertypes.CommonWorkerOptions{
@@ -247,15 +289,22 @@ func joinRunE(cmd *cobra.Command, args []string) error {
 }
 
 // configureFlags registers the flags shared by the join and grpcstream
-// commands: --token, --runtime, --basedir, --https-port, --private-ingress-port,
+// commands: --token, --gateway-fingerprint, --runtime, --basedir, --https-port,
+// --private-ingress-port,
 // --ssl-cert, and --ssl-key.
-// requireToken controls whether --token is marked as a required flag.
+// requireToken controls whether --token and --gateway-fingerprint are marked as required flags.
 func configureFlags(c *cobra.Command, requireToken bool) {
 	c.Flags().StringVar(&token, constants.TokenFlag, "",
 		"Single-use bootstrap token issued by 'catalog worker register' (required).\n"+
 			"Example: --token <uuid>\n")
+	c.Flags().StringVar(&gatewayFingerprint, constants.GatewayFingerprintFlag, "",
+		"SHA-256 fingerprint of the catalog gateway's server certificate, issued by\n"+
+			"'catalog worker register' (required). Authenticates the gateway before the\n"+
+			"token is sent.\n"+
+			"Example: --gateway-fingerprint <64 hex characters>\n")
 	if requireToken {
 		_ = c.MarkFlagRequired(constants.TokenFlag)
+		_ = c.MarkFlagRequired(constants.GatewayFingerprintFlag)
 	}
 
 	cmdcommon.ConfigureRuntimeFlag(c, &runtimeType)
@@ -306,56 +355,70 @@ func grpcStreamRunE(cmd *cobra.Command, args []string) error {
 	ctx := cmd.Context()
 	gatewayAddr := args[0]
 
-	var pr *workercaddy.ProxyRouter
-	var rt runtime.Runtime
-
-	switch types.RuntimeType(runtimeType) {
-	case types.RuntimeTypePodman:
-		var err error
-		rt, err = runtime.CreateRuntime(types.RuntimeTypePodman, "")
-		if err != nil {
-			return fmt.Errorf("worker grpcstream: init runtime: %w", err)
-		}
-
-		// ── Build Caddy proxy router (Podman only) ──────────────────────
-		// Must happen after Setup so the Caddy pod is running and its admin port
-		// is discoverable. For OpenShift workers routes are managed natively.
-		if mock.Enabled() {
-			pr = workercaddy.NewInMemoryProxyRouter()
-
-			break
-		}
-
-		pr, err = workercaddy.NewProxyRouter(ctx)
-		if err != nil {
-			return fmt.Errorf("worker grpcstream: init local Caddy manager: %w", err)
-		}
-	case types.RuntimeTypeOpenShift:
-		var err error
-		rt, err = runtime.CreateRuntime(types.RuntimeTypeOpenShift, catalogns.Get())
-		if err != nil {
-			return fmt.Errorf("worker grpcstream: init runtime: %w", err)
-		}
-
-	default:
-		return fmt.Errorf("unsupported runtime type: %s", runtimeType)
+	rt, pr, err := initStreamRuntime(ctx)
+	if err != nil {
+		return err
 	}
 
 	opts := workertypes.GrpcStreamOptions{
 		WorkerConnectionOptions: workertypes.WorkerConnectionOptions{
-			GatewayAddr: gatewayAddr,
-			Token:       token,
+			GatewayAddr:        gatewayAddr,
+			Token:              token,
+			GatewayFingerprint: gatewayFingerprint,
 		},
 	}
 
-	err := join.StartGrpcStream(ctx, rt, pr, opts)
-	if err != nil {
+	if err := join.StartGrpcStream(ctx, rt, pr, opts); err != nil {
 		logger.ErrorfCtx(ctx, "%s: %v\n", workerconstants.WorkerJoinErr, err)
 
 		return fmt.Errorf("%s: %w", workerconstants.WorkerJoinErr, err)
 	}
 
 	return nil
+}
+
+// initStreamRuntime creates the worker's runtime and, when the worker runs a Caddy, the router that
+// manages its routes. The router is nil for a worker without Caddy.
+func initStreamRuntime(ctx context.Context) (runtime.Runtime, *workercaddy.ProxyRouter, error) {
+	switch types.RuntimeType(runtimeType) {
+	case types.RuntimeTypePodman:
+		rt, err := runtime.CreateRuntime(types.RuntimeTypePodman, "")
+		if err != nil {
+			return nil, nil, fmt.Errorf("worker grpcstream: init runtime: %w", err)
+		}
+
+		// Must happen after Setup so the Caddy pod is running and its admin port is discoverable.
+		if mock.Enabled() {
+			return rt, workercaddy.NewInMemoryProxyRouter(), nil
+		}
+
+		pr, err := workercaddy.NewProxyRouter(ctx)
+		if err != nil {
+			return nil, nil, fmt.Errorf("worker grpcstream: init local Caddy manager: %w", err)
+		}
+
+		return rt, pr, nil
+	case types.RuntimeTypeOpenShift:
+		rt, err := runtime.CreateRuntime(types.RuntimeTypeOpenShift, catalogns.Get())
+		if err != nil {
+			return nil, nil, fmt.Errorf("worker grpcstream: init runtime: %w", err)
+		}
+
+		// The worker chart deploys a Caddy pod (CADDY_ADMIN_URL) for remote workers only; the
+		// co-located local worker shares the control plane's network and has none.
+		if utils.GetEnv(proxy.CaddyAdminURLEnvVar, "") == "" {
+			return rt, nil, nil
+		}
+
+		pr, err := workercaddy.NewProxyRouter(ctx)
+		if err != nil {
+			return nil, nil, fmt.Errorf("worker grpcstream: init local Caddy manager: %w", err)
+		}
+
+		return rt, pr, nil
+	default:
+		return nil, nil, fmt.Errorf("unsupported runtime type: %s", runtimeType)
+	}
 }
 
 func newGrpcStreamCmd() *cobra.Command {

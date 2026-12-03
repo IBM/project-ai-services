@@ -1,10 +1,11 @@
 model: ""
+shmSize: "2Gi"
 resources:
+  accelerators:
+    ibm.com/spyre_pf: 1
   requests:
     cpu: "8"
     memory: "5Gi"
-    ibm.com/spyre_pf: "1"
   limits:
     cpu: "8"
     memory: "5Gi"
-    ibm.com/spyre_pf: "1"

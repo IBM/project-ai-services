@@ -15,14 +15,12 @@ func TestList(t *testing.T) {
 		"llm/p/models.yaml": &fstest.MapFile{Data: []byte(`
 - id: org/model-a
   default: false
-  title: model-a
   description: |-
     line one
 
     line two
 - id: org/model-b
   default: true
-  title: model-b
   description: desc b
 `)},
 		"llm/bad/models.yaml": &fstest.MapFile{Data: []byte("not: [a list")},
@@ -60,13 +58,13 @@ func TestList(t *testing.T) {
 
 func TestFind(t *testing.T) {
 	fsys := fstest.MapFS{
-		"llm/p/models.yaml":   &fstest.MapFile{Data: []byte("- id: a\n- id: b\n  title: B\n")},
+		"llm/p/models.yaml":   &fstest.MapFile{Data: []byte("- id: a\n- id: b\n  name: B\n")},
 		"llm/bad/models.yaml": &fstest.MapFile{Data: []byte("not: [a list")},
 	}
 
 	t.Run("found", func(t *testing.T) {
 		m, err := Find(fsys, "llm/p", "b")
-		if err != nil || m == nil || m.Title != "B" {
+		if err != nil || m == nil || m.Name != "B" {
 			t.Fatalf("got %+v, %v", m, err)
 		}
 	})
@@ -88,114 +86,6 @@ func TestFind(t *testing.T) {
 			t.Fatal("expected parse error")
 		}
 	})
-}
-
-func TestInjectIntoSchema(t *testing.T) {
-	newSchema := func() map[string]any {
-		return map[string]any{
-			"properties": map[string]any{
-				"model": map[string]any{"type": "string", "title": "Model"},
-			},
-		}
-	}
-	modelField := func(s map[string]any) map[string]any {
-		return s["properties"].(map[string]any)["model"].(map[string]any)
-	}
-
-	t.Run("uses default flag", func(t *testing.T) {
-		s := newSchema()
-		InjectIntoSchema(s, []types.Model{
-			{ID: "a", Title: "A", Description: "da"},
-			{ID: "b", Default: true, Title: "B", Description: "db"},
-		})
-		f := modelField(s)
-		if f["default"] != "b" {
-			t.Errorf("default = %v, want b", f["default"])
-		}
-		oneOf := f["oneOf"].([]any)
-		if len(oneOf) != 2 || oneOf[0].(map[string]any)["const"] != "a" {
-			t.Errorf("unexpected oneOf: %v", oneOf)
-		}
-		if f["title"] != "Model" {
-			t.Errorf("existing field attributes must be preserved")
-		}
-	})
-
-	t.Run("falls back to first model", func(t *testing.T) {
-		s := newSchema()
-		InjectIntoSchema(s, []types.Model{{ID: "a"}, {ID: "b"}})
-		if got := modelField(s)["default"]; got != "a" {
-			t.Errorf("default = %v, want a", got)
-		}
-	})
-
-	t.Run("no models is a no-op", func(t *testing.T) {
-		s := newSchema()
-		InjectIntoSchema(s, nil)
-		if _, ok := modelField(s)["oneOf"]; ok {
-			t.Error("oneOf must not be set")
-		}
-	})
-
-	t.Run("schema without model property is a no-op", func(t *testing.T) {
-		s := map[string]any{"properties": map[string]any{"apiKey": map[string]any{}}}
-		InjectIntoSchema(s, []types.Model{{ID: "a"}})
-		if _, ok := s["properties"].(map[string]any)["model"]; ok {
-			t.Error("model property must not be created")
-		}
-	})
-}
-
-func TestExtractFromSchema(t *testing.T) {
-	tests := []struct {
-		name   string
-		schema map[string]any
-		want   map[string]bool
-	}{
-		{
-			name: "collects const values from model properties",
-			schema: map[string]any{"properties": map[string]any{
-				"model": map[string]any{"oneOf": []any{
-					map[string]any{"const": "a"},
-					map[string]any{"const": "b"},
-				}},
-				"embedding_model": map[string]any{"oneOf": []any{map[string]any{"const": "c"}}},
-			}},
-			want: map[string]bool{"a": true, "b": true, "c": true},
-		},
-		{
-			name: "ignores non-model keys, empty and non-string consts",
-			schema: map[string]any{"properties": map[string]any{
-				"apiKey": map[string]any{"oneOf": []any{map[string]any{"const": "x"}}},
-				"model": map[string]any{"oneOf": []any{
-					map[string]any{"const": ""},
-					map[string]any{"const": 1},
-					"not-a-map",
-				}},
-			}},
-			want: map[string]bool{},
-		},
-		{
-			name:   "no properties",
-			schema: map[string]any{},
-			want:   map[string]bool{},
-		},
-		{
-			name:   "model property without oneOf",
-			schema: map[string]any{"properties": map[string]any{"model": map[string]any{"type": "string"}}},
-			want:   map[string]bool{},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := map[string]bool{}
-			ExtractFromSchema(tt.schema, got)
-			if !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("got %v, want %v", got, tt.want)
-			}
-		})
-	}
 }
 
 func TestSetInfo(t *testing.T) {

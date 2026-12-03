@@ -507,6 +507,7 @@ export interface WorkerListResponse {
 export interface WorkerRegisterResponse {
   worker_name: string;
   gateway_address: string;
+  gateway_fingerprint: string;
   token: string;
 }
 
@@ -793,13 +794,13 @@ export interface FetchModelsPageParams {
   providerIds?: string[];
   /** Model identifiers (Model filter) — matches any of the given values. */
   models?: string[];
+  /** Case-insensitive substring match on the instance name (server-side). */
+  search?: string;
 }
 
 export interface FetchModelInstancesParams extends FetchModelsPageParams {
   /** Component type whose deployed instances are listed. */
   componentType: string;
-  /** Case-insensitive substring match on the instance name. */
-  search?: string;
 }
 
 export interface ModelApplication {

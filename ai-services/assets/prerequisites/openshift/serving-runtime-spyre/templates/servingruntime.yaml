@@ -28,15 +28,7 @@ spec:
     ports:
     - containerPort: 8000
       protocol: TCP
-    volumeMounts:
-    - mountPath: /dev/shm
-      name: shm
   multiModel: false
   supportedModelFormats:
   - autoSelect: true
     name: vLLM
-  volumes:
-  - emptyDir:
-      medium: Memory
-      sizeLimit: 2Gi
-    name: shm

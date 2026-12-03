@@ -1,5 +1,16 @@
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from typing import List, Dict, Any, Optional
+
+
+@dataclass(frozen=True)
+class VectorStoreErrorInfo:
+    """Structured, provider-agnostic vector store error info."""
+    code: str          # Machine-readable code for API, metrics, and UI icons
+    summary: str       # Short text for compact UIs (e.g., Catalog connectors table)
+    message: str       # Actionable text for detail views (e.g., Digitize SidePanel)
+    retryable: bool    # Lets the pipeline/worker decide whether to backoff & retry
+
 
 class VectorStore(ABC):
     @abstractmethod
@@ -100,6 +111,19 @@ class VectorStore(ABC):
             Number of chunks deleted
         """
         pass
+
+    def classify_error(self, exc: Exception) -> VectorStoreErrorInfo:
+        """
+        Classify a vector store exception into a structured, user-safe error info.
+        Subclasses override to provide provider-specific classification.
+        """
+        return VectorStoreErrorInfo(
+            code="VECTOR_DB_INDEX_FAILED",
+            summary="Failed to index document",
+            message="Failed to index document into the vector database. Check backend logs for details.",
+            retryable=False,
+        )
+
 
 class VectorStoreNotReadyError(Exception):
     """Raised when the database is unreachable or initializing."""

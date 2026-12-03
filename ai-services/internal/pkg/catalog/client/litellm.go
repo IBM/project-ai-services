@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/go-resty/resty/v2"
+	catalogconstants "github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 )
 
 const (
@@ -129,7 +130,7 @@ type litellmClient struct {
 // environment (LITELLM_ENDPOINT, LITELLM_MASTER_KEY) or the mounted secret file.
 func NewLiteLLMClient() LiteLLMClient {
 	baseURL := defaultLiteLLMBaseURL
-	if envURL := os.Getenv("LITELLM_ENDPOINT"); envURL != "" {
+	if envURL := os.Getenv(catalogconstants.LiteLLMEndpointEnvVar); envURL != "" {
 		baseURL = envURL
 	}
 	baseURL = strings.TrimRight(baseURL, "/")

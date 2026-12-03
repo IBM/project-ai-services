@@ -37,7 +37,7 @@ This proposal describes how the **Gateway** (control plane) and **worker daemons
 
 There are two distinct phases:
 
-- **Bootstrap (first contact):** A new worker daemon has no certificate yet. It connects to the gateway using a single-use pre-shared token, submits a CSR, and receives both a CA-signed client certificate and the server's `ca.crt` in return. This first connection uses TLS (server-only) with an optional CA verification fallback.
+- **Bootstrap (first contact):** A new worker daemon has no certificate yet. It connects to the gateway using a single-use pre-shared token, submits a CSR, and receives both a CA-signed client certificate and the server's `ca.crt` in return. This first connection uses TLS (server-only). The worker authenticates the gateway **before** sending the token by pinning the SHA-256 fingerprint of the gateway's server certificate, which the operator receives together with the token. There is no insecure fallback: without a fingerprint (or a previously persisted `ca.crt`), registration is refused.
 - **Operational (post-bootstrap):** All subsequent connections — including the long-lived `CommandStream` — use strict mTLS. The gateway requires and verifies the worker's client certificate. The worker verifies the gateway's server certificate against `ca.crt`.
 
 ---
@@ -185,7 +185,7 @@ flowchart TD
   C -- "no" --> ERR([Error: cannot register\nwithout token])
   C -- "yes" --> D[Generate ECDSA P-256\nprivate key locally]
   D --> E["Build CSR\nOrg=system:workers · Algo=ECDSAWithSHA256\n(CN not set — gateway fills it in)"]
-  E --> F["Resolve TLS config via buildTLSConfig\nca.crt present → RootCAs pool\nca.crt absent  → InsecureSkipVerify"]
+  E --> F["Resolve TLS config via buildRegisterTLSConfig\nfingerprint given → pin leaf cert SHA-256\nelse ca.crt present → RootCAs pool\nelse → refuse (fail closed)"]
   F --> G[Dial Gateway :9090\nTLS only — no client cert]
   G --> H["Call Register RPC\n(PreSharedToken · CSR · Labels · Capabilities)"]
   H --> I{Token valid?\nCSR signature OK?}
@@ -253,11 +253,12 @@ agentID := clientCert.Subject.CommonName
 `buildTLSConfig(tlsDir, clientCert)` centralises all TLS config construction:
 
 ```go
-// Bootstrap (no client cert yet):
-buildTLSConfig(tlsDir, nil)
-// → cfg.Certificates = []                          (no client cert presented)
-// → cfg.ServerName   = "gateway.ai-services.internal"
-// → cfg.RootCAs      = pool(ca.crt)               (or InsecureSkipVerify if ca.crt absent)
+// Bootstrap (no client cert yet), authenticated by certificate pin:
+buildBootstrapTLSConfig(fingerprint)
+// → cfg.Certificates          = []                 (no client cert presented)
+// → cfg.VerifyPeerCertificate = SHA-256(leaf cert) must equal the operator-supplied fingerprint;
+//                                the handshake fails before the token or CSR is sent otherwise
+// → an empty or malformed fingerprint is an error  (no insecure fallback)
 
 // Post-bootstrap credential check and CommandStream:
 buildTLSConfig(tlsDir, &cert)
@@ -286,7 +287,7 @@ sequenceDiagram
   Note over AD,GW: ── Phase 1: Bootstrap (first contact) ──
   AD->>GW: TLS ClientHello (no client cert)
   GW-->>AD: TLS ServerHello + serverCert
-  AD->>AD: Verify serverCert against ca.crt<br/>(InsecureSkipVerify if ca.crt absent)
+  AD->>AD: Verify SHA-256(serverCert) against the operator-supplied<br/>gateway fingerprint (abort before sending the token on mismatch)
   AD->>GW: Register(PreSharedToken, CSR, Labels)
   GW->>GW: Validate token (TokenStore)<br/>Verify CSR signature
   GW->>GW: Sign CSR with rootCA → tls.crt<br/>Serial = rand 128-bit, TTL = 1 year
@@ -327,7 +328,8 @@ sequenceDiagram
 - **Pre-shared token** is single-use. `TokenStore.Validate` consumes it on first use, preventing replay attacks.
 - **CSR subject**: The worker does **not** set a `Subject.CommonName` in the CSR. The gateway fills in `CN = workerName` during the signing process. Worker identity on the gateway side is derived from `VerifiedChains[0][0].Subject.CommonName` after the mTLS handshake, not from any application-layer name claim in the request.
 - **Worker private key** is generated locally on the worker LPAR by the worker daemon itself, stored at `/etc/ai-services/agent-tls/tls.key` with `0600` permissions, and never included in any RPC payload — only the public CSR is transmitted to the gateway.
-- **`InsecureSkipVerify` fallback** is limited exclusively to the initial bootstrap `Register` call, and only when `ca.crt` is not yet present on the worker. Once registration completes, the gateway returns the server's `ca.crt` alongside the signed `tls.crt` in `RegisterResponse`; the worker writes it to `/etc/ai-services/agent-tls/ca.crt` and all subsequent connections use it for strict server verification. If `ca.crt` is provisioned on the worker before bootstrap (e.g. delivered alongside the pre-shared token during operator onboarding), the `InsecureSkipVerify` fallback is never triggered and the entire lifecycle — including the first `Register` call — operates in a fully trusted environment.
+- **Gateway authentication at bootstrap** — there is no trust-on-first-use. The bootstrap token is a bearer secret, so the worker must authenticate the gateway before sending it. `catalog worker register` returns the SHA-256 fingerprint of the gateway's leaf server certificate together with the token, and `worker join` requires it (`--gateway-fingerprint`). The first connection pins that fingerprint (`VerifyPeerCertificate`); chain verification is replaced by the pin, not skipped, and a mismatch aborts the handshake before the token or CSR leave the worker. Operators must transfer the fingerprint over a channel an on-path attacker cannot modify, exactly as they do for the token. Once registration completes, the gateway returns `ca.crt` alongside the signed `tls.crt`; the worker persists it and all subsequent connections use it for strict server verification. A worker whose `ca.crt` is missing is not considered enrolled (`hasValidTLSCredentials` returns false) and must re-register with a fresh token and fingerprint; an empty `ca_cert_pem` in `RegisterResponse` is treated as a registration failure.
+- **Fingerprint rotation** — the fingerprint covers the gateway's *server* certificate, which is regenerated if the gateway PKI directory is wiped. Fingerprints issued before such a rotation no longer match; operators must re-run `catalog worker register` to obtain a current one.
 - **Server SAN and `ServerName`**: The gateway server certificate carries the fixed SAN `gateway.ai-services.internal`. Every worker daemon sets `cfg.ServerName = "gateway.ai-services.internal"` in its TLS configuration so that Go's TLS stack validates the presented server certificate against this exact name — regardless of the IP address or hostname used to dial the gateway.
 - **`workerName` in the signed certificate**: At CSR-signing time the gateway sets the certificate's `Subject.CommonName` to the `workerName`. This name is **not** transmitted separately in `RegisterResponse`; only the signed `tls.crt` and the `ca.crt` are returned. The worker already knows its own name, and the gateway derives worker identity post-handshake from `VerifiedChains[0][0].Subject.CommonName`.
 - **Certificate lifetime** is 1 year. `hasValidTLSCredentials` rejects expired certs at daemon restart, triggering re-registration with a fresh token before the worker reconnects.

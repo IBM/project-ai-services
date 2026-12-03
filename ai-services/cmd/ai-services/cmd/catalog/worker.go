@@ -41,11 +41,15 @@ func newWorkerRegisterCmd() *cobra.Command {
 		Use:   "register <name>",
 		Short: "Pre-register a worker and obtain its bootstrap token",
 		Long: `Pre-registers a worker by name in the catalog and returns a single-use
-bootstrap token.
+bootstrap token and the SHA-256 fingerprint of the catalog gateway's
+certificate.
 
-Pass the token to the worker node and run:
+Pass both to the worker node and run:
 
-  ai-services worker join <catalog-host>:9191 --token <token>`,
+  ai-services worker join <catalog-host>:9191 --token <token> --gateway-fingerprint <fingerprint>
+
+The fingerprint lets the worker authenticate the catalog gateway before it
+sends the token. Transfer it over a trusted channel, as you do the token.`,
 		Example: `  ai-services catalog worker register node-1`,
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -66,9 +70,10 @@ Pass the token to the worker node and run:
 			logger.Infoln("Worker registered successfully.")
 			logger.Infof("  Name:  %s\n", resp.WorkerName)
 			logger.Infof("  Token: %s\n", resp.Token)
+			logger.Infof("  Gateway fingerprint (SHA-256): %s\n", resp.GatewayFingerprint)
 			logger.Infoln("\nRun the following command on the worker node:")
-			logger.Infof("  ai-services worker join %s --token %s --runtime <runtime>\n",
-				resp.GatewayAddress, resp.Token)
+			logger.Infof("  ai-services worker join %s --token %s --gateway-fingerprint %s --runtime <runtime>\n",
+				resp.GatewayAddress, resp.Token, resp.GatewayFingerprint)
 			logger.Infoln("\nThe token is single-use and expires after 24 hours.")
 
 			return nil

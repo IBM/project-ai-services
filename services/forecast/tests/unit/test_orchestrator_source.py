@@ -86,7 +86,7 @@ def test_loader_reads_every_row_with_the_encrypted_connector(loader, tmp_path):
 
     assert result.rows_written == 50
     (call,) = loader.calls
-    assert call["table"] == "SALES.ORDERS"
+    assert call["table"] == "ORDERS"
     assert call["columns"] == ["REGION", "QUANTITY", "PRICE", "LATE"]
     assert call["output_path"] == tmp_path / "data.parquet"
     assert call["connector_id"] == str(CONNECTOR_ID)
@@ -106,7 +106,7 @@ def test_the_call_fits_the_real_loaders_signature(tmp_path):
 
     from forecast.data_loader import Db2DataLoader, ExtractResult
 
-    summary = ExtractResult(str(tmp_path / "data.parquet"), 50, JOB.columns, 1, 0.1, "SALES.ORDERS")
+    summary = ExtractResult(str(tmp_path / "data.parquet"), 50, JOB.columns, 1, 0.1, "ORDERS")
     # autospec rejects arguments that the real method does not take.
     with patch.object(Db2DataLoader, "extract_to_parquet", autospec=True, return_value=summary) as extract:
         assert load(tmp_path / "data.parquet") is summary

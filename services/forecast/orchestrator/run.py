@@ -289,8 +289,7 @@ async def run_training(connector_id: str) -> None:
                 logger.exception("Training of connector %s skipped: its job could not be started", connector_id)
             return
         except Exception:
-            # No job was inserted, so nothing was started. The connector keeps its status. Boot recovery
-            # (Story 8) starts the first training again for a connector that is still ACCEPTED.
+            # No job was inserted, so nothing was started. The connector keeps its status.
             logger.exception("Training of connector %s skipped: its job could not be started", connector_id)
             return
 

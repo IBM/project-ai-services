@@ -25,7 +25,7 @@ The three services only call an LLM (chat completions plus `/tokenize`) and stor
 
 | Resource | What it does |
 |----------|--------------|
-| `python-env` | Creates `hack/tilt/services/.venv` from [`requirements.txt`](../../hack/tilt/services/requirements.txt), shared by every service. Needs Python 3.12 or newer; created once. |
+| `python-env` | Creates `hack/tilt/services/.venv` from [`requirements.txt`](../../hack/tilt/services/requirements.txt), shared by every service. Needs Python 3.12 (the version of the service images); created once, and recreated when the venv has another version. With `--service=forecast` it also installs [`services/forecast/requirements.txt`](../../services/forecast/requirements.txt), the training stack. |
 | `postgres` | PostgreSQL in Podman, one database per service (`extract_metadata`, `translate_metadata`, `summarize_metadata`, `forecast_metadata`). |
 | `model-server` | Extract / translate / summarize only. [`hack/tilt/model_server.py`](../../hack/tilt/model_server.py) with `MODEL_SERVER_MODELS=llm`: serves `/llm` only (chat completions through Ollama or watsonx.ai, plus a local `/tokenize`). |
 | `<service>-db-init` | Creates the service database and schema (idempotent). |
@@ -47,7 +47,8 @@ hack/tilt/
 
 ## Prerequisites
 
-- [Tilt](https://docs.tilt.dev/install.html) and Python 3.12+ (the macOS system `python3` 3.9 is too old)
+- [Tilt](https://docs.tilt.dev/install.html) and Python 3.12 (the macOS system `python3` 3.9 is too old, and some forecast pins such as `catboost==1.2.7` have no wheel for 3.13+)
+- Forecast on macOS: `brew install libomp` (LightGBM cannot load without it)
 - Podman with a running machine (`podman machine start`)
 - Extract / translate / summarize: one LLM provider:
   - **Ollama** (default): running on the host with the model pulled: `ollama pull granite4.1:8b`
@@ -113,7 +114,7 @@ Pass any option after `--`, for example `tilt up -f hack/tilt/services/Tiltfile 
 | `postgres_image` | `docker.io/library/postgres:18-alpine` |
 | `postgres_port` | `5434` (extract), `5435` (translate), `5436` (summarize), `5437` (forecast) |
 | `postgres_password` | `Aiservicesdb@1234` |
-| `python_bin` | first of `python3.12`, `python3.13`, `python3.14`, `python3` (first that is >= 3.12) |
+| `python_bin` | first of `python3.12`, `python3` that is Python 3.12 |
 
 Default ports avoid 5432 (catalog Tiltfile), 5433/8100/9200/3000/4000/4001/5050/7070 (`Tiltfile.rag`) and 5000/7000 (macOS AirPlay Receiver), so every Tiltfile in the repo can run together.
 
@@ -130,7 +131,7 @@ Swagger UI is at http://localhost:8500/docs (the connector routes are hidden fro
 
 - **Triton image.** The proposal's `quay.io/powercloud/tritonserver` is ppc64le only. Locally the default is `nvcr.io/nvidia/tritonserver:26.06-py3`, which is multi-arch, so Apple Silicon pulls the native arm64 build (about 13 GB on first `tilt up`).
 - **Covered.** API, connectors, database/init, encryption and the `TRITON_URL` check. The API does not call Triton yet; the training worker, scheduler, data loader, Triton load/unload and the forecast endpoints are WIP.
-- **Venv.** The shared `requirements.txt` has only forecast's `cryptography` so far, no AutoGluon, pandas, tritonclient or APScheduler yet. Add them from `services/forecast/requirements.txt` when the worker lands.
+- **Venv.** The shared `requirements.txt` stays lean. For `--service=forecast`, `python-env` also installs `services/forecast/requirements.txt` (pyarrow, pandas, AutoGluon, LightGBM, CatBoost, ONNX, mapepire), which the data loader and training worker subprocesses import. The first install is large and takes several minutes.
 - **Encryption key.** `DB_ENCRYPTION_KEY` is read from the environment (exactly 32 bytes, used as is); default `forecast-local-dev-key-012345678`. Changing it makes stored connector secrets unreadable.
 - **Data.** Model repository, scratch and CSV data dir live under `.tilt/services/forecast`; `tilt down` removes them and both containers, and keeps the venv.
 
@@ -150,7 +151,8 @@ Forecast-only options:
 
 | Symptom | Cause / fix |
 |---------|-------------|
-| `python-env`: `Python >= 3.12 is required` | Pass `--python_bin=python3.12` (or install it: `brew install python@3.12`). |
+| `python-env`: `Python 3.12 is required` | Pass `--python_bin=python3.12` (or install it: `brew install python@3.12`). |
+| Forecast training fails with `libomp.dylib` not loaded | `brew install libomp`. |
 | `Address already in use` or readiness probe `403` | Another process holds the port. Change it with `--<service>_port`, `--postgres_port` or `--model_server_port`. |
 | `<service>-api` exits at startup, `The AI service is unreachable` / connection refused to the LLM | `model-server` is not ready or Ollama is not running (`curl http://127.0.0.1:11434/v1/models`, `ollama list`). |
 | `model-server` stays not ready | It is downloading the LLM tokenizer (`ibm-granite/granite-4.1-8b`) from Hugging Face on first start; check its log. |

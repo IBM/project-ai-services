@@ -11,7 +11,6 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 	"github.com/project-ai-services/ai-services/internal/pkg/utils"
-	"github.com/project-ai-services/ai-services/internal/pkg/vars"
 )
 
 // GetArchitectureModels collects all unique models from component schemas across
@@ -121,46 +120,14 @@ func (p *CatalogProvider) collectComponentsByTypeModels(ctx context.Context, com
 			continue
 		}
 
-		if err := p.addComponentModels(ctx, comp, allModels); err != nil {
+		if !models.IsModelProvider(&comp, nil) {
+			continue
+		}
+
+		if err := p.addModelProviderModels(comp.ComponentType.ID, comp.ID, allModels); err != nil {
 			return fmt.Errorf("failed to collect models for component %s/%s: %w", comp.ComponentType.ID, comp.ID, err)
 		}
 	}
-
-	return nil
-}
-
-// addComponentModels adds the models of a component to the provided map.
-// A model provider lists every model it serves in its models.yaml, as its schema may not carry
-// them. The model fields of the component's values.schema.json are read as well.
-func (p *CatalogProvider) addComponentModels(ctx context.Context, comp types.Component, allModels map[string]bool) error {
-	componentType, componentID := comp.ComponentType.ID, comp.ID
-
-	if models.IsModelProvider(&comp, nil) {
-		if err := p.addModelProviderModels(componentType, componentID, allModels); err != nil {
-			return err
-		}
-	}
-
-	// Use existing GetComponentProviderParams to load the schema.
-	provider, err := p.WithRuntime(string(vars.RuntimeFactory.GetRuntimeType()))
-	if err != nil {
-		return fmt.Errorf("failed to resolve runtime for component schema %s/%s: %w", componentType, componentID, err)
-	}
-
-	schema, err := provider.GetComponentProviderParams(ctx, componentType, componentID)
-	if err != nil {
-		return fmt.Errorf("failed to get component schema for %s/%s: %w", componentType, componentID, err)
-	}
-
-	// If schema is empty, skip this component
-	if len(schema) == 0 {
-		logger.DebugfCtx(ctx, "No schema found for component %s/%s, skipping model extraction\n", componentType, componentID)
-
-		return nil
-	}
-
-	// Extract models from schema
-	models.ExtractFromSchema(schema, allModels)
 
 	return nil
 }
@@ -221,7 +188,7 @@ func (p *CatalogProvider) GetModelProviders(deploymentType constants.DeploymentT
 // models come from the models.yaml of the model components and the "models" connectors.
 //
 // A model served by several providers is returned as listed by the first one found, so only its
-// provider-independent fields (ID, Name, Title, Description) are meaningful.
+// provider-independent fields (ID, Name, Description) are meaningful.
 func (p *CatalogProvider) GetModels() ([]types.Model, error) {
 	result := make([]types.Model, 0)
 
