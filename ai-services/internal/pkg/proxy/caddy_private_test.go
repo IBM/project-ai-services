@@ -143,6 +143,13 @@ func TestRegisterEgressRoute(t *testing.T) {
 	assert.NotContains(t, tlsCfg, "client_certificate_key_file", "plaintext client cert fields must not be emitted")
 	assert.Equal(t, "w1.10.0.0.2.nip.io", tlsCfg["server_name"])
 	assert.Equal(t, map[string]any{"provider": "file", "pem_files": []any{"/data/gateway-pki/ca.crt"}}, tlsCfg["ca"])
+
+	// The dial target is an IP and the SNI is a name. Caddy would send Host = the IP, which the
+	// remote ingress rejects with 421 (strict SNI-Host), so Host must be the verified name.
+	assert.Equal(t,
+		map[string]any{"set": map[string]any{"Host": []any{"w1.10.0.0.2.nip.io"}}},
+		h["headers"].(map[string]any)["request"],
+		"Host must match the TLS server name")
 }
 
 func TestRegisterEgressRoute_OmitsServerNameWhenUnset(t *testing.T) {
@@ -156,6 +163,7 @@ func TestRegisterEgressRoute_OmitsServerNameWhenUnset(t *testing.T) {
 	h := f.posted[CaddyEgressServerName][0]["handle"].([]any)[0].(map[string]any)
 	tlsCfg := h["transport"].(map[string]any)["tls"].(map[string]any)
 	assert.NotContains(t, tlsCfg, "server_name")
+	assert.NotContains(t, h, "headers", "without a server name there is no Host to force")
 }
 
 func TestRegisterPrivateRoutes_Idempotent(t *testing.T) {

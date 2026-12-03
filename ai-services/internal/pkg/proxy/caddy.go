@@ -230,20 +230,32 @@ func (c *caddyManager) RegisterEgressRoute(ctx context.Context, route EgressRout
 
 	prefix := strings.TrimRight(route.PathPrefix, "/")
 
+	proxyHandler := map[string]any{
+		"handler": "reverse_proxy",
+		"transport": map[string]any{
+			"protocol":                  "encrypted_mtls",
+			"client_cert_file":          route.ClientCertPath,
+			"encrypted_client_key_file": route.EncryptedClientKeyPath,
+			"secret_file":               route.SecretFilePath,
+			"tls":                       tlsConfig,
+		},
+		"upstreams": []map[string]any{{"dial": route.DialUpstream}},
+	}
+
+	// A TLS transport makes Caddy send Host = the dial address. The remote ingress requires client
+	// certificates, so it enforces strict SNI-Host matching and answers 421 when Host differs from
+	// the SNI. Dialing an IP (--address) with a different ServerName would hit that, so send the
+	// verified name as Host.
+	if route.ServerName != "" {
+		proxyHandler["headers"] = map[string]any{
+			"request": map[string]any{"set": map[string]any{"Host": []string{route.ServerName}}},
+		}
+	}
+
 	routeConfig := map[string]any{
-		"@id":   route.ID,
-		"match": []map[string]any{{"path": []string{prefix, prefix + "/*"}}},
-		"handle": []map[string]any{{
-			"handler": "reverse_proxy",
-			"transport": map[string]any{
-				"protocol":                  "encrypted_mtls",
-				"client_cert_file":          route.ClientCertPath,
-				"encrypted_client_key_file": route.EncryptedClientKeyPath,
-				"secret_file":               route.SecretFilePath,
-				"tls":                       tlsConfig,
-			},
-			"upstreams": []map[string]any{{"dial": route.DialUpstream}},
-		}},
+		"@id":    route.ID,
+		"match":  []map[string]any{{"path": []string{prefix, prefix + "/*"}}},
+		"handle": []map[string]any{proxyHandler},
 	}
 
 	return c.createRouteIfAbsent(ctx, CaddyEgressServerName, route.ID, routeConfig)
