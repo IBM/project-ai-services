@@ -22,6 +22,7 @@ const WorkerResources = () => {
         payload: {
           token: result.token,
           gatewayAddress: result.gateway_address,
+          gatewayFingerprint: result.gateway_fingerprint,
           workerName: result.worker_name,
         },
       });
@@ -61,6 +62,7 @@ const WorkerResources = () => {
         workerName={state.workerName}
         token={state.token}
         gatewayAddress={state.gatewayAddress}
+        gatewayFingerprint={state.gatewayFingerprint}
         onWorkerNameChange={(value) =>
           dispatch({ type: "SET_WORKER_NAME", payload: value })
         }

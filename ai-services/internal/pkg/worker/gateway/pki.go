@@ -54,20 +54,28 @@ type pkiResult struct {
 	caCertPool *x509.CertPool
 }
 
+// pkiPaths returns the locations of the four PKI files under pkiDir. Files live in the
+// public/ subdirectory, except for installs that predate it, which keep them directly in pkiDir.
+func pkiPaths(pkiDir string) (caKey, caCrt, srvKey, srvCrt string) {
+	caKey = filepath.Join(pkiDir, "ca.key")
+	caCrt = filepath.Join(pkiDir, "public", "ca.crt")
+	srvKey = filepath.Join(pkiDir, "public", "server.key")
+	srvCrt = filepath.Join(pkiDir, "public", "server.crt")
+
+	// Backward compatibility fallback if public/ subdirectory files do not exist
+	if !fileExists(caCrt) && fileExists(filepath.Join(pkiDir, "ca.crt")) {
+		caCrt = filepath.Join(pkiDir, "ca.crt")
+		srvKey = filepath.Join(pkiDir, "server.key")
+		srvCrt = filepath.Join(pkiDir, "server.crt")
+	}
+
+	return caKey, caCrt, srvKey, srvCrt
+}
+
 // loadOrGeneratePKI loads the four PKI files from pkiDir when they all exist,
 // or generates a new ECDSA P-256 root CA and server certificate on first start.
 func loadOrGeneratePKI(ctx context.Context, pkiDir string, runtimeType types.RuntimeType) (pkiResult, error) {
-	caKeyPath := filepath.Join(pkiDir, "ca.key")
-	caCrtPath := filepath.Join(pkiDir, "public", "ca.crt")
-	srvKeyPath := filepath.Join(pkiDir, "public", "server.key")
-	srvCrtPath := filepath.Join(pkiDir, "public", "server.crt")
-
-	// Backward compatibility fallback if public/ subdirectory files do not exist
-	if !fileExists(caCrtPath) && fileExists(filepath.Join(pkiDir, "ca.crt")) {
-		caCrtPath = filepath.Join(pkiDir, "ca.crt")
-		srvKeyPath = filepath.Join(pkiDir, "server.key")
-		srvCrtPath = filepath.Join(pkiDir, "server.crt")
-	}
+	caKeyPath, caCrtPath, srvKeyPath, srvCrtPath := pkiPaths(pkiDir)
 
 	if fileExists(caKeyPath) && fileExists(caCrtPath) && fileExists(srvKeyPath) && fileExists(srvCrtPath) {
 		logger.InfofCtx(ctx, "worker gateway: PKI files found in %s, loading existing material", pkiDir)

@@ -115,8 +115,8 @@ def _rows(count):
 
 
 def _client(conn=None, **kwargs):
-    """Return a Db2Client that uses a fake connection."""
-    return Db2Client("host", "db", "user", "secret", custom_connection=conn or _FakeConnection(), **kwargs)
+    """Return a Db2Client that uses a fake connection. Its schema is TEST."""
+    return Db2Client("host", "TEST", "user", "secret", custom_connection=conn or _FakeConnection(), **kwargs)
 
 
 @pytest.fixture
@@ -129,21 +129,6 @@ def encryption_key():
 # --- Table references and SQL building
 
 
-def test_split_table_ref_accepts_table_and_schema_table():
-    """A reference is TABLE or SCHEMA.TABLE, and whitespace is ignored."""
-    assert Db2Client.split_table_ref("a.b") == ("a", "b")
-    assert Db2Client.split_table_ref(" A . B ") == ("A", "B")
-    assert Db2Client.split_table_ref("T") == (None, "T")
-
-
-@pytest.mark.parametrize("ref", ["a.b.c", "", "a.", ".b", "  ", None])
-def test_split_table_ref_rejects_malformed_references(ref):
-    """References with three parts or empty parts are rejected as permanent failures."""
-    with pytest.raises(InvalidTableReferenceError) as excinfo:
-        Db2Client.split_table_ref(ref)
-    assert excinfo.value.is_permanent_failure is True
-
-
 def test_quote_identifier_doubles_embedded_quotes():
     """An embedded quote cannot end the quoted identifier early."""
     assert Db2Client.quote_identifier("ID") == '"ID"'
@@ -152,14 +137,14 @@ def test_quote_identifier_doubles_embedded_quotes():
 
 def test_build_select_query_is_read_only_and_quoted():
     """The query quotes every identifier and reads without locks."""
-    query = _client().build_select_query("TEST.ORDERS", ["ID", 'we"ird'], batch_size=500)
+    query = _client().build_select_query("ORDERS", ["ID", 'we"ird'], batch_size=500)
     assert query == 'SELECT "ID", "we""ird" FROM "TEST"."ORDERS" FOR READ ONLY OPTIMIZE FOR 500 ROWS WITH UR'
 
 
-def test_build_select_query_unqualified_table_has_no_schema():
-    """An unqualified table is left to Db2 to resolve in the current schema."""
+def test_build_select_query_reads_the_table_from_the_schema_of_the_connector():
+    """The schema of the connector and the table of the setting make the table reference."""
     query = _client().build_select_query("ORDERS", ["ID"], batch_size=10)
-    assert query.startswith('SELECT "ID" FROM "ORDERS" FOR READ ONLY')
+    assert query.startswith('SELECT "ID" FROM "TEST"."ORDERS" FOR READ ONLY')
 
 
 def test_raw_sql_filters_are_rejected(tmp_path):
@@ -176,28 +161,27 @@ def test_raw_sql_filters_are_rejected(tmp_path):
 def test_list_columns_uses_catalogue_spelling_and_nullability():
     """The table is matched case-insensitively and columns keep the catalogue spelling."""
     conn = _FakeConnection()
-    columns = _client(conn).list_columns("test.orders")
+    columns = _client(conn).list_columns("orders")
     assert [c.name for c in columns] == ["ID", "Amount", "REGION", "FLAG"]
     assert [c.type for c in columns] == ["INTEGER", "DECIMAL", "VARCHAR", "SMALLINT"]
     assert [c.nullable for c in columns] == [False, True, True, True]
-    assert columns[0].table_ref == "TEST.ORDERS"
     sql, params = conn.executed[0]
     assert "UPPER(TABLE_SCHEMA) = ?" in sql and params == ["TEST", "ORDERS"]
 
 
-def test_list_columns_unqualified_uses_current_schema():
-    """An unqualified table is looked up in the current schema and keeps no schema part."""
+def test_list_columns_looks_the_table_up_in_the_schema_of_the_connector():
+    """The catalogue query is filtered by the schema of the connector, not by CURRENT SCHEMA."""
     conn = _FakeConnection()
     columns = _client(conn).list_columns("orders")
-    assert columns[0].table_ref == "ORDERS"
+    assert [c.name for c in columns] == ["ID", "Amount", "REGION", "FLAG"]
     sql, params = conn.executed[0]
-    assert "CURRENT SCHEMA" in sql and params == ["ORDERS"]
+    assert "CURRENT SCHEMA" not in sql and params == ["TEST", "ORDERS"]
 
 
 def test_list_columns_unknown_table_is_a_permanent_failure():
     """A table that returns no catalogue rows is reported as not found."""
     with pytest.raises(DBTableNotFoundError) as excinfo:
-        _client(_FakeConnection(catalogue=[])).list_columns("TEST.NOPE")
+        _client(_FakeConnection(catalogue=[])).list_columns("NOPE")
     assert excinfo.value.is_permanent_failure is True
 
 
@@ -209,36 +193,36 @@ def test_list_columns_tables_differing_by_case_need_exact_spelling():
     ]
     client = _client(_FakeConnection(catalogue=catalogue))
     with pytest.raises(InvalidTableReferenceError, match="matches 2 tables") as excinfo:
-        client.list_columns("test.orders")
+        client.list_columns("orders")
     assert "TEST.Orders" not in str(excinfo.value)  # The names of the other tables are not in the message.
-    assert client.list_columns("TEST.Orders")[0].type == "INTEGER"
-    assert client.list_columns("TEST.ORDERS")[0].type == "BIGINT"
+    assert client.list_columns("Orders")[0].type == "INTEGER"
+    assert client.list_columns("ORDERS")[0].type == "BIGINT"
 
 
 def test_list_columns_catalogue_failure_is_a_connection_error():
     """A failing catalogue query is reported as a connection problem."""
     client = _client(_FakeConnection(fail_on=("SYSCOLUMNS", "socket closed")))
     with pytest.raises(DBConnectionError):
-        client.list_columns("TEST.ORDERS")
+        client.list_columns("ORDERS")
 
 
 # --- Column resolution
 
 
 def _columns():
-    return [ColumnInfo(name=row[2], type=row[3], nullable=True, table_schema="TEST", table_name="ORDERS") for row in CATALOGUE]
+    return [ColumnInfo(name=row[2], type=row[3], nullable=True) for row in CATALOGUE]
 
 
 def test_resolve_columns_prefers_exact_then_case_insensitive():
     """Requested names map to the catalogue spelling and keep the requested order."""
-    resolved = loader_module._resolve_columns(["flag", "AMOUNT", "ID"], _columns(), "TEST.ORDERS")
+    resolved = loader_module._resolve_columns(["flag", "AMOUNT", "ID"], _columns(), "ORDERS")
     assert [c.name for c in resolved] == ["FLAG", "Amount", "ID"]
 
 
 def test_resolve_columns_lists_every_missing_column(caplog):
     """All missing columns are named. The columns of the table are not: they go to the log."""
     with pytest.raises(DBColumnNotFoundError) as excinfo:
-        loader_module._resolve_columns(["ID", "NOPE", "ALSO_NOPE"], _columns(), "TEST.ORDERS")
+        loader_module._resolve_columns(["ID", "NOPE", "ALSO_NOPE"], _columns(), "ORDERS")
     message = str(excinfo.value)
     assert "NOPE" in message and "ALSO_NOPE" in message and "REGION" not in message
     assert "REGION" in caplog.text
@@ -248,7 +232,7 @@ def test_resolve_columns_rejects_a_column_requested_twice():
     """A column asked for twice, in any spelling, is rejected so the file has unique column names."""
     for requested in (["ID", "ID"], ["ID", "id"]):
         with pytest.raises(DBColumnNotFoundError, match="more than once"):
-            loader_module._resolve_columns(requested, _columns(), "TEST.ORDERS")
+            loader_module._resolve_columns(requested, _columns(), "ORDERS")
 
 
 def test_resolve_columns_rejects_ambiguous_case_insensitive_match():
@@ -382,7 +366,7 @@ def test_extract_to_parquet_writes_typed_columns_and_nulls(tmp_path):
     """Rows are written with the mapped Arrow types and NULLs are kept."""
     conn = _FakeConnection(data=_rows(10))
     result = Db2DataLoader(_client(conn)).extract_to_parquet(
-        "TEST.ORDERS", ["ID", "Amount", "REGION", "FLAG"], tmp_path / "orders.parquet", batch_size=4
+        "ORDERS", ["ID", "Amount", "REGION", "FLAG"], tmp_path / "orders.parquet", batch_size=4
     )
 
     table = pq.read_table(result.output_path)
@@ -391,30 +375,30 @@ def test_extract_to_parquet_writes_typed_columns_and_nulls(tmp_path):
     assert table.column("ID").to_pylist() == list(range(10))
     assert table.column("REGION").null_count == 2  # rows 0 and 7
     assert result.columns == ["ID", "Amount", "REGION", "FLAG"]
-    assert result.table == "TEST.ORDERS"
+    assert result.table == "ORDERS"
     assert result.bytes_written == (tmp_path / "orders.parquet").stat().st_size
 
 
-def test_extract_to_parquet_queries_with_catalogue_spelling(tmp_path):
-    """Lowercase table and column names are rewritten to the catalogue spelling in the SQL."""
+def test_extract_to_parquet_queries_with_catalogue_spelling_of_the_columns(tmp_path):
+    """Lowercase column names are rewritten to the catalogue spelling in the SQL. The table is used as given."""
     conn = _FakeConnection()
-    Db2DataLoader(_client(conn)).extract_to_parquet("test.orders", ["amount", "id"], tmp_path / "o.parquet")
+    Db2DataLoader(_client(conn)).extract_to_parquet("ORDERS", ["amount", "id"], tmp_path / "o.parquet")
     select_sql = conn.executed[-1][0]
     assert select_sql == 'SELECT "Amount", "ID" FROM "TEST"."ORDERS" FOR READ ONLY OPTIMIZE FOR 100000 ROWS WITH UR'
 
 
-def test_extract_to_parquet_unqualified_table_is_left_to_the_current_schema(tmp_path):
-    """Without a schema the query has no schema part and uses the catalogue spelling."""
+def test_extract_to_parquet_reads_the_table_from_the_schema_of_the_connector(tmp_path):
+    """The query uses the schema of the connector and the table of the setting."""
     conn = _FakeConnection()
-    result = Db2DataLoader(_client(conn)).extract_to_parquet("orders", ["id"], tmp_path / "o.parquet")
-    assert 'SELECT "ID" FROM "ORDERS" FOR READ ONLY' in conn.executed[-1][0]
+    result = Db2DataLoader(_client(conn)).extract_to_parquet("ORDERS", ["id"], tmp_path / "o.parquet")
+    assert 'SELECT "ID" FROM "TEST"."ORDERS" FOR READ ONLY' in conn.executed[-1][0]
     assert result.table == "ORDERS"
 
 
 def test_extract_to_parquet_batches_rows(tmp_path):
     """Rows are written in batches and the transport fetches in smaller chunks."""
     conn = _FakeConnection(data=_rows(10))
-    result = Db2DataLoader(_client(conn)).extract_to_parquet("TEST.ORDERS", ["ID"], tmp_path / "o.parquet", batch_size=4)
+    result = Db2DataLoader(_client(conn)).extract_to_parquet("ORDERS", ["ID"], tmp_path / "o.parquet", batch_size=4)
     assert result.batches_count == 3  # 4 + 4 + 2
     assert conn.fetch_sizes[0] == 4
 
@@ -423,7 +407,7 @@ def test_extract_to_parquet_limits_transport_fetch_size(tmp_path):
     """A large batch is fetched from the websocket in chunks of at most 2500 rows."""
     conn = _FakeConnection(data=_rows(6000))
     result = Db2DataLoader(_client(conn)).extract_to_parquet(
-        "TEST.ORDERS", ["ID"], tmp_path / "o.parquet", batch_size=100_000
+        "ORDERS", ["ID"], tmp_path / "o.parquet", batch_size=100_000
     )
     assert set(conn.fetch_sizes) == {2500}
     assert result.batches_count == 1 and result.rows_written == 6000
@@ -432,7 +416,7 @@ def test_extract_to_parquet_limits_transport_fetch_size(tmp_path):
 def test_extract_to_parquet_empty_table_writes_empty_file(tmp_path):
     """A table without rows gives an empty file with the right schema."""
     result = Db2DataLoader(_client(_FakeConnection(data=[]))).extract_to_parquet(
-        "TEST.ORDERS", ["ID", "REGION"], tmp_path / "o.parquet"
+        "ORDERS", ["ID", "REGION"], tmp_path / "o.parquet"
     )
     table = pq.read_table(result.output_path)
     assert result.rows_written == 0 and result.batches_count == 0
@@ -441,14 +425,14 @@ def test_extract_to_parquet_empty_table_writes_empty_file(tmp_path):
 
 def test_extract_to_parquet_subset_keeps_requested_order(tmp_path):
     """Only the requested columns are written, in the requested order."""
-    result = Db2DataLoader(_client()).extract_to_parquet("TEST.ORDERS", ["FLAG", "ID"], tmp_path / "o.parquet")
+    result = Db2DataLoader(_client()).extract_to_parquet("ORDERS", ["FLAG", "ID"], tmp_path / "o.parquet")
     assert pq.read_table(result.output_path).schema.names == ["FLAG", "ID"]
 
 
 def test_extract_to_parquet_missing_column_writes_nothing(tmp_path):
     """A missing column fails before any file is written."""
     with pytest.raises(DBColumnNotFoundError):
-        Db2DataLoader(_client()).extract_to_parquet("TEST.ORDERS", ["ID", "NOPE"], tmp_path / "o.parquet")
+        Db2DataLoader(_client()).extract_to_parquet("ORDERS", ["ID", "NOPE"], tmp_path / "o.parquet")
     assert list(tmp_path.iterdir()) == []
 
 
@@ -458,8 +442,8 @@ def test_extract_to_parquet_names_binary_columns_before_querying(tmp_path, db_ty
     catalogue = CATALOGUE + [("TEST", "ORDERS", "RAW", db_type, "Y")]
     conn = _FakeConnection(catalogue=catalogue)
     with pytest.raises(UnsupportedColumnTypeError) as excinfo:
-        Db2DataLoader(_client(conn)).extract_to_parquet("TEST.ORDERS", ["ID", "RAW"], tmp_path / "o.parquet")
-    assert f"RAW ({db_type})" in str(excinfo.value) and "TEST.ORDERS" in str(excinfo.value)
+        Db2DataLoader(_client(conn)).extract_to_parquet("ORDERS", ["ID", "RAW"], tmp_path / "o.parquet")
+    assert f"RAW ({db_type})" in str(excinfo.value) and "ORDERS" in str(excinfo.value)
     assert "Leave them out" in str(excinfo.value)
     assert excinfo.value.is_permanent_failure is True
     assert len(conn.executed) == 1  # only the catalogue lookup, no SELECT
@@ -470,7 +454,7 @@ def test_extract_to_parquet_ignores_binary_columns_that_are_not_requested(tmp_pa
     """A table with a binary column can still be extracted when that column is left out."""
     catalogue = CATALOGUE + [("TEST", "ORDERS", "RAW", "BLOB", "Y")]
     result = Db2DataLoader(_client(_FakeConnection(catalogue=catalogue))).extract_to_parquet(
-        "TEST.ORDERS", ["ID", "FLAG"], tmp_path / "o.parquet"
+        "ORDERS", ["ID", "FLAG"], tmp_path / "o.parquet"
     )
     assert result.rows_written == 10
 
@@ -478,21 +462,21 @@ def test_extract_to_parquet_ignores_binary_columns_that_are_not_requested(tmp_pa
 def test_extract_to_parquet_requires_columns(tmp_path):
     """An empty column list is rejected."""
     with pytest.raises(DBColumnNotFoundError):
-        Db2DataLoader(_client()).extract_to_parquet("TEST.ORDERS", [], tmp_path / "o.parquet")
+        Db2DataLoader(_client()).extract_to_parquet("ORDERS", [], tmp_path / "o.parquet")
 
 
 def test_extract_to_parquet_stream_failure_leaves_no_file(tmp_path):
     """A failure while streaming rows removes the temporary file."""
     conn = _FakeConnection(fail_on=("FOR READ ONLY", "connection reset"))
     with pytest.raises(DBConnectionError):
-        Db2DataLoader(_client(conn)).extract_to_parquet("TEST.ORDERS", ["ID"], tmp_path / "o.parquet")
+        Db2DataLoader(_client(conn)).extract_to_parquet("ORDERS", ["ID"], tmp_path / "o.parquet")
     assert list(tmp_path.iterdir()) == []
 
 
 def test_extract_to_parquet_requires_a_client_or_connector_details(tmp_path):
     """Without a client or connector details there is nothing to connect with."""
     with pytest.raises(ValueError, match="Db2Client"):
-        Db2DataLoader().extract_to_parquet("TEST.ORDERS", ["ID"], tmp_path / "o.parquet")
+        Db2DataLoader().extract_to_parquet("ORDERS", ["ID"], tmp_path / "o.parquet")
 
 
 # --- Streaming error mapping
@@ -561,7 +545,7 @@ def test_get_connection_maps_connect_errors(message, expected, permanent):
     client = Db2Client("host", "db", "user", "secret")
     with patch("mapepire_python.connect", side_effect=RuntimeError(message)):
         with pytest.raises(expected) as excinfo:
-            client.list_columns("TEST.ORDERS")
+            client.list_columns("ORDERS")
     assert excinfo.value.is_permanent_failure is permanent
     assert "secret" not in str(excinfo.value)
 
@@ -583,7 +567,7 @@ def test_get_connection_treats_a_certificate_failure_as_permanent_whatever_wraps
     for raised in (error, wrapped):
         with patch("mapepire_python.connect", side_effect=raised):
             with pytest.raises(DBTLSConfigError) as excinfo:
-                client.list_columns("TEST.ORDERS")
+                client.list_columns("ORDERS")
         assert excinfo.value.is_permanent_failure is True
         assert "secret" not in str(excinfo.value)
 
@@ -614,13 +598,13 @@ def _assert_clean(error, cause_has):
 def test_connect_errors_keep_host_user_and_driver_text_out_of_the_message(text, expected):
     with patch("mapepire_python.connect", side_effect=RuntimeError(text)):
         with pytest.raises(expected) as excinfo:
-            _leaky_client().list_columns("TEST.ORDERS")
+            _leaky_client().list_columns("ORDERS")
     _assert_clean(excinfo.value, LEAKY_TEXT)
 
 
 def test_catalogue_and_ping_errors_keep_driver_text_out_of_the_message():
     with pytest.raises(DBConnectionError) as excinfo:
-        _leaky_client(_FakeConnection(fail_on=("SYSCOLUMNS", LEAKY_TEXT))).list_columns("TEST.ORDERS")
+        _leaky_client(_FakeConnection(fail_on=("SYSCOLUMNS", LEAKY_TEXT))).list_columns("ORDERS")
     _assert_clean(excinfo.value, LEAKY_TEXT)
     with pytest.raises(DBAuthError) as excinfo:
         _leaky_client(_FakeConnection(fail_on=("SYSDUMMY1", f"not authorized {LEAKY_TEXT}"))).test_connection()
@@ -632,8 +616,8 @@ def test_catalogue_and_ping_errors_keep_driver_text_out_of_the_message():
 
 def test_a_missing_table_names_the_table_and_not_the_user():
     with pytest.raises(DBTableNotFoundError) as excinfo:
-        _leaky_client(_FakeConnection(catalogue=[])).list_columns("TEST.GONE")
-    assert "TEST.GONE" in str(excinfo.value) and LEAKY_USER not in str(excinfo.value)
+        _leaky_client(_FakeConnection(catalogue=[])).list_columns("GONE")
+    assert "GONE" in str(excinfo.value) and LEAKY_USER not in str(excinfo.value)
 
 
 @pytest.mark.parametrize(
@@ -863,7 +847,7 @@ def test_the_old_flags_are_not_client_options():
 
 def test_the_loader_passes_the_certificate_and_the_flag_to_the_client(ca_pem):
     """The decrypted connection details decide the TLS mode; a stored string flag is parsed."""
-    base = {"host": "h", "database": "d", "username": "u", "password": "p"}
+    base = {"host": "h", "schema": "d", "username": "u", "password": "p"}
     insecure = loader_module._client_from_config({**base, "allow_insecure_connection": True})
     insecure_str = loader_module._client_from_config({**base, "allow_insecure_connection": "true"})
     verified = loader_module._client_from_config(
@@ -886,14 +870,14 @@ def test_the_stored_flag_is_parsed_so_that_only_a_clear_yes_skips_verification(v
     """A flag stored as text is parsed; anything that is not a clear yes keeps the server verified."""
     assert loader_module._as_bool(value) is expected
     client = loader_module._client_from_config(
-        {"host": "h", "database": "d", "username": "u", "password": "p", "allow_insecure_connection": value}
+        {"host": "h", "schema": "d", "username": "u", "password": "p", "allow_insecure_connection": value}
     )
     assert client.allow_insecure_connection is expected
 
 
 def test_an_old_connector_without_the_flag_does_not_connect_unverified():
     """A stored connector without the flag defaults to false, so without a certificate it is refused."""
-    client = loader_module._client_from_config({"host": "h", "database": "d", "username": "u", "password": "p"})
+    client = loader_module._client_from_config({"host": "h", "schema": "d", "username": "u", "password": "p"})
     assert client.allow_insecure_connection is False
     with patch("mapepire_python.DaemonServer"), patch("mapepire_python.connect") as connect:
         with pytest.raises(DBTLSConfigError):
@@ -989,11 +973,11 @@ def test_a_tls_configuration_error_makes_the_orchestrator_stop_retrying(encrypti
     from forecast.errors import PermanentFailure
     from forecast.orchestrator.source import load_training_data
 
-    details = encrypt_secrets({"host": "h", "database": "d", "username": "u", "password": "secret"})
+    details = encrypt_secrets({"host": "h", "schema": "d", "username": "u", "password": "secret"})
     with patch("mapepire_python.connect") as connect:
         with pytest.raises(PermanentFailure, match="allow_insecure_connection") as excinfo:
             load_training_data(
-                table="TEST.ORDERS", columns=["ID"], output_path=tmp_path / "o.parquet",
+                table="ORDERS", columns=["ID"], output_path=tmp_path / "o.parquet",
                 connector_id="conn-9", connection_details=details,
             )
     connect.assert_not_called()
@@ -1153,7 +1137,7 @@ def test_client_from_config_converts_string_options():
     """Decrypted numeric options become numbers."""
     client = loader_module._client_from_config(
         {
-            "host": "h", "database": "*LOCAL", "username": "u", "password": "p",
+            "host": "h", "schema": "TEST", "username": "u", "password": "p",
             "port": "8076", "connect_timeout": "5", "query_timeout": "60",
         }
     )
@@ -1162,7 +1146,7 @@ def test_client_from_config_converts_string_options():
 
 def test_client_from_config_uses_settings_defaults():
     """Missing options fall back to the service settings; there is no certificate and the server is verified."""
-    client = loader_module._client_from_config({"host": "h", "database": "d", "username": "u", "password": "p"})
+    client = loader_module._client_from_config({"host": "h", "schema": "d", "username": "u", "password": "p"})
     assert client.port == settings.forecast.mapepire_port
     assert client.connect_timeout == settings.forecast.connector_connect_timeout_s
     assert client.query_timeout == settings.forecast.connector_query_timeout_s
@@ -1172,7 +1156,7 @@ def test_client_from_config_uses_settings_defaults():
 def test_client_from_config_takes_the_certificate_from_the_connection_details(ca_pem):
     """The CA content is a connector field, not a service setting."""
     client = loader_module._client_from_config(
-        {"host": "h", "database": "d", "username": "u", "password": "p", "certificate": ca_pem}
+        {"host": "h", "schema": "d", "username": "u", "password": "p", "certificate": ca_pem}
     )
     assert client.certificate == ca_pem
 
@@ -1180,7 +1164,7 @@ def test_client_from_config_takes_the_certificate_from_the_connection_details(ca
 def test_extract_with_encrypted_details_decrypts_and_closes(encryption_key, tmp_path):
     """Encrypted connector details are decrypted into a client that is closed afterwards."""
     encrypted = encrypt_secrets(
-        {"host": "h", "port": 8076, "database": "*LOCAL", "username": "u", "password": "secret"},
+        {"host": "h", "port": 8076, "schema": "TEST", "username": "u", "password": "secret"},
     )
     assert encrypted["host"] == "h" and encrypted["username"] == "u"
     assert "secret" not in str(encrypted)
@@ -1194,7 +1178,7 @@ def test_extract_with_encrypted_details_decrypts_and_closes(encryption_key, tmp_
 
     with patch.object(loader_module, "_client_from_config", side_effect=build_client):
         result = Db2DataLoader().extract_to_parquet(
-            "TEST.ORDERS", ["ID"], tmp_path / "o.parquet", connector_id="c1",
+            "ORDERS", ["ID"], tmp_path / "o.parquet", connector_id="c1",
             encrypted_connection_details=encrypted,
         )
 
@@ -1210,7 +1194,7 @@ def test_extract_with_wrong_key_names_connector_without_secrets(tmp_path):
     with patch.object(settings.forecast, "db_encryption_key", SecretStr("f" * 32)):
         with pytest.raises(ConnectorDecryptionError) as excinfo:
             Db2DataLoader().extract_to_parquet(
-                "TEST.ORDERS", ["ID"], tmp_path / "o.parquet", connector_id="conn-42",
+                "ORDERS", ["ID"], tmp_path / "o.parquet", connector_id="conn-42",
                 encrypted_connection_details=encrypted,
             )
     message = str(excinfo.value)
@@ -1225,7 +1209,7 @@ def test_extract_with_corrupt_ciphertext_names_the_connector(encryption_key, tmp
     details = {"host": "h", "username": "u", "password": "not-valid-ciphertext!"}
     with pytest.raises(ConnectorDecryptionError, match="conn-7") as excinfo:
         Db2DataLoader().extract_to_parquet(
-            "TEST.ORDERS", ["ID"], tmp_path / "o.parquet", connector_id="conn-7",
+            "ORDERS", ["ID"], tmp_path / "o.parquet", connector_id="conn-7",
             encrypted_connection_details=details,
         )
     assert excinfo.value.is_permanent_failure is True
@@ -1236,7 +1220,7 @@ def test_extract_with_a_missing_key_is_not_reported_as_a_connector_error(tmp_pat
     with patch.object(settings.forecast, "db_encryption_key", SecretStr("")):
         with pytest.raises(EncryptionKeyError):
             Db2DataLoader().extract_to_parquet(
-                "TEST.ORDERS", ["ID"], tmp_path / "o.parquet", connector_id="conn-1",
+                "ORDERS", ["ID"], tmp_path / "o.parquet", connector_id="conn-1",
                 encrypted_connection_details={"host": "h", "password": "x"},
             )
 
@@ -1245,5 +1229,5 @@ def test_extract_with_encrypted_details_requires_connector_identity(tmp_path):
     """The connector id is required to decrypt connector details, so errors can name it."""
     with pytest.raises(ValueError, match="connector_id"):
         Db2DataLoader().extract_to_parquet(
-            "TEST.ORDERS", ["ID"], tmp_path / "o.parquet", encrypted_connection_details={"host": "h"}
+            "ORDERS", ["ID"], tmp_path / "o.parquet", encrypted_connection_details={"host": "h"}
         )

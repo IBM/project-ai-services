@@ -3,10 +3,20 @@ package handlers
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +27,7 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/db/repository"
 	catalogtypes "github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/runtime/types"
+	workerconstants "github.com/project-ai-services/ai-services/internal/pkg/worker/constants"
 	"github.com/project-ai-services/ai-services/internal/pkg/worker/registry"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -134,8 +145,54 @@ func setupWorkerRouter(handler *WorkerHandler) *gin.Engine {
 	return router
 }
 
+// setupGatewayPKI writes a gateway server certificate where the gateway keeps it and points the
+// handler at it, returning the SHA-256 fingerprint a worker would pin.
+func setupGatewayPKI(t *testing.T) string {
+	t.Helper()
+
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), NotAfter: time.Now().Add(time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	require.NoError(t, err)
+
+	dir := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "public"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "public", "server.crt"),
+		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600))
+	t.Setenv(workerconstants.GatewayPKIDirEnv, dir)
+
+	sum := sha256.Sum256(der)
+
+	return hex.EncodeToString(sum[:])
+}
+
+func TestWorkerHandler_CreateWorker_FingerprintUnavailable(t *testing.T) {
+	t.Setenv("DOMAIN_SUFFIX", "example.com")
+
+	repo := newMockWorkerRepo()
+	reg := registry.New(repo)
+	t.Setenv(workerconstants.GatewayPKIDirEnv, t.TempDir()) // no PKI generated
+	handler := NewWorkerHandler(reg, repo, types.RuntimeTypePodman, 9191)
+
+	req, err := http.NewRequest(http.MethodPost, "/api/v1/workers", bytes.NewBufferString(`{"worker_name": "worker-1"}`))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+
+	w := httptest.NewRecorder()
+	setupWorkerRouter(handler).ServeHTTP(w, req)
+
+	// Must fail closed: no token may be issued without a fingerprint to go with it.
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.NotContains(t, w.Body.String(), "token")
+	_, ok := reg.Get("worker-1")
+	assert.False(t, ok, "no worker should be pre-registered when the fingerprint is unavailable")
+}
+
 func TestWorkerHandler_CreateWorker(t *testing.T) {
 	t.Setenv("DOMAIN_SUFFIX", "example.com")
+	wantFingerprint := setupGatewayPKI(t)
 
 	tests := []struct {
 		name           string
@@ -154,6 +211,7 @@ func TestWorkerHandler_CreateWorker(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, "worker-1", resp.WorkerName)
 				assert.NotEmpty(t, resp.Token)
+				assert.Equal(t, wantFingerprint, resp.GatewayFingerprint)
 			},
 		},
 		{

@@ -1435,6 +1435,11 @@ definitions:
     properties:
       gateway_address:
         type: string
+      gateway_fingerprint:
+        description: |-
+          GatewayFingerprint is the SHA-256 fingerprint of the gateway's server
+          certificate. The worker must be given it together with the token.
+        type: string
       token:
         type: string
       worker_name:
@@ -3813,7 +3818,8 @@ paths:
       - application/json
       description: |-
         Pre-registers a worker by name, creates a pending DB row, and returns a single-use bootstrap token.
-        The operator passes this token when starting the worker daemon (`worker join --token <token>`).
+        The operator passes this token and the returned gateway_fingerprint when starting the worker daemon
+        (`worker join --token <token> --gateway-fingerprint <fingerprint>`); the fingerprint lets the worker authenticate the gateway before sending the token.
       parameters:
       - description: Worker registration request
         in: body

@@ -36,3 +36,21 @@ func TestLoadYAMLList(t *testing.T) {
 		assert.Error(t, err)
 	})
 }
+
+func TestParseYAMLList(t *testing.T) {
+	type item struct {
+		ID string `yaml:"id"`
+	}
+
+	t.Run("parses entries", func(t *testing.T) {
+		items, err := ParseYAMLList[item]([]byte("- id: a\n- id: b\n"), "x.yaml")
+		require.NoError(t, err)
+		assert.Equal(t, []item{{ID: "a"}, {ID: "b"}}, items)
+	})
+
+	t.Run("invalid yaml names the file", func(t *testing.T) {
+		_, err := ParseYAMLList[item]([]byte("not: [a list"), "x.yaml")
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "failed to parse x.yaml")
+	})
+}

@@ -7,6 +7,7 @@ export interface WorkerResourcesState {
   workerName: string;
   token: string;
   gatewayAddress: string;
+  gatewayFingerprint: string;
   registerErrorMessage: string | null;
 }
 
@@ -17,7 +18,12 @@ export type WorkerResourcesAction =
   | { type: "SET_PHASE"; payload: RegisterPhase }
   | {
       type: "REGISTER_SUCCESS";
-      payload: { token: string; gatewayAddress: string; workerName: string };
+      payload: {
+        token: string;
+        gatewayAddress: string;
+        gatewayFingerprint: string;
+        workerName: string;
+      };
     }
   | { type: "REGISTER_ERROR"; payload: string }
   | { type: "CLEAR_REGISTER_ERROR" };
@@ -29,6 +35,7 @@ export const initialState: WorkerResourcesState = {
   workerName: "",
   token: "",
   gatewayAddress: "",
+  gatewayFingerprint: "",
   registerErrorMessage: null,
 };
 
@@ -45,6 +52,7 @@ export const workerResourcesReducer = (
         workerName: state.registerErrorMessage ? state.workerName : "",
         token: "",
         gatewayAddress: "",
+        gatewayFingerprint: "",
         registerErrorMessage: null,
       };
     case "CLOSE_MODAL":
@@ -63,6 +71,7 @@ export const workerResourcesReducer = (
         phase: "success",
         token: action.payload.token,
         gatewayAddress: action.payload.gatewayAddress,
+        gatewayFingerprint: action.payload.gatewayFingerprint,
         workerName: action.payload.workerName,
         refreshTrigger: state.refreshTrigger + 1,
       };

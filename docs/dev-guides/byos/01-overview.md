@@ -15,16 +15,20 @@ A **service** is a deployable AI workload — the top-level thing a user launche
 
 ## What is a Component?
 
-A **component** is a reusable infrastructure provider that a service depends on. Components are not deployed standalone — they are always launched as part of a service deployment. There are four component types:
+A **component** is a reusable infrastructure provider that services depend on (e.g., an LLM inference engine, embedding model, vector database).
 
-| Type | Role |
-|---|---|
-| `llm` | Large language model inference endpoint (e.g. vLLM on CPU, vLLM on Spyre, watsonx.ai) |
-| `embedding` | Text embedding model endpoint used for vector indexing and retrieval |
-| `reranker` | Reranking model endpoint used to re-score retrieved passages |
-| `vector_db` | Vector database for storing and searching embeddings (e.g. OpenSearch) |
+Components fall into two categories:
+- **Model Components (`category: models`)**: Inference backends for `llm`, `embedding`, `reranker`, etc. These can be deployed **standalone** (via Model Management `ai-services model deploy`) or launched **dynamically as part of a service deployment**. Model components declare their supported models in `models.yaml`, hardware sizing in `profiles.yaml`, and route requests securely through the LiteLLM gateway. A component opts in with the special `category: models` field in its `metadata.yaml`; see [Model Components](02-bundle-structure.md#16-model-components-category-models).
+- **Other components**: Infrastructure dependencies like `vector_store` (e.g. OpenSearch), databases, or object storage. They omit `category` and have none of the model requirements.
 
-When a service declares `dependencies: [{id: llm}]`, the platform asks the user to choose an LLM component provider at deploy time and injects its connection details into the service's template automatically.
+| Type | Category | Role |
+|---|---|---|
+| `llm` | `models` | Large language model inference endpoint (e.g. vLLM on CPU, vLLM on Spyre, watsonx.ai) |
+| `embedding` | `models` | Text embedding model endpoint used for vector indexing and retrieval |
+| `reranker` | `models` | Reranking model endpoint used to re-score retrieved passages |
+| `vector_store` | infrastructure | Vector database for storing and searching embeddings (e.g. OpenSearch) |
+
+When a service declares `dependencies: [{id: llm}]`, the platform allows the user to choose a model provider, model, and hardware profile at deploy time (guided by optional service recommendations), and automatically injects connection details and profile parameters into the service templates.
 
 ## How BYOS fits in
 
@@ -57,12 +61,12 @@ The following services ship with the platform. Their IDs are reserved — you ca
 
 | Service ID   | Description                        | Assets |
 |--------------|------------------------------------|--------|
-| `chat`       | Question and answer chatbot        | [`assets/services/chat/`](assets/services/chat/) |
-| `digitize`   | Document digitization and indexing | [`assets/services/digitize/`](assets/services/digitize/) |
-| `similarity` | Semantic similarity search         | [`assets/services/similarity/`](assets/services/similarity/) |
-| `summarize`  | Document summarization             | [`assets/services/summarize/`](assets/services/summarize/) |
-| `extract`    | Information extraction             | [`assets/services/extract/`](assets/services/extract/) |
-| `translate`  | Language translation               | [`assets/services/translate/`](assets/services/translate/) |
+| `chat`       | Question and answer chatbot        | [`assets/services/chat/`](../../../ai-services/assets/services/chat/) |
+| `digitize`   | Document digitization and indexing | [`assets/services/digitize/`](../../../ai-services/assets/services/digitize/) |
+| `similarity` | Semantic similarity search         | [`assets/services/similarity/`](../../../ai-services/assets/services/similarity/) |
+| `summarize`  | Document summarization             | [`assets/services/summarize/`](../../../ai-services/assets/services/summarize/) |
+| `extract`    | Information extraction             | [`assets/services/extract/`](../../../ai-services/assets/services/extract/) |
+| `translate`  | Language translation               | [`assets/services/translate/`](../../../ai-services/assets/services/translate/) |
 
 Custom services can declare dependencies on any of the four supported component types: `llm`, `embedding`, `reranker`, `vector_db`.
 
@@ -74,28 +78,28 @@ The platform ships the following component providers. These IDs are reserved and
 
 | Provider ID  | Runtime  | Default Port | Description | Assets |
 |--------------|----------|--------------|-------------|--------|
-| `vllm-cpu`   | Podman / OpenShift | `8000` | vLLM inference on CPU / ppc64le | [`assets/components/llm/vllm-cpu/`](assets/components/llm/vllm-cpu/) |
-| `vllm-spyre` | Podman / OpenShift | `8000` | vLLM inference on IBM Spyre accelerator cards | [`assets/components/llm/vllm-spyre/`](assets/components/llm/vllm-spyre/) |
-| `watsonx`    | Podman / OpenShift | `8000` | LiteLLM proxy forwarding to IBM watsonx.ai | [`assets/components/llm/watsonx/`](assets/components/llm/watsonx/) |
+| `vllm-cpu`   | Podman / OpenShift | `8000` | vLLM inference on CPU / ppc64le | [`assets/components/llm/vllm-cpu/`](../../../ai-services/assets/components/llm/vllm-cpu/) |
+| `vllm-spyre` | Podman / OpenShift | `8000` | vLLM inference on IBM Spyre accelerator cards | [`assets/components/llm/vllm-spyre/`](../../../ai-services/assets/components/llm/vllm-spyre/) |
+| `watsonx`    | Podman / OpenShift | n/a | Remote models on IBM watsonx.ai, registered with the LiteLLM gateway. Shipped as a `models` connector, not a component. | [`assets/connectors/models/watsonx/`](../../../ai-services/assets/connectors/models/watsonx/) |
 
 #### Embedding providers (`component_type: embedding`)
 
 | Provider ID | Runtime  | Default Port | Description | Assets |
 |-------------|----------|--------------|-------------|--------|
-| `vllm-cpu`  | Podman / OpenShift | `8001` | vLLM embedding on CPU | [`assets/components/embedding/vllm-cpu/`](assets/components/embedding/vllm-cpu/) |
+| `vllm-cpu`  | Podman / OpenShift | `8001` | vLLM embedding on CPU | [`assets/components/embedding/vllm-cpu/`](../../../ai-services/assets/components/embedding/vllm-cpu/) |
 
 #### Reranker providers (`component_type: reranker`)
 
 | Provider ID  | Runtime  | Default Port | Description | Assets |
 |--------------|----------|--------------|-------------|--------|
-| `vllm-cpu`   | Podman / OpenShift | `8002` | vLLM reranker on CPU | [`assets/components/reranker/vllm-cpu/`](assets/components/reranker/vllm-cpu/) |
-| `vllm-spyre` | Podman / OpenShift | `8002` | vLLM reranker on Spyre cards | [`assets/components/reranker/vllm-spyre/`](assets/components/reranker/vllm-spyre/) |
+| `vllm-cpu`   | Podman / OpenShift | `8002` | vLLM reranker on CPU | [`assets/components/reranker/vllm-cpu/`](../../../ai-services/assets/components/reranker/vllm-cpu/) |
+| `vllm-spyre` | Podman / OpenShift | `8002` | vLLM reranker on Spyre cards | [`assets/components/reranker/vllm-spyre/`](../../../ai-services/assets/components/reranker/vllm-spyre/) |
 
 #### Vector-store providers (`component_type: vector_db`)
 
 | Provider ID  | Runtime  | Default Port | Description | Assets |
 |--------------|----------|--------------|-------------|--------|
-| `opensearch` | Podman / OpenShift | `9200` | OpenSearch vector database | [`assets/components/vector_db/opensearch/`](assets/components/vector_db/opensearch/) |
+| `opensearch` | Podman / OpenShift | `9200` | OpenSearch vector database | [`assets/components/vector_db/opensearch/`](../../../ai-services/assets/components/vector_db/opensearch/) |
 
 ---
 

@@ -25,7 +25,7 @@ CONNECTOR_ID = UUID("c9e66790-7425-40de-944b-e07fc1f90ae7")
 CONNECTION = {"host": "h", "password": "encrypted"}
 LOAD = LoadJob(
     connector_id=CONNECTOR_ID,
-    source_table="SALES.ORDERS",
+    source_table="ORDERS",
     columns=["REGION", "QUANTITY", "LATE"],  # The input columns, then the target.
     connection_details=CONNECTION,
 )
@@ -58,7 +58,7 @@ def test_reads_the_load_file_and_hands_the_loader_what_it_needs(monkeypatch, tmp
 
     assert calls == [
         {
-            "table": "SALES.ORDERS",
+            "table": "ORDERS",
             "columns": ["REGION", "QUANTITY", "LATE"],
             "output_path": output,
             "connector_id": str(CONNECTOR_ID),
@@ -89,11 +89,11 @@ def test_a_load_file_that_does_not_describe_a_load_fails_permanently(monkeypatch
 
 
 def test_a_permanent_failure_of_the_loader_exits_3_and_leaves_its_message(monkeypatch, tmp_path, load_file):
-    stand_in_loader(monkeypatch, PermanentFailure("Table SALES.ORDERS does not exist"))
+    stand_in_loader(monkeypatch, PermanentFailure("Table ORDERS does not exist"))
 
     assert loader_main.main([str(load_file), str(tmp_path / "data.parquet")]) == EXIT_PERMANENT
 
-    assert job_files.read_failure(tmp_path) == "Table SALES.ORDERS does not exist"
+    assert job_files.read_failure(tmp_path) == "Table ORDERS does not exist"
 
 
 def test_a_permanent_failure_is_logged_with_its_cause_and_reported_without_it(monkeypatch, tmp_path, load_file):
@@ -139,7 +139,7 @@ def test_a_long_message_is_cut(monkeypatch, tmp_path, load_file):
 
 
 def test_a_failure_file_that_cannot_be_written_does_not_change_the_exit_code(monkeypatch, tmp_path, load_file):
-    stand_in_loader(monkeypatch, PermanentFailure("Table SALES.ORDERS does not exist"))
+    stand_in_loader(monkeypatch, PermanentFailure("Table ORDERS does not exist"))
 
     def cannot_write(directory, message):
         raise OSError("read-only file system")

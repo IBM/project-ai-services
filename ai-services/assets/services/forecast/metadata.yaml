@@ -2,7 +2,7 @@
 id: forecast
 version: "1.0.0"
 name: "Forecast"
-description: "Trains and serves automated time-series forecasters on tabular datasets using Triton Inference Server."
+description: "Predicts future trends and outcomes from historical data, enabling better planning, resource allocation, and business decision-making."
 type: service
 
 # Certification and support

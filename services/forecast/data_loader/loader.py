@@ -113,7 +113,7 @@ def _client_from_config(connection_config: Dict[str, Any]) -> Db2Client:
     """
     return Db2Client(
         host=connection_config["host"],
-        database=connection_config["database"],
+        schema=connection_config["schema"],
         username=connection_config["username"],
         password=connection_config["password"],
         port=int(connection_config.get("port", settings.forecast.mapepire_port)),
@@ -152,7 +152,7 @@ class Db2DataLoader:
         for this extraction, ignoring ``db2_client``.
 
         Args:
-            table: Source table as 'SCHEMA.TABLE' or 'TABLE' (resolved in the current schema).
+            table: Source table name. It is read from the schema of the connector.
             columns: List of columns to extract.
             output_path: Destination path for the .parquet file.
             batch_size: Number of rows to fetch per chunk from Db2.
@@ -169,7 +169,7 @@ class Db2DataLoader:
                 (names the connector without leaking credentials).
             ValueError: If neither a client nor connector details are available, or
                 connector details are given without connector_id.
-            InvalidTableReferenceError: If table is not 'TABLE' or 'SCHEMA.TABLE'.
+            InvalidTableReferenceError: If several tables of the schema differ from the table only by case.
             DBTableNotFoundError: If table does not exist or user lacks access.
             DBColumnNotFoundError: If any requested column is missing or requested twice.
             UnsupportedColumnTypeError: If any requested column has a binary type.
@@ -212,20 +212,19 @@ class Db2DataLoader:
             target_path,
         )
 
-        # 1. Fetch catalogue metadata and resolve the table and requested columns to the
-        #    catalogue spelling (matching is case-insensitive, quoted queries are not)
+        # 1. Fetch catalogue metadata and resolve the requested columns to the catalogue
+        #    spelling (matching is case-insensitive, quoted queries are not)
         available_cols = self.db2_client.list_columns(table)
         resolved_cols = _resolve_columns(cols_requested, available_cols, table)
         _reject_binary_columns(resolved_cols, table)
         resolved_names = [col.name for col in resolved_cols]
-        resolved_table = available_cols[0].table_ref or table
 
         # 2. Build Arrow schema with mapped data types
         arrow_schema = build_arrow_schema(resolved_names, {col.name: col.type for col in resolved_cols})
 
         # 3. Build optimized SELECT SQL statement
         query = self.db2_client.build_select_query(
-            table=resolved_table,
+            table=table,
             columns=resolved_names,
             batch_size=batch_size,
         )
@@ -265,6 +264,6 @@ class Db2DataLoader:
             columns=resolved_names,
             bytes_written=file_size,
             duration_seconds=duration,
-            table=resolved_table,
+            table=table,
             batches_count=batches_count,
         )

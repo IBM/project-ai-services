@@ -291,15 +291,16 @@ func buildArgParams(opts workertypes.PodmanWorkerOptions) (map[string]string, er
 	}
 
 	return map[string]string{
-		constants.ArgParamCaddyHTTPSPort:          strconv.Itoa(opts.Setup.HTTPSPort),
-		constants.ArgParamCaddyPrivateIngressPort: strconv.Itoa(opts.Setup.PrivateIngressPort),
-		constants.ArgParamCaddyFileContent:        utils.IndentString(caddyFileContent, utils.CaddyFileIndent),
-		constants.ArgParamSSLCertFileContent:      utils.IndentString(sslCertContent, utils.CertContentIndent),
-		constants.ArgParamSSLKeyFileContent:       utils.IndentString(sslKeyContent, utils.CertContentIndent),
-		workerconstants.ArgParamWorkerToken:       opts.Token,
-		workerconstants.ArgParamWorkerGatewayAddr: opts.GatewayAddr,
-		workerconstants.ArgParamWorkerPodmanURI:   strings.TrimPrefix(podmanURI, "unix://"),
-		workerconstants.ArgParamWorkerAuthFile:    authFileBase64,
+		constants.ArgParamCaddyHTTPSPort:                 strconv.Itoa(opts.Setup.HTTPSPort),
+		constants.ArgParamCaddyPrivateIngressPort:        strconv.Itoa(opts.Setup.PrivateIngressPort),
+		constants.ArgParamCaddyFileContent:               utils.IndentString(caddyFileContent, utils.CaddyFileIndent),
+		constants.ArgParamSSLCertFileContent:             utils.IndentString(sslCertContent, utils.CertContentIndent),
+		constants.ArgParamSSLKeyFileContent:              utils.IndentString(sslKeyContent, utils.CertContentIndent),
+		workerconstants.ArgParamWorkerToken:              opts.Token,
+		workerconstants.ArgParamWorkerGatewayAddr:        opts.GatewayAddr,
+		workerconstants.ArgParamWorkerGatewayFingerprint: opts.GatewayFingerprint,
+		workerconstants.ArgParamWorkerPodmanURI:          strings.TrimPrefix(podmanURI, "unix://"),
+		workerconstants.ArgParamWorkerAuthFile:           authFileBase64,
 	}, nil
 }
 
