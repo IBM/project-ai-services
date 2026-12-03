@@ -19,8 +19,8 @@ func WorkerCmd() *cobra.Command {
 To join this node as a worker:
   1. On the catalog node, register the worker:
        ai-services catalog worker register <name>
-  2. On this node, run join with the printed token:
-       ai-services worker join <catalog-host>:9191 --token <token>`,
+  2. On this node, run join with the printed token and gateway fingerprint:
+       ai-services worker join <catalog-host>:9191 --token <token> --gateway-fingerprint <fingerprint>`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmd.Help()
 		},

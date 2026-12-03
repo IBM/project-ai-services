@@ -3478,7 +3478,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Pre-registers a worker by name, creates a pending DB row, and returns a single-use bootstrap token.\nThe operator passes this token when starting the worker daemon (` + "`" + `worker join --token \u003ctoken\u003e` + "`" + `).",
+                "description": "Pre-registers a worker by name, creates a pending DB row, and returns a single-use bootstrap token.\nThe operator passes this token and the returned gateway_fingerprint when starting the worker daemon\n(` + "`" + `worker join --token \u003ctoken\u003e --gateway-fingerprint \u003cfingerprint\u003e` + "`" + `); the fingerprint lets the worker authenticate the gateway before sending the token.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5668,6 +5668,10 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "gateway_address": {
+                    "type": "string"
+                },
+                "gateway_fingerprint": {
+                    "description": "GatewayFingerprint is the SHA-256 fingerprint of the gateway's server\ncertificate. The worker must be given it together with the token.",
                     "type": "string"
                 },
                 "token": {

@@ -20,6 +20,7 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/runtime/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/utils"
 	workerconstants "github.com/project-ai-services/ai-services/internal/pkg/worker/constants"
+	"github.com/project-ai-services/ai-services/internal/pkg/worker/gateway"
 	"github.com/project-ai-services/ai-services/internal/pkg/worker/registry"
 )
 
@@ -54,14 +55,18 @@ type createWorkerReq struct {
 type createWorkerResp struct {
 	WorkerName     string `json:"worker_name"`
 	GatewayAddress string `json:"gateway_address"`
-	Token          string `json:"token"`
+	// GatewayFingerprint is the SHA-256 fingerprint of the gateway's server
+	// certificate. The worker must be given it together with the token.
+	GatewayFingerprint string `json:"gateway_fingerprint"`
+	Token              string `json:"token"`
 }
 
 // CreateWorker godoc
 //
 //	@Summary		Register a new worker
 //	@Description	Pre-registers a worker by name, creates a pending DB row, and returns a single-use bootstrap token.
-//	@Description	The operator passes this token when starting the worker daemon (`worker join --token <token>`).
+//	@Description	The operator passes this token and the returned gateway_fingerprint when starting the worker daemon
+//	@Description	(`worker join --token <token> --gateway-fingerprint <fingerprint>`); the fingerprint lets the worker authenticate the gateway before sending the token.
 //	@Tags			Workers
 //	@Accept			json
 //	@Produce		json
@@ -113,10 +118,12 @@ func (h *WorkerHandler) CreateWorker(c *gin.Context) { //nolint:cyclop,funlen //
 
 	ctx := c.Request.Context()
 
-	gatewayAddress, err := h.gatewayAddress(ctx)
+	// Resolve everything the worker needs to reach and authenticate the gateway
+	// before issuing a token, so no token is handed out without them.
+	gatewayAddress, fingerprint, err := h.gatewayConnectionInfo(ctx)
 	if err != nil {
-		logger.ErrorfCtx(ctx, "worker handler: failed to resolve gateway address: %v", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to resolve worker gateway address"})
+		logger.ErrorfCtx(ctx, "worker handler: failed to resolve gateway connection info: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to resolve worker gateway connection info"})
 
 		return
 	}
@@ -140,10 +147,27 @@ func (h *WorkerHandler) CreateWorker(c *gin.Context) { //nolint:cyclop,funlen //
 	}
 
 	c.JSON(http.StatusCreated, createWorkerResp{
-		WorkerName:     req.WorkerName,
-		GatewayAddress: gatewayAddress,
-		Token:          token,
+		WorkerName:         req.WorkerName,
+		GatewayAddress:     gatewayAddress,
+		GatewayFingerprint: fingerprint,
+		Token:              token,
 	})
+}
+
+// gatewayConnectionInfo returns the gateway address and the SHA-256 fingerprint
+// of its server certificate.
+func (h *WorkerHandler) gatewayConnectionInfo(ctx context.Context) (address, fingerprint string, err error) {
+	address, err = h.gatewayAddress(ctx)
+	if err != nil {
+		return "", "", fmt.Errorf("gateway address: %w", err)
+	}
+
+	fingerprint, err = gateway.ServerCertFingerprint()
+	if err != nil {
+		return "", "", fmt.Errorf("gateway certificate fingerprint: %w", err)
+	}
+
+	return address, fingerprint, nil
 }
 
 func (h *WorkerHandler) gatewayAddress(ctx context.Context) (string, error) {

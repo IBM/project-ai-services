@@ -145,6 +145,7 @@ const (
 
 const (
 	TokenFlag              = "token"
+	GatewayFingerprintFlag = "gateway-fingerprint"
 	BaseDirFlag            = "basedir"
 	HTTPSPortFlag          = "https-port"
 	PrivateIngressPortFlag = "private-ingress-port"
