@@ -35,6 +35,7 @@ from __future__ import annotations
 import asyncio
 from enum import Enum
 from pathlib import Path
+import textwrap
 from typing import Optional
 
 from pydantic import ValidationError
@@ -263,6 +264,26 @@ def _classify(
 
 _BATCH_SIZE = 10
 _JOB_POLL_INTERVAL = 10  # seconds between job-status polls while waiting for a batch
+_MAX_REASON_LEN = 120   # chars per failure reason
+_MAX_REASONS = 3        # distinct failure reasons shown
+
+
+def _summarize_failure_reasons(reasons: list[str]) -> str:
+    """Summarize and deduplicate document failure reasons for connector sync errors.
+
+    Deduplicates in first-seen order, truncates each reason to *_MAX_REASON_LEN* characters,
+    and displays at most *_MAX_REASONS* distinct causes with a (+N more) count for any remaining.
+    """
+    unique = list(dict.fromkeys(r.strip() for r in reasons if r and r.strip()))
+    if not unique:
+        return ""
+    shown = [
+        textwrap.shorten(r, width=_MAX_REASON_LEN, placeholder="…")
+        for r in unique[:_MAX_REASONS]
+    ]
+    extra = len(unique) - len(shown)
+    text = "; ".join(shown) + (f" (+{extra} more)" if extra else "")
+    return f": {text}"
 
 
 async def _wait_for_job(
@@ -454,9 +475,8 @@ async def _process_new_files(
                 )
                 batch_failed = True
                 for doc in job_stats.get("failed_docs", []):
-                    doc_name = doc.get("name", "document")
-                    doc_msg = doc.get("message")
-                    failed_doc_reasons.append(f"{doc_name}: {doc_msg}" if doc_msg else doc_name)
+                    if doc.get("message"):
+                        failed_doc_reasons.append(doc["message"])
 
         except asyncio.CancelledError:
             raise
@@ -472,9 +492,9 @@ async def _process_new_files(
             cleanup_staging_directory(batch_dir_name, staging_base, ignore_errors=True)
 
     if batch_failed:
-        details = f" ({'; '.join(failed_doc_reasons)})" if failed_doc_reasons else ""
         raise RuntimeError(
-            f"One or more documents failed to sync{details}. See more details in digitize jobs "
+            f"One or more documents failed to sync{_summarize_failure_reasons(failed_doc_reasons)}. "
+            f"See more details in digitize jobs "
             f"Connector-{connector_name}-{sync_seq}-*"
         )
 
