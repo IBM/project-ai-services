@@ -4,10 +4,15 @@ metadata:
   name: "custom-chatbot-{{ .InstanceSlug }}"
   labels:
     ai-services.io/template: "{{ .TemplateID }}"
+    ai-services.io/secret: "llm-{{ .Values.llm.instanceSlug }}-secret-key-{{ .InstanceSlug }}"
   annotations:
     ai-services.io/routes: "8080:custom-chatbot-{{ .InstanceSlug }}:ui,8080:custom-chatbot-{{ .InstanceSlug }}:api"
 spec:
   restartPolicy: always
+  volumes:
+    - name: llm-secret-key
+      secret:
+        secretName: "llm-{{ .Values.llm.instanceSlug }}-secret-key-{{ .InstanceSlug }}"
   containers:
     - name: custom-chatbot
       image: "{{ .Values.chatbot.image }}"
@@ -16,9 +21,7 @@ spec:
         - "-c"
       args:
         - |
-          {{- if .Values.llm.apiKey }}
-          export LLM_API_KEY=$(cat /etc/secret/vllm-secret/apiKey)
-          {{- end }}
+          export LLM_API_KEY=$(cat /etc/secret/llm-secret-key/key)
           exec /var/venv/bin/python -m uvicorn app:app \
             --host 0.0.0.0 \
             --port 8080 \
@@ -28,7 +31,7 @@ spec:
         - name: PORT
           value: "8080"
         - name: LLM_ENDPOINT
-          value: "http://{{ .Values.llm.host }}:{{ .Values.llm.port }}"
+          value: "http://{{ .Values.llm.host }}:{{ .Values.llm.port }}{{ .Values.llm.path }}"
         - name: LLM_MODEL
           value: "{{ .Values.llm.model }}"
         - name: LLM_MAX_TOKENS
@@ -63,15 +66,7 @@ spec:
         periodSeconds: 10
         timeoutSeconds: 3
         failureThreshold: 3
-      {{- if .Values.llm.apiKey }}
       volumeMounts:
-        - mountPath: /etc/secret/vllm-secret
-          name: vllm-secret
+        - mountPath: /etc/secret/llm-secret-key
+          name: llm-secret-key
           readOnly: true
-      {{- end }}
-  {{- if .Values.llm.apiKey }}
-  volumes:
-    - name: vllm-secret
-      secret:
-        secretName: "vllm-secret-{{ .Values.llm.instanceSlug }}"
-  {{- end }}

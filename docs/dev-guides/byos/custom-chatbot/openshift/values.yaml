@@ -11,10 +11,15 @@ chatbot:
       cpu: "500m"
       memory: "512Mi"
 
+# Injected at deploy time by ai-services from the resolved llm provider; defaults here
+# only let the bundle validator render the templates.
 llm:
-  model:
-    name: ""
-  apiKey: ""
+  host: ""
+  port: ""
+  path: ""
+  model: ""
+  key: ""
+  instanceSlug: ""
 
 # Populated at deploy time by ai-services; must be present for Helm validation.
 templateID: ""
