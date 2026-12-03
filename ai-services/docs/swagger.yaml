@@ -978,12 +978,37 @@ definitions:
           type: string
         type: array
       ui:
+        allOf:
+        - $ref: '#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_types.DatasourceUI'
+        description: UI holds the UI hints for the service's datasource screens. It
+          is passed to the UI as-is.
+    type: object
+  github_com_project-ai-services_ai-services_internal_pkg_catalog_types.DatasourceUI:
+    properties:
+      columns:
+        description: Columns lists the columns of the datasource details table, in
+          display order.
+        items:
+          $ref: '#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_types.DatasourceUIColumn'
+        type: array
+      texts:
         additionalProperties:
           type: string
         description: |-
-          UI maps UI text keys to override values for the default datasource texts (e.g. "source_card_title").
-          It is passed to the UI as-is; keys the UI does not know are ignored.
+          Texts maps UI text keys to override values for the default datasource texts (e.g. "source_card_title").
+          Keys the UI does not know are ignored.
         type: object
+    type: object
+  github_com_project-ai-services_ai-services_internal_pkg_catalog_types.DatasourceUIColumn:
+    properties:
+      key:
+        description: |-
+          Key is the path of the field to read from the datasource response, with dots for nested fields
+          (e.g. "status", "provider.name", "service_details.last_sync_at").
+        type: string
+      label:
+        description: Label is the column heading.
+        type: string
     type: object
   github_com_project-ai-services_ai-services_internal_pkg_catalog_types.DependencyReference:
     properties:

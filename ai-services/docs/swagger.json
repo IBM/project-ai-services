@@ -4972,11 +4972,44 @@
                     }
                 },
                 "ui": {
-                    "description": "UI maps UI text keys to override values for the default datasource texts (e.g. \"source_card_title\").\nIt is passed to the UI as-is; keys the UI does not know are ignored.",
+                    "description": "UI holds the UI hints for the service's datasource screens. It is passed to the UI as-is.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_types.DatasourceUI"
+                        }
+                    ]
+                }
+            }
+        },
+        "github_com_project-ai-services_ai-services_internal_pkg_catalog_types.DatasourceUI": {
+            "type": "object",
+            "properties": {
+                "columns": {
+                    "description": "Columns lists the columns of the datasource details table, in display order.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_types.DatasourceUIColumn"
+                    }
+                },
+                "texts": {
+                    "description": "Texts maps UI text keys to override values for the default datasource texts (e.g. \"source_card_title\").\nKeys the UI does not know are ignored.",
                     "type": "object",
                     "additionalProperties": {
                         "type": "string"
                     }
+                }
+            }
+        },
+        "github_com_project-ai-services_ai-services_internal_pkg_catalog_types.DatasourceUIColumn": {
+            "type": "object",
+            "properties": {
+                "key": {
+                    "description": "Key is the path of the field to read from the datasource response, with dots for nested fields\n(e.g. \"status\", \"provider.name\", \"service_details.last_sync_at\").",
+                    "type": "string"
+                },
+                "label": {
+                    "description": "Label is the column heading.",
+                    "type": "string"
                 }
             }
         },

@@ -111,9 +111,26 @@ type DatasourceSettings struct {
 	// IncludeServiceSettings, when true, makes the catalog send the service's deploy-time params
 	// as "service_settings" in the downstream POST /v1/connectors request. Defaults to false.
 	IncludeServiceSettings bool `yaml:"include_service_settings,omitempty" json:"include_service_settings,omitempty"`
-	// UI maps UI text keys to override values for the default datasource texts (e.g. "source_card_title").
-	// It is passed to the UI as-is; keys the UI does not know are ignored.
-	UI map[string]string `yaml:"ui,omitempty" json:"ui,omitempty"`
+	// UI holds the UI hints for the service's datasource screens. It is passed to the UI as-is.
+	UI *DatasourceUI `yaml:"ui,omitempty" json:"ui,omitempty"`
+}
+
+// DatasourceUI groups the UI hints of a service's datasource screens.
+type DatasourceUI struct {
+	// Texts maps UI text keys to override values for the default datasource texts (e.g. "source_card_title").
+	// Keys the UI does not know are ignored.
+	Texts map[string]string `yaml:"texts,omitempty" json:"texts,omitempty"`
+	// Columns lists the columns of the datasource details table, in display order.
+	Columns []DatasourceUIColumn `yaml:"columns,omitempty" json:"columns,omitempty"`
+}
+
+// DatasourceUIColumn describes one column of the datasource details table.
+type DatasourceUIColumn struct {
+	// Key is the path of the field to read from the datasource response, with dots for nested fields
+	// (e.g. "status", "provider.name", "service_details.last_sync_at").
+	Key string `yaml:"key" json:"key"`
+	// Label is the column heading.
+	Label string `yaml:"label" json:"label"`
 }
 
 // CanConnect reports whether datasources may be connected post-application creation.
