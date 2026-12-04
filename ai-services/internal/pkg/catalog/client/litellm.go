@@ -18,11 +18,6 @@ import (
 const (
 	defaultLiteLLMBaseURL = "http://localhost:4000"
 	defaultLiteLLMTimeout = 15 * time.Second
-
-	// passThroughRegisterAttempts is how many times a passthrough is registered before giving up
-	// when LiteLLM accepts it but it cannot be read back.
-	passThroughRegisterAttempts = 3
-	passThroughRetryDelay       = 200 * time.Millisecond
 )
 
 // LiteLLMClient defines the client interface for LiteLLM Gateway operations.
@@ -230,46 +225,26 @@ func (c *litellmClient) DeregisterModel(ctx context.Context, modelID string) err
 	return fmt.Errorf("litellm /model/delete returned status %d: %s", statusCode, string(respBytes))
 }
 
-// RegisterPassThrough creates the passthrough endpoint and reads it back, because LiteLLM can
-// accept a create and still end up without the endpoint. It is retried when the endpoint is
-// missing, and an error is returned if it never appears.
+// RegisterPassThrough creates the passthrough endpoint and reads it back, so that a create LiteLLM
+// accepted but did not keep is reported as an error instead of going unnoticed.
 func (c *litellmClient) RegisterPassThrough(ctx context.Context, req LiteLLMPassThroughRequest) error {
 	c.mgmtMu.Lock()
 	defer c.mgmtMu.Unlock()
 
-	for attempt := 1; ; attempt++ {
-		if err := c.createPassThrough(ctx, req); err != nil {
-			return err
-		}
-
-		exists, err := c.passThroughExists(ctx, req.ID)
-		if err != nil {
-			return fmt.Errorf("failed to verify passthrough endpoint %q in litellm: %w", req.ID, err)
-		}
-
-		if exists {
-			return nil
-		}
-
-		if attempt >= passThroughRegisterAttempts {
-			return fmt.Errorf("passthrough endpoint %q is missing from litellm after %d attempts", req.ID, attempt)
-		}
-
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("failed to register passthrough endpoint %q: %w", req.ID, ctx.Err())
-		case <-time.After(passThroughRetryDelay * time.Duration(attempt)):
-		}
-	}
-}
-
-func (c *litellmClient) createPassThrough(ctx context.Context, req LiteLLMPassThroughRequest) error {
 	respBytes, statusCode, err := c.doRequest(ctx, http.MethodPost, "/config/pass_through_endpoint", req)
 	if err != nil {
 		return fmt.Errorf("failed to register passthrough endpoint with litellm: %w", err)
 	}
 	if statusCode < 200 || statusCode >= 300 {
 		return fmt.Errorf("litellm /config/pass_through_endpoint returned status %d: %s", statusCode, string(respBytes))
+	}
+
+	exists, err := c.passThroughExists(ctx, req.ID)
+	if err != nil {
+		return fmt.Errorf("failed to verify passthrough endpoint %q in litellm: %w", req.ID, err)
+	}
+	if !exists {
+		return fmt.Errorf("passthrough endpoint %q is missing from litellm after it was registered", req.ID)
 	}
 
 	return nil
