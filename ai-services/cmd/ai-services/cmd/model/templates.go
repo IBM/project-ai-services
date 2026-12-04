@@ -10,7 +10,6 @@ import (
 	"github.com/spf13/cobra"
 
 	catalogClient "github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
-	catalogConstants "github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 	catalogTypes "github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 )
@@ -34,7 +33,7 @@ func newTemplatesCmd() *cobra.Command {
 		Long: `Lists the models of the catalog (local and remote) with the providers that can serve them.
 Use them with the --model and --params flags of "application create".
 
-Providers are marked '(default)' when they deploy the model if none is chosen and '(remote)' when they are remote.`,
+Each provider is followed by its deployment type: '(local)' or '(remote)'.`,
 		Example: `  # List all models of the catalog
   ai-services model templates
 
@@ -144,7 +143,7 @@ func modelLines(e catalogTypes.ModelCatalogEntry, outputWide bool) []string {
 	return append(lines, "  Providers: "+providersString(e.Providers))
 }
 
-// providersString lists the providers of a model, marking the default and the remote ones.
+// providersString lists the providers of a model, each followed by its deployment type.
 func providersString(providers []catalogTypes.ModelCatalogProvider) string {
 	if len(providers) == 0 {
 		return emptyValue
@@ -153,17 +152,7 @@ func providersString(providers []catalogTypes.ModelCatalogProvider) string {
 	names := make([]string, 0, len(providers))
 
 	for _, p := range providers {
-		name := p.ID
-
-		if p.DefaultModel {
-			name += " (default)"
-		}
-
-		if p.DeploymentType == catalogConstants.DeploymentTypeRemote {
-			name += " (remote)"
-		}
-
-		names = append(names, name)
+		names = append(names, fmt.Sprintf("%s (%s)", p.ID, p.DeploymentType))
 	}
 
 	return strings.Join(names, ", ")
