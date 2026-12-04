@@ -237,6 +237,8 @@ export const DynamicSchemaFields: React.FC<DynamicSchemaFieldsProps> = ({
             key={fieldId}
             id={fieldId}
             labelText={field.label}
+            invalid={isInvalid}
+            invalidText={invalidText}
             checked={Boolean(value || field.defaultValue || false)}
             onChange={(e) => handleFieldChange(field.key, e.target.checked)}
           />
