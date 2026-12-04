@@ -1,7 +1,7 @@
 #
 # PostgreSQL 18 on UBI 9 Minimal
 #
-# This Dockerfile creates a PostgreSQL 18 image based on Red Hat Universal Base Image 9 Minimal
+# This Containerfile creates a PostgreSQL 18 image based on Red Hat Universal Base Image 9 Minimal
 #
 
 FROM registry.access.redhat.com/ubi9/ubi:9.9 AS gosu-builder
