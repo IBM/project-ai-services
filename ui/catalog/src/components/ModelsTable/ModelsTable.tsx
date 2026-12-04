@@ -552,6 +552,7 @@ const ModelsTable = ({
           <FilterPanel
             title="Filters"
             ariaLabel="Model filters"
+            onClose={() => setIsFilterPanelOpen(false)}
             groups={[
               {
                 id: "model",
