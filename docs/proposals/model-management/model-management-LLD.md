@@ -1460,7 +1460,7 @@ Content-Type: application/json
 | `name` | string | Yes | Human-readable label (3–100 chars, slug-safe, unique case-insensitively) |
 | `provider_id` | string | Yes | Provider identifier — local: `vllm-cpu`, `vllm-spyre`; remote: `watsonx`, `hosted_vllm` |
 | `model` | string | Yes | Model identifier from catalog (e.g. `ibm-granite/granite-3.3-8b-instruct`). Top-level field — must not be placed inside `params` |
-| `profile` | string | Yes for `deployment_type=local`; not applicable to `remote` | Hardware profile ID (e.g. `compact-4k`, `standard`) — must be valid for the model per `profiles.yaml` (see `GET /api/v1/components/:component_type/providers/:provider_id/profiles?model=`). **Mandatory** for local models: there is no server-side default on this endpoint, and a missing or invalid `profile` returns `400`. Rejected for `remote`. Top-level field — must not be placed inside `params` |
+| `profile` | string | No for `deployment_type=local`; not applicable to `remote` | Hardware profile ID (e.g. `compact-4k`, `standard`) — must be valid for the model per `profiles.yaml` (see `GET /api/v1/components/:component_type/providers/:provider_id/profiles?model=`). **Optional** for local models: when omitted, the server resolves it as the model's `default_profile` from `models.yaml`, else the provider's profile flagged `default` in `profiles.yaml`; a provider with no profiles deploys without one. An invalid `profile` (not defined, or not listed for the model) returns `400`. Rejected for `remote`. Top-level field — must not be placed inside `params` |
 | `params` | object | No | Provider-specific configuration only (e.g. API keys, URLs, credentials). Must not contain `model` or `profile` — those are top-level fields. Validated against the provider's parameter schema (`values.schema.json`) |
 
 > **`connectors.type` is always `"models"` for remote models — it is set server-side and is not a request field.** The client does not send it. It is the fixed discriminator that separates model connectors from datasource connectors in the shared `connectors` table, and is the value `ConnectorRef.type` must match when an application references the connector (`{ "type": "models", "id": "<uuid>" }`).
@@ -1929,7 +1929,7 @@ POST /api/v1/models
   Read assets/components/llm/vllm-spyre/metadata.yaml → deployment_strategy: pod
   worker_name absent → look up Local worker UUID → use LocalRuntime (control-plane Podman)
 
-  1. Validate request fields; validate model against models.yaml; validate profile against profiles.yaml
+  1. Validate request fields; validate model against models.yaml; resolve profile (requested, else the model's default_profile, else the provider default) and validate it against profiles.yaml
   2. INSERT into components (type=llm, provider=vllm-spyre,
                              status='Deploying', name='granite-llm', created_by=<user>,
                              worker_id=<local-worker-uuid>,
@@ -1970,7 +1970,7 @@ POST /api/v1/models
   worker_name = "lpar-1" → workerRepo.GetByName("lpar-1") → worker.ID (UUID) → use RemoteRuntime
   Registry.WorkerInfoByID(worker.ID) → name="lpar-1", address="https://worker-caddy-lpar-1:443"
 
-  1. Validate request fields; validate model against models.yaml; validate profile against profiles.yaml;
+  1. Validate request fields; validate model against models.yaml; resolve profile (requested, else the model's default_profile, else the provider default) and validate it against profiles.yaml;
      verify lpar-1 exists in workers table and status='ready'
   2. INSERT into components (type=llm, provider=vllm-spyre,
                              status='Deploying', name='granite-llm', created_by=<user>,
@@ -2723,7 +2723,7 @@ ai-services model register [name] --type <type> --provider <provider> --runtime 
 | `--type` | `-t` | Yes | Component type: `llm`, `embedding`, `reranker` |
 | `--provider` | `-p` | Yes | Backend provider: `vllm-cpu`, `vllm-spyre` |
 | `--model` | | Yes | Model identifier from catalog (e.g. `ibm-granite/granite-3.3-8b-instruct`) |
-| `--profile` | | Yes | Hardware profile ID (e.g. `compact-4k`) — must be valid for the model |
+| `--profile` | | No | Hardware profile ID (e.g. `compact-4k`) — must be valid for the model. When omitted, the server picks the model's default profile |
 | `--params` | | No | Inline key=value pairs for provider-specific config only (e.g. `apiKey=sk-xxx`) |
 
 ```bash
@@ -2741,6 +2741,13 @@ ai-services model register granite-embed \
   --provider vllm-cpu \
   --model ibm-granite/granite-embedding-125m-english \
   --profile standard \
+  --runtime podman
+
+# Register a local model with the default profile (--profile omitted)
+ai-services model register granite-llm-default \
+  --type llm \
+  --provider vllm-spyre \
+  --model ibm-granite/granite-3.3-8b-instruct \
   --runtime podman
 ```
 

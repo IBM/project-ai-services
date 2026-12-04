@@ -81,10 +81,14 @@ const (
 	ModelDeploymentRemote = "remote"
 )
 
-// Model statuses a model must have to be attached to an application.
+// Model statuses, as reported by the models API.
 const (
 	// ModelStatusRunning is the status of a local model that is up.
 	ModelStatusRunning = "Running"
+	// ModelStatusError is the status of a local model whose deployment failed.
+	ModelStatusError = "Error"
+	// ModelStatusDeleting is the status of a local model that is being undeployed.
+	ModelStatusDeleting = "Deleting"
 	// ModelStatusConnected is the status of a remote model whose connector is reachable.
 	ModelStatusConnected = "connected"
 )
@@ -162,6 +166,23 @@ type ModelDetail struct {
 	Endpoints []ModelEndpoint `json:"endpoints,omitempty"`
 	// Applications are the applications that use the model.
 	Applications []ModelApplication `json:"applications"`
+}
+
+// CreateModelRequest is the request payload for POST /api/v1/models.
+type CreateModelRequest struct {
+	DeploymentType string         `json:"deployment_type"`
+	ComponentType  string         `json:"component_type"`
+	Name           string         `json:"name"`
+	ProviderID     string         `json:"provider_id"`
+	Model          string         `json:"model"`
+	Profile        string         `json:"profile,omitempty"`
+	WorkerName     string         `json:"worker_name,omitempty"`
+	Params         map[string]any `json:"params,omitempty"`
+}
+
+// CreateModelResponse is the response body returned for POST /api/v1/models.
+type CreateModelResponse struct {
+	ID string `json:"id"`
 }
 
 // DeleteModelResponse is the body of an accepted (202) DELETE /api/v1/models/{id}, returned for

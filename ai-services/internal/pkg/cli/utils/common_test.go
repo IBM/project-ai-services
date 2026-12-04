@@ -75,6 +75,52 @@ func TestWaitForDeletion_ContextCancelled(t *testing.T) {
 	assert.ErrorIs(t, err, context.Canceled)
 }
 
+func TestPollUntil_DoneAfterPolling(t *testing.T) {
+	calls := 0
+	opts := PollOptions{Interval: time.Millisecond, Timeout: time.Second, Name: "thing"}
+
+	err := PollUntil(context.Background(), opts, func(context.Context) (bool, error) {
+		calls++
+
+		return calls == 3, nil
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, 3, calls)
+}
+
+func TestPollUntil_CheckError(t *testing.T) {
+	sentinel := errors.New("boom")
+	opts := PollOptions{Interval: time.Millisecond, Timeout: time.Second, Name: "thing"}
+
+	err := PollUntil(context.Background(), opts, func(context.Context) (bool, error) {
+		return false, sentinel
+	})
+
+	assert.ErrorIs(t, err, sentinel)
+}
+
+func TestPollUntil_Timeout(t *testing.T) {
+	opts := PollOptions{Interval: time.Millisecond, Timeout: 20 * time.Millisecond, Name: "model 'm'"}
+
+	err := PollUntil(context.Background(), opts, func(context.Context) (bool, error) {
+		return false, nil
+	})
+
+	assert.EqualError(t, err, "timeout waiting for model 'm' to be ready")
+}
+
+func TestPollUntil_ContextCancelled(t *testing.T) {
+	opts := PollOptions{Interval: time.Hour, Timeout: time.Hour, Name: "thing"}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	err := PollUntil(ctx, opts, func(context.Context) (bool, error) { return false, nil })
+
+	assert.ErrorIs(t, err, context.Canceled)
+}
+
 func TestPSTableHeaders(t *testing.T) {
 	t.Run("normal output", func(t *testing.T) {
 		assert.Equal(t,

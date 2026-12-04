@@ -85,6 +85,26 @@ func (c *ModelClient) ListModels(ctx context.Context, params *ListModelsParams) 
 	}
 }
 
+// CreateModel creates a new model (local pod deployment or remote connector) via POST /api/v1/models.
+func (c *ModelClient) CreateModel(ctx context.Context, req *CreateModelRequest) (*CreateModelResponse, error) {
+	var result CreateModelResponse
+
+	resp, err := c.client.HTTPClient().R().
+		SetContext(ctx).
+		SetBody(req).
+		SetResult(&result).
+		Post(modelsRoute)
+	if err != nil {
+		return nil, fmt.Errorf("create model: %w", err)
+	}
+
+	if resp.IsError() {
+		return nil, &HTTPError{StatusCode: resp.StatusCode(), Message: utils.ParseErrorResponse(resp)}
+	}
+
+	return &result, nil
+}
+
 // GetModel returns the full details of the caller's model with the given ID, local or remote.
 func (c *ModelClient) GetModel(ctx context.Context, id string) (*ModelDetail, error) {
 	var result ModelDetail
@@ -102,6 +122,23 @@ func (c *ModelClient) GetModel(ctx context.Context, id string) (*ModelDetail, er
 	}
 
 	return &result, nil
+}
+
+// GetModelWithRefresh retrieves full details for a specific model by ID.
+// If the server returns 401 Unauthorized, it refreshes the access token once and retries.
+func (c *ModelClient) GetModelWithRefresh(ctx context.Context, id string) (*ModelDetail, error) {
+	var result *ModelDetail
+
+	err := c.client.WithTokenRefresh(ctx, func() (err error) {
+		result, err = c.GetModel(ctx, id)
+
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return result, nil
 }
 
 // DeleteModel deletes a model, local or remote, by ID. A local model is undeployed

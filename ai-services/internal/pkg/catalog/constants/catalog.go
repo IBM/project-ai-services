@@ -83,6 +83,16 @@ const (
 	ConnectorTypeModels = "models"
 )
 
+// Local model component provider ID constants.
+// These values must match the component IDs defined in the catalog assets
+// (assets/components/<type>/<id>/metadata.yaml).
+const (
+	// ComponentProviderVLLMCPU is the provider ID for models served by vLLM on CPU.
+	ComponentProviderVLLMCPU = "vllm-cpu"
+	// ComponentProviderVLLMSpyre is the provider ID for models served by vLLM on Spyre.
+	ComponentProviderVLLMSpyre = "vllm-spyre"
+)
+
 // Model connector provider ID constants.
 // These values must match the connector IDs defined in the catalog assets
 // (assets/connectors/models/<id>/metadata.yaml).

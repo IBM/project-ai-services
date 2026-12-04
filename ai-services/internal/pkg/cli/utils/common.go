@@ -277,3 +277,45 @@ func WaitForDeletion(ctx context.Context, kind string, fetch ResourceFetcher) er
 
 	return fmt.Errorf("timeout waiting for %s deletion after %v", strings.ToLower(kind), time.Duration(deletionMaxAttempts)*deletionPollInterval)
 }
+
+// PollOptions configures PollUntil.
+type PollOptions struct {
+	// Interval is the wait between two checks. The first check runs after one Interval.
+	Interval time.Duration
+	// Timeout is the total time to wait before giving up.
+	Timeout time.Duration
+	// Name describes what is awaited (e.g. "model 'granite'"); used in the timeout error.
+	Name string
+}
+
+// PollCheck is called on every tick. It returns done=true once the awaited state is reached.
+// A non-nil error aborts polling and is returned as is; return (false, nil) to keep polling,
+// e.g. to tolerate a transient failure. It is also the place to report progress on each poll.
+type PollCheck func(ctx context.Context) (done bool, err error)
+
+// PollUntil calls check every opts.Interval until it reports done, returns an error,
+// the context is cancelled (ctx.Err() is returned) or opts.Timeout elapses.
+func PollUntil(ctx context.Context, opts PollOptions, check PollCheck) error {
+	ticker := time.NewTicker(opts.Interval)
+	defer ticker.Stop()
+
+	timeout := time.NewTimer(opts.Timeout)
+	defer timeout.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-timeout.C:
+			return fmt.Errorf("timeout waiting for %s to be ready", opts.Name)
+		case <-ticker.C:
+			done, err := check(ctx)
+			if err != nil {
+				return err
+			}
+			if done {
+				return nil
+			}
+		}
+	}
+}
