@@ -187,6 +187,11 @@ export function validateField(
   const { required, pattern, format, minLength, maxLength, min, max } =
     field.validation;
 
+  // A required checkbox (e.g. accepting terms) must be ticked
+  if (required && field.type === "boolean" && value !== true) {
+    return "Select this checkbox to continue";
+  }
+
   // Required check
   if (
     required &&

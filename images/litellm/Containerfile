@@ -134,8 +134,14 @@ RUN --mount=type=bind,from=builder,source=/wheels,target=/wheels,ro \
     microdnf clean all && \
     useradd -u 1001 -M -d /app -s /sbin/nologin litellm && \
     python${PYTHON_VERSION} -m venv /app/.venv && \
+    /app/.venv/bin/pip install --no-cache-dir --upgrade pip && \
     /app/.venv/bin/pip install --no-cache-dir --no-index --find-links=/wheels \
         litellm[proxy,semantic-router]==${VERSION} && \
+    # Remove pip from the final image to reduce attack surface
+    /app/.venv/bin/pip cache purge && \
+    rm -rf /app/.venv/lib/python${PYTHON_VERSION}/site-packages/pip \
+           /app/.venv/lib/python${PYTHON_VERSION}/site-packages/pip-*.dist-info \
+           /app/.venv/bin/pip /app/.venv/bin/pip3 /app/.venv/bin/pip3.$(echo ${PYTHON_VERSION} | cut -d. -f1,2) && \
     prisma generate --schema=/app/schema.prisma && \
     rm -rf /app/.npm /tmp/node-compile-cache && \
     chown -R 1001:1001 /app
