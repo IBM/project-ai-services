@@ -11,6 +11,9 @@
   :global(.cds--data-table-container) {
     // Prevent the container itself from clipping the scrollable table
     min-width: 0;
+    // Same layer as the table header, so the space around the notice
+    // below it does not show the page background
+    background-color: $layer;
   }
 
   :global(.cds--data-table) {
@@ -22,59 +25,37 @@
       min-width: 640px;
     }
 
-    // Name column — compact
-    :global(th:nth-child(1)),
-    :global(td:nth-child(1)) {
+    // Columns stay compact; the last visible column absorbs the free space,
+    // so hiding a column never spreads the others apart
+    :global(th),
+    :global(td) {
       width: 1%;
       white-space: nowrap;
     }
 
-    // Status column — compact
-    :global(th:nth-child(2)),
-    :global(td:nth-child(2)) {
-      width: 1%;
-      white-space: nowrap;
+    :global(th:last-child),
+    :global(td:last-child) {
+      width: auto;
+      white-space: normal;
+      overflow-wrap: anywhere;
     }
+  }
 
-    // Source type column — compact
-    :global(th:nth-child(3)),
-    :global(td:nth-child(3)) {
-      width: 1%;
-      white-space: nowrap;
-    }
-
-    // Files column — compact
-    :global(th:nth-child(4)),
-    :global(td:nth-child(4)) {
-      width: 1%;
-      white-space: nowrap;
-    }
-
-    // Last sync column — compact
-    :global(th:nth-child(5)),
-    :global(td:nth-child(5)) {
-      width: 1%;
-      white-space: nowrap;
-    }
-
-    // Messages column — allow wrapping so it uses available space
-    :global(th:nth-child(6)),
-    :global(td:nth-child(6)) {
-      word-break: break-word;
-      overflow-wrap: break-word;
-
-      @include breakpoint-down(md) {
-        white-space: normal;
-        min-width: 160px;
-      }
-    }
-
-    // Actions column — right-aligned, shrinks to icon
+  // With a trailing actions column it stays compact and right-aligned,
+  // and the column before it absorbs the free space instead
+  &.withActions :global(.cds--data-table) {
     :global(th:last-child),
     :global(td:last-child) {
       width: 1%;
       white-space: nowrap;
       text-align: right;
+    }
+
+    :global(th:nth-last-child(2)),
+    :global(td:nth-last-child(2)) {
+      width: auto;
+      white-space: normal;
+      overflow-wrap: anywhere;
     }
   }
 }
@@ -101,4 +82,12 @@
 .loadingTable {
   opacity: 0.4;
   pointer-events: none;
+}
+
+// Sits under the table title, aligned with the header padding. Width is
+// capped by Carbon's inline notification max-inline-size.
+.fixedSourceNotice {
+  inline-size: auto;
+  margin-inline: $spacing-05;
+  margin-block-end: $spacing-06;
 }

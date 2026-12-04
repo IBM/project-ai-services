@@ -3,6 +3,6 @@ version: "1.0.0"
 podTemplateExecutions:
   - [triton-server.yaml.tmpl]
 resources:
-  cpu: 1
-  memory: 2147483648   # 2Gi in bytes
+  cpu: 16 # triton max
+  memory: 6442450944   # 6Gi in bytes: triton limit
   storage: 5368709120  # 5Gi in bytes: size of the repository volume

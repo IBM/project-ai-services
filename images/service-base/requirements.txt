@@ -2,7 +2,7 @@
 fastapi==0.135.3
 psutil==7.2.2
 pydantic==2.14.4
-pydantic-settings==2.16.1
+pydantic-settings==2.16.4
 python-multipart==0.0.32
 requests==2.34.2
 starlette==1.3.1
@@ -28,7 +28,7 @@ SudachiDict-core==20261015
 SudachiPy==0.7.0
 
 ## Documents
-pypdfium2==5.14.0
+pypdfium2==5.15.2
 
 ## DATABASE
 SQLAlchemy==2.0.49

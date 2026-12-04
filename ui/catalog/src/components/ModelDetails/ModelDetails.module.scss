@@ -48,6 +48,13 @@
   flex: 1;
 }
 
+// Column headings above detail rows
+.headerRow .detailLabel,
+.headerRow .detailValue {
+  @include type-style("label-01");
+  color: $text-secondary;
+}
+
 .link {
   color: $link-primary;
   text-decoration: none;

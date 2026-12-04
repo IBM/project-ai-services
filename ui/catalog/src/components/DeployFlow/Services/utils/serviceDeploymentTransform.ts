@@ -17,8 +17,23 @@ import {
   buildModelDeploymentComponent,
   hasProviderSchema,
   isModelProvider,
+  isRemoteInstance,
   usesExistingInstance,
 } from "@/components/DeployFlow/Shared/utils/modelComponent";
+
+// Connectors are attached when the service accepts them, a source is selected, and the
+// user enabled upload-from-source (or the service makes its data source mandatory)
+function shouldAttachConnectors(
+  formData: DeployFormData,
+  deployOptions: ServiceDeployOptions,
+): boolean {
+  return (
+    !!deployOptions.accepts_datasource &&
+    (!!formData.uploadFromSourceEnabled ||
+      deployOptions.datasource?.required === true) &&
+    (formData.dataSources?.length ?? 0) > 0
+  );
+}
 
 /**
  * Re-nests a flat params object to match the structure of the given JSON Schema.
@@ -260,16 +275,13 @@ export async function transformToDeploymentPayload(
         );
       }
       // Attach datasource connectors if applicable
-      if (
-        deployOptions.accepts_datasource &&
-        formData.uploadFromSourceEnabled &&
-        formData.dataSources &&
-        formData.dataSources.length > 0
-      ) {
-        entry.connectors = formData.dataSources.map((id): ConnectorRef => ({
-          id,
-          type: "datasource",
-        }));
+      if (shouldAttachConnectors(formData, deployOptions)) {
+        entry.connectors = (formData.dataSources ?? []).map(
+          (id): ConnectorRef => ({
+            id,
+            type: "datasource",
+          }),
+        );
       }
       services.push(entry);
       continue; // skip provider-component logic entirely
@@ -284,10 +296,21 @@ export async function transformToDeploymentPayload(
     );
 
     const componentPromises: Promise<DeploymentComponent>[] = [];
+    const modelConnectors: ConnectorRef[] = [];
 
     for (const [componentType, componentConfig] of Object.entries(
       serviceConfig.components,
     )) {
+      if (isRemoteInstance(componentConfig)) {
+        if (componentConfig.instanceId) {
+          modelConnectors.push({
+            type: "models",
+            id: componentConfig.instanceId,
+          });
+        }
+        continue;
+      }
+
       componentPromises.push(
         buildDeploymentComponent(
           componentType,
@@ -320,17 +343,20 @@ export async function transformToDeploymentPayload(
       );
     }
 
-    // Attach datasource connectors when the service accepts them and the user
-    // has enabled upload-from-source with at least one connector selected.
-    if (
-      deployOptions.accepts_datasource &&
-      formData.uploadFromSourceEnabled &&
-      formData.dataSources &&
-      formData.dataSources.length > 0
-    ) {
-      deploymentService.connectors = formData.dataSources.map(
-        (id): ConnectorRef => ({ id, type: "datasource" }),
+    // Attach connectors: remote models and/or datasource connectors
+    const connectors: ConnectorRef[] = [...modelConnectors];
+
+    if (shouldAttachConnectors(formData, deployOptions)) {
+      connectors.push(
+        ...(formData.dataSources ?? []).map((id): ConnectorRef => ({
+          id,
+          type: "datasource",
+        })),
       );
+    }
+
+    if (connectors.length > 0) {
+      deploymentService.connectors = connectors;
     }
 
     services.push(deploymentService);

@@ -18,8 +18,9 @@ import (
 
 // Getter builds the detail of one model.
 type Getter struct {
-	svcDepRepo   dbrepo.ServiceDependencyRepository
-	modelCatalog helpers.ModelCatalog
+	svcDepRepo      dbrepo.ServiceDependencyRepository
+	catalogProvider *catalog.CatalogProvider
+	modelCatalog    helpers.ModelCatalog
 	// gatewayPublicEndpoint is the URL consumers call models at, reported as the model's endpoint.
 	// Empty when it is not configured.
 	gatewayPublicEndpoint string
@@ -34,6 +35,7 @@ func New(
 ) *Getter {
 	return &Getter{
 		svcDepRepo:            svcDepRepo,
+		catalogProvider:       catalogProvider,
 		modelCatalog:          helpers.New(catalogProvider),
 		gatewayPublicEndpoint: gatewayPublicEndpoint,
 	}
@@ -93,7 +95,11 @@ func (g *Getter) applications(ctx context.Context, id uuid.UUID, depType dbmodel
 		}
 
 		seen[l.ApplicationID] = true
-		applications = append(applications, apimodels.ModelApplication{ID: l.ApplicationID.String(), Name: l.ApplicationName})
+		applications = append(applications, apimodels.ModelApplication{
+			ID:   l.ApplicationID.String(),
+			Name: l.ApplicationName,
+			Type: g.catalogProvider.ApplicationTypeName(l.ApplicationCatalogID, l.ApplicationDeploymentType),
+		})
 	}
 
 	slices.SortFunc(applications, func(a, b apimodels.ModelApplication) int {

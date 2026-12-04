@@ -101,6 +101,14 @@ export function usesExistingInstance(
   return config?.mode === "existing";
 }
 
+/** True when the user picked an already-deployed instance whose deployment type is remote. */
+export function isRemoteInstance(config: ComponentConfig | undefined): boolean {
+  return (
+    usesExistingInstance(config) &&
+    config?.instance?.deployment_type === "remote"
+  );
+}
+
 /**
  * Builds the deployment entry of a model component. The backend accepts two shapes:
  * an existing instance is `{component_type, instance_id}` alone (any other field is
@@ -169,6 +177,7 @@ export function withInstanceSelection(
       name: instance.name,
       model: instance.model,
       backend: instance.provider?.name ?? "",
+      deployment_type: instance.deployment_type,
     },
   };
 }

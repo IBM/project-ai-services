@@ -15,6 +15,7 @@ import (
 
 	"github.com/project-ai-services/ai-services/assets"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
+	dbmodels "github.com/project-ai-services/ai-services/internal/pkg/catalog/db/models"
 	dbrepo "github.com/project-ai-services/ai-services/internal/pkg/catalog/db/repository"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/models"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/profiles"
@@ -390,6 +391,23 @@ func (p *CatalogProvider) LoadService(id string) (*types.Service, error) {
 	}
 
 	return item.Service, nil
+}
+
+// ApplicationTypeName returns the catalog display name of an application, or catalogID when unknown.
+func (p *CatalogProvider) ApplicationTypeName(catalogID, deploymentType string) string {
+	if deploymentType == string(dbmodels.DeploymentTypeArchitectures) {
+		if arch, err := p.LoadArchitecture(catalogID); err == nil && arch.Name != "" {
+			return arch.Name
+		}
+
+		return catalogID
+	}
+
+	if svc, err := p.LoadService(catalogID); err == nil && svc.Name != "" {
+		return svc.Name
+	}
+
+	return catalogID
 }
 
 // LoadComponent loads a component by component type and ID from cache.

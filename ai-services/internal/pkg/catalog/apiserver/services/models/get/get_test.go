@@ -74,6 +74,14 @@ func TestGet_Local(t *testing.T) {
 	id, workerID := uuid.New(), uuid.New()
 	created := time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC)
 
+	provider := setupTestCatalogProvider(t)
+	arch, err := provider.LoadArchitecture("rag")
+	require.NoError(t, err)
+	svc, err := provider.LoadService("chat")
+	require.NoError(t, err)
+
+	archType, svcType := string(dbmodels.DeploymentTypeArchitectures), string(dbmodels.DeploymentTypeServices)
+
 	row := &dbrepo.ModelRow{
 		ID: id, DeploymentType: "local", Name: "granite-llm", ComponentType: "llm",
 		Provider: "vllm-spyre", Model: "ibm-granite/granite-3.3-8b-instruct",
@@ -84,17 +92,17 @@ func TestGet_Local(t *testing.T) {
 
 	deps := &mockSvcDepRepo{linked: map[dbmodels.DependencyType][]dbrepo.LinkedServiceRow{
 		dbmodels.DependencyTypeComponent: {
-			{ApplicationID: uuid.MustParse("22222222-2222-2222-2222-222222222222"), ApplicationName: "zeta-app"},
-			{ApplicationID: uuid.MustParse("11111111-1111-1111-1111-111111111111"), ApplicationName: "alpha-app"},
+			{ApplicationID: uuid.MustParse("22222222-2222-2222-2222-222222222222"), ApplicationName: "zeta-app", ApplicationCatalogID: "chat", ApplicationDeploymentType: svcType},
+			{ApplicationID: uuid.MustParse("11111111-1111-1111-1111-111111111111"), ApplicationName: "alpha-app", ApplicationCatalogID: "rag", ApplicationDeploymentType: archType},
 			// A second service of the same application must not list it twice.
-			{ApplicationID: uuid.MustParse("11111111-1111-1111-1111-111111111111"), ApplicationName: "alpha-app"},
+			{ApplicationID: uuid.MustParse("11111111-1111-1111-1111-111111111111"), ApplicationName: "alpha-app", ApplicationCatalogID: "rag", ApplicationDeploymentType: archType},
 		},
 	}, counts: map[dbmodels.DependencyType]map[uuid.UUID]int{
 		// Three services across two applications: the count is of distinct applications.
 		dbmodels.DependencyTypeComponent: {id: 2},
 	}}
 
-	got, err := newGetterWithGateway(t, deps, testGatewayEndpoint).Detail(context.Background(), row)
+	got, err := New(deps, provider, testGatewayEndpoint).Detail(context.Background(), row)
 	require.NoError(t, err)
 
 	assert.Equal(t, id.String(), got.ID)
@@ -109,8 +117,8 @@ func TestGet_Local(t *testing.T) {
 	assert.Equal(t, "Model running", got.Message)
 	assert.Equal(t, []apimodels.ModelEndpoint{{Type: "external", URL: testGatewayEndpoint}}, got.Endpoints)
 	assert.Equal(t, []apimodels.ModelApplication{
-		{ID: "11111111-1111-1111-1111-111111111111", Name: "alpha-app"},
-		{ID: "22222222-2222-2222-2222-222222222222", Name: "zeta-app"},
+		{ID: "11111111-1111-1111-1111-111111111111", Name: "alpha-app", Type: arch.Name},
+		{ID: "22222222-2222-2222-2222-222222222222", Name: "zeta-app", Type: svc.Name},
 	}, got.Applications, "one entry per application, sorted by name")
 	assert.Equal(t, 2, got.ConnectedServices, "two distinct applications, not three services")
 	assert.Equal(t, created, got.CreatedAt)
@@ -247,6 +255,58 @@ func TestGet_ApplicationsOrder(t *testing.T) {
 			require.NoError(t, err)
 
 			assert.Equal(t, tt.want, got.Applications)
+		})
+	}
+}
+
+// The application type is its catalog display name, or the catalog id when the entry is unknown.
+func TestGet_ApplicationType(t *testing.T) {
+	provider := setupTestCatalogProvider(t)
+
+	arch, err := provider.LoadArchitecture("rag")
+	require.NoError(t, err)
+	svc, err := provider.LoadService("chat")
+	require.NoError(t, err)
+
+	tests := []struct {
+		name   string
+		linked dbrepo.LinkedServiceRow
+		want   string
+	}{
+		{
+			name:   "architecture",
+			linked: dbrepo.LinkedServiceRow{ApplicationCatalogID: "rag", ApplicationDeploymentType: string(dbmodels.DeploymentTypeArchitectures)},
+			want:   arch.Name,
+		},
+		{
+			name:   "service",
+			linked: dbrepo.LinkedServiceRow{ApplicationCatalogID: "chat", ApplicationDeploymentType: string(dbmodels.DeploymentTypeServices)},
+			want:   svc.Name,
+		},
+		{
+			name:   "unknown architecture falls back to the catalog id",
+			linked: dbrepo.LinkedServiceRow{ApplicationCatalogID: "retired", ApplicationDeploymentType: string(dbmodels.DeploymentTypeArchitectures)},
+			want:   "retired",
+		},
+		{
+			name:   "unknown service falls back to the catalog id",
+			linked: dbrepo.LinkedServiceRow{ApplicationCatalogID: "retired", ApplicationDeploymentType: string(dbmodels.DeploymentTypeServices)},
+			want:   "retired",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.linked.ApplicationID = uuid.New()
+			tt.linked.ApplicationName = "app"
+			row := &dbrepo.ModelRow{ID: uuid.New(), DeploymentType: "remote", Provider: "watsonx", CreatedBy: "alice"}
+			deps := &mockSvcDepRepo{linked: map[dbmodels.DependencyType][]dbrepo.LinkedServiceRow{dbmodels.DependencyTypeConnector: {tt.linked}}}
+
+			got, err := newGetter(t, deps).Detail(context.Background(), row)
+			require.NoError(t, err)
+
+			require.Len(t, got.Applications, 1)
+			assert.Equal(t, tt.want, got.Applications[0].Type)
 		})
 	}
 }

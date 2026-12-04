@@ -489,17 +489,7 @@ func (s *DatasourceService) buildConnectedApplications(ctx context.Context, conn
 
 		syncDetails := s.fetchServiceSyncDetails(ctx, proxy, connectorID, baseURL)
 
-		// Resolve the type name from catalog metadata; fall back to catalog_id.
-		typeName := row.ApplicationCatalogID
-		if row.ApplicationDeploymentType == string(dbmodels.DeploymentTypeArchitectures) {
-			if arch, err := s.catalogProvider.LoadArchitecture(row.ApplicationCatalogID); err == nil {
-				typeName = arch.Name
-			}
-		} else {
-			if svc, err := s.catalogProvider.LoadService(row.ApplicationCatalogID); err == nil {
-				typeName = svc.Name
-			}
-		}
+		typeName := s.catalogProvider.ApplicationTypeName(row.ApplicationCatalogID, row.ApplicationDeploymentType)
 
 		item := apimodels.ConnectedApplicationItem{
 			ID:             row.ApplicationID.String(),

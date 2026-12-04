@@ -1,6 +1,7 @@
 import { api } from "@/api/axios";
 import { CONNECTORS_ENDPOINTS } from "@/constants/api-endpoints.constants";
 import { DEPLOYMENT_STATUS } from "@/constants/app.constants";
+import { normalizeApiPath } from "@/utils/apiPath";
 import type {
   ConnectorParamsSchema,
   ConnectorType,
@@ -9,6 +10,7 @@ import type {
   DataSourceConnectorApiResponse,
   DataSourceConnectorsListResponse,
   DataSourceDetailResponse,
+  DatasourceDataResponse,
   UpdateDataSourceAuthRequest,
 } from "@/types/api.types";
 import type { DataSourceConnectorRow } from "@/components/DataSourceConnectorsTable/types";
@@ -41,6 +43,7 @@ export async function fetchDataSourceConnectors(
   status?: string,
   search?: string,
   options?: { signal?: AbortSignal },
+  serviceType?: string,
 ): Promise<DataSourceConnectorsListResponse> {
   const params: Record<string, string | number> = {
     page,
@@ -52,6 +55,9 @@ export async function fetchDataSourceConnectors(
   if (search) {
     params.q = search;
   }
+  if (serviceType) {
+    params.service_type = serviceType;
+  }
   const res = await api.get<DataSourceConnectorsListResponse>(
     CONNECTORS_ENDPOINTS.LIST_CONNECTORS,
     { params, ...options },
@@ -59,9 +65,13 @@ export async function fetchDataSourceConnectors(
   return res.data;
 }
 
-export async function fetchAllDataSourceConnectors(
-  search?: string,
-): Promise<DataSourceConnectorApiResponse[]> {
+// Fetches every connector page; serviceType limits it to providers the catalog service supports
+export async function fetchAllDataSourceConnectors({
+  search,
+  serviceType,
+}: { search?: string; serviceType?: string } = {}): Promise<
+  DataSourceConnectorApiResponse[]
+> {
   let currentPage = 1;
   let hasNext = true;
   const allData: DataSourceConnectorApiResponse[] = [];
@@ -72,6 +82,8 @@ export async function fetchAllDataSourceConnectors(
       100,
       undefined,
       search,
+      undefined,
+      serviceType,
     );
     allData.push(...response.data);
     hasNext = response.pagination?.has_next ?? false;
@@ -79,6 +91,17 @@ export async function fetchAllDataSourceConnectors(
   }
 
   return allData;
+}
+
+// Loads the option list of a schema field from its x-datasource-data URL
+export async function fetchDatasourceData(
+  url: string,
+  options?: { signal?: AbortSignal },
+): Promise<DatasourceDataResponse> {
+  const res = await api.get<DatasourceDataResponse>(normalizeApiPath(url), {
+    ...options,
+  });
+  return res.data;
 }
 
 // ---------------------------------------------------------------------------
