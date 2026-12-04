@@ -36,6 +36,7 @@ type registerOptions struct {
 	deploymentType string
 	worker         string
 	rawParams      []string
+	apiKey         bool
 }
 
 func newRegisterCmd() *cobra.Command {
@@ -90,11 +91,12 @@ func registerExamples() string {
     --model ibm-granite/granite-embedding-125m-english \
     --profile standard
 
-  # Register a remote WatsonX LLM connector (API key is prompted securely based on provider)
+  # Register a remote WatsonX LLM connector (--api-key prompts for the key securely)
   ai-services model register prod-watsonx \
     --deployment-type remote \
     --type llm \
     --provider watsonx \
+    --api-key \
     --params api_base=https://us-south.ml.cloud.ibm.com,project_id=my-project-id \
     --model ibm/granite-4-h-small
 
@@ -103,14 +105,16 @@ func registerExamples() string {
     --deployment-type remote \
     --type llm \
     --provider watsonx \
+    --api-key \
     --params api_base=https://us-south.ml.cloud.ibm.com,project_id=my-project-id \
     --model ibm/granite-4-h-small
 
-  # Register a remote hosted vLLM connector
+  # Register a remote hosted vLLM connector (omit --api-key if the endpoint has no authentication)
   ai-services model register ext-vllm \
     --deployment-type remote \
     --type llm \
     --provider hosted_vllm \
+    --api-key \
     --params api_base=http://vllm.example.com:8000/v1 \
     --model ibm-granite/granite-3.3-8b-instruct`
 }
@@ -123,14 +127,11 @@ func initRegisterFlags(cmd *cobra.Command, opts *registerOptions) {
 	cmd.Flags().StringVar(&opts.deploymentType, "deployment-type", "", "Deployment type: local, remote (default: local or inferred from provider)")
 	cmd.Flags().StringVar(&opts.worker, "worker", "", "Target worker name to deploy to (optional, local models only)")
 	cmd.Flags().StringSliceVar(&opts.rawParams, "params", []string{}, "Inline key=value pairs for provider-specific config")
+	cmd.Flags().BoolVar(&opts.apiKey, "api-key", false, "Prompt for the provider API key (remote models only)")
 
 	_ = cmd.MarkFlagRequired("type")
 	_ = cmd.MarkFlagRequired("provider")
 	_ = cmd.MarkFlagRequired("model")
-}
-
-func providerRequiresAPIKey(provider string) bool {
-	return provider == catalogConstants.ConnectorProviderWatsonx
 }
 
 func runRegister(ctx context.Context, opts registerOptions, depType string) error {
@@ -189,12 +190,16 @@ func resolveDeploymentType(opts registerOptions) (string, error) {
 }
 
 // validateDeploymentFlags checks that the provider and the flags are valid for the resolved deployment type.
-// A local model needs a local provider; a remote model needs a remote provider and cannot take --profile or --worker.
+// A local model needs a local provider and cannot take --api-key.
+// A remote model needs a remote provider and cannot take --profile or --worker.
 func validateDeploymentFlags(depType string, opts registerOptions) error {
 	if depType == catalogClient.ModelDeploymentLocal {
 		if !isLocalProvider(opts.provider) {
 			return fmt.Errorf("provider '%s' is not supported for local deployment: must be one of %s, %s",
 				opts.provider, catalogConstants.ComponentProviderVLLMCPU, catalogConstants.ComponentProviderVLLMSpyre)
+		}
+		if opts.apiKey {
+			return errors.New("flag \"--api-key\" is not applicable for local models")
 		}
 
 		return nil
@@ -218,25 +223,21 @@ func validateDeploymentFlags(depType string, opts registerOptions) error {
 	return nil
 }
 
-func buildModelParams(depType string, parsedParams map[string]string, apiKey string) map[string]any {
+func buildModelParams(parsedParams map[string]string, apiKey string) map[string]any {
 	params := make(map[string]any, len(parsedParams))
 	for k, v := range parsedParams {
 		params[k] = v
 	}
 
 	if apiKey != "" {
-		if depType == catalogClient.ModelDeploymentRemote {
-			params[catalogConstants.ParamAPIKey] = apiKey
-		} else {
-			params["apiKey"] = apiKey
-		}
+		params[catalogConstants.ParamAPIKey] = apiKey
 	}
 
 	return params
 }
 
 // buildCreateModelRequest builds the request for an already validated deployment type.
-// It prompts for the API key last, so the user is not asked for a key on invalid input.
+// It prompts for the API key last, only when --api-key is set, so the user is not asked for a key on invalid input.
 func buildCreateModelRequest(opts registerOptions, depType string) (*catalogClient.CreateModelRequest, error) {
 	parsedParams, err := utils.ParseKeyValues(opts.rawParams)
 	if err != nil {
@@ -244,14 +245,14 @@ func buildCreateModelRequest(opts registerOptions, depType string) (*catalogClie
 	}
 
 	var apiKey string
-	if providerRequiresAPIKey(opts.provider) {
+	if opts.apiKey {
 		apiKey, err = promptAPIKey()
 		if err != nil {
 			return nil, err
 		}
 	}
 
-	params := buildModelParams(depType, parsedParams, apiKey)
+	params := buildModelParams(parsedParams, apiKey)
 
 	return &catalogClient.CreateModelRequest{
 		DeploymentType: depType,

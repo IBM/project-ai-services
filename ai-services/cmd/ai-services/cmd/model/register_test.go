@@ -117,6 +117,7 @@ func TestBuildCreateModelRequest_Remote(t *testing.T) {
 		model:          "ibm/granite-4-h-small",
 		deploymentType: "remote",
 		rawParams:      []string{"api_base=https://us-south.ml.cloud.ibm.com", "project_id=proj-123"},
+		apiKey:         true,
 	}
 
 	prompts := stubPromptAPIKey(t, "wx-key")
@@ -142,11 +143,12 @@ func TestBuildCreateModelRequest_NoPromptOnInvalidInput(t *testing.T) {
 	prompts := stubPromptAPIKey(t, "wx-key")
 
 	invalid := []registerOptions{
-		{provider: "watsonx", deploymentType: "remote", profile: "compact-4k"},
-		{provider: "watsonx", deploymentType: "remote", worker: "lpar-1"},
-		{provider: "watsonx", deploymentType: "local"},
-		{provider: "watsonx", deploymentType: "kubernetes"},
-		{provider: "watsonx", rawParams: []string{"no-equals-sign"}},
+		{provider: "watsonx", deploymentType: "remote", apiKey: true, profile: "compact-4k"},
+		{provider: "watsonx", deploymentType: "remote", apiKey: true, worker: "lpar-1"},
+		{provider: "watsonx", deploymentType: "local", apiKey: true},
+		{provider: "watsonx", deploymentType: "kubernetes", apiKey: true},
+		{provider: "watsonx", apiKey: true, rawParams: []string{"no-equals-sign"}},
+		{provider: "vllm-cpu", apiKey: true},
 	}
 	for _, opts := range invalid {
 		_, err := resolveAndBuild(opts)
@@ -156,13 +158,56 @@ func TestBuildCreateModelRequest_NoPromptOnInvalidInput(t *testing.T) {
 	assert.Zero(t, *prompts, "the API key must not be prompted when validation fails")
 }
 
-func TestBuildCreateModelRequest_NoPromptForProviderWithoutKey(t *testing.T) {
-	prompts := stubPromptAPIKey(t, "unused")
+func TestBuildCreateModelRequest_APIKeyFlag(t *testing.T) {
+	t.Run("hosted_vllm without --api-key does not prompt", func(t *testing.T) {
+		prompts := stubPromptAPIKey(t, "unused")
 
-	_, err := resolveAndBuild(registerOptions{provider: "hosted_vllm"})
-	require.NoError(t, err)
+		req, err := resolveAndBuild(registerOptions{provider: "hosted_vllm"})
+		require.NoError(t, err)
 
-	assert.Zero(t, *prompts)
+		assert.Zero(t, *prompts)
+		assert.NotContains(t, req.Params, "api_key")
+	})
+
+	t.Run("hosted_vllm with --api-key prompts and sends the key", func(t *testing.T) {
+		prompts := stubPromptAPIKey(t, "vllm-key")
+
+		req, err := resolveAndBuild(registerOptions{provider: "hosted_vllm", apiKey: true})
+		require.NoError(t, err)
+
+		assert.Equal(t, 1, *prompts)
+		assert.Equal(t, "vllm-key", req.Params["api_key"])
+	})
+
+	t.Run("watsonx without --api-key does not prompt", func(t *testing.T) {
+		prompts := stubPromptAPIKey(t, "unused")
+
+		req, err := resolveAndBuild(registerOptions{provider: "watsonx"})
+		require.NoError(t, err)
+
+		assert.Zero(t, *prompts)
+		assert.NotContains(t, req.Params, "api_key")
+	})
+
+	t.Run("local model with --api-key is rejected before prompting", func(t *testing.T) {
+		prompts := stubPromptAPIKey(t, "unused")
+
+		_, err := resolveAndBuild(registerOptions{provider: "vllm-spyre", apiKey: true})
+		require.Error(t, err)
+
+		assert.Contains(t, err.Error(), `flag "--api-key" is not applicable for local models`)
+		assert.Zero(t, *prompts)
+	})
+
+	t.Run("prompt failure is returned", func(t *testing.T) {
+		orig := promptAPIKey
+		promptAPIKey = func() (string, error) { return "", errors.New("API key must not be empty") }
+		t.Cleanup(func() { promptAPIKey = orig })
+
+		_, err := resolveAndBuild(registerOptions{provider: "watsonx", apiKey: true})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "API key must not be empty")
+	})
 }
 
 func TestBuildCreateModelRequest_Remote_Inference(t *testing.T) {
@@ -174,6 +219,7 @@ func TestBuildCreateModelRequest_Remote_Inference(t *testing.T) {
 		componentType: "llm",
 		provider:      "watsonx",
 		model:         "ibm/granite-4-h-small",
+		apiKey:        true,
 	}
 	reqWx, err := resolveAndBuild(optsWx)
 	require.NoError(t, err)
@@ -242,6 +288,7 @@ func TestBuildCreateModelRequest_Remote_InvalidFlags(t *testing.T) {
 		model:          "ibm/granite-4-h-small",
 		deploymentType: "remote",
 		profile:        "compact-4k",
+		apiKey:         true,
 	}
 	_, err := resolveAndBuild(opts1)
 	require.Error(t, err)
@@ -255,6 +302,7 @@ func TestBuildCreateModelRequest_Remote_InvalidFlags(t *testing.T) {
 		model:          "ibm/granite-4-h-small",
 		deploymentType: "remote",
 		worker:         "lpar-1",
+		apiKey:         true,
 	}
 	_, err = resolveAndBuild(opts2)
 	require.Error(t, err)
@@ -281,6 +329,7 @@ func TestBuildCreateModelRequest_InvalidParamsFormat(t *testing.T) {
 		provider:      "watsonx",
 		model:         "ibm/granite-4-h-small",
 		rawParams:     []string{"no-equals-sign"},
+		apiKey:        true,
 	}
 	_, err := resolveAndBuild(opts)
 	require.Error(t, err)
@@ -495,6 +544,7 @@ func TestRunRegister_Remote_Success(t *testing.T) {
 		model:          "ibm/granite-4-h-small",
 		deploymentType: "remote",
 		rawParams:      []string{"api_base=https://us-south.ml.cloud.ibm.com", "project_id=p1"},
+		apiKey:         true,
 	}
 
 	err := runRegister(context.Background(), opts, "remote")
@@ -571,15 +621,9 @@ func TestNewRegisterCmd(t *testing.T) {
 	assert.NotNil(t, cmd.Flag("profile"))
 	assert.NotNil(t, cmd.Flag("deployment-type"))
 	assert.NotNil(t, cmd.Flag("worker"))
-	assert.Nil(t, cmd.Flag("api-key"))
+	require.NotNil(t, cmd.Flag("api-key"))
+	assert.Equal(t, "bool", cmd.Flag("api-key").Value.Type())
 	assert.NotNil(t, cmd.Flag("params"))
-}
-
-func TestProviderRequiresAPIKey(t *testing.T) {
-	assert.True(t, providerRequiresAPIKey("watsonx"))
-	assert.False(t, providerRequiresAPIKey("vllm-spyre"))
-	assert.False(t, providerRequiresAPIKey("vllm-cpu"))
-	assert.False(t, providerRequiresAPIKey("hosted_vllm"))
 }
 
 func TestModelCmd_HasRegister(t *testing.T) {
