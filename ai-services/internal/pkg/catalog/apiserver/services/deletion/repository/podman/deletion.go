@@ -124,8 +124,6 @@ func (s *PodmanDeletion) unregisterServiceRoutes(ctx context.Context, proxyManag
 // Pods of every service are deleted before any volume is, because services of one application can
 // share volumes (e.g. model key volumes). Deleting a volume while a pod of another service still
 // mounts it fails with "volume is being used".
-//
-//nolint:cyclop // Function complexity is acceptable for deletion orchestration
 func (s *PodmanDeletion) deleteServices(ctx context.Context, services []models.Service, keepData bool, proxyManager proxy.ProxyManager) []string {
 	var errorMessages []string
 	forceDelete := true
@@ -172,6 +170,14 @@ func (s *PodmanDeletion) deleteServices(ctx context.Context, services []models.S
 	}
 
 	// Phase 2: volumes and DB records, now that no pod of the application mounts a shared volume.
+	return append(errorMessages, s.deleteVolumesAndRecords(ctx, deleted, keepData)...)
+}
+
+// deleteVolumesAndRecords deletes the volumes (unless keepData) and DB records of services whose
+// pods have already been deleted, and returns any error messages. A service with an error is kept.
+func (s *PodmanDeletion) deleteVolumesAndRecords(ctx context.Context, deleted []podsDeleted, keepData bool) []string {
+	var errorMessages []string
+
 	for _, d := range deleted {
 		svc := d.svc
 		hasDeletionErrors := d.hasErrors
