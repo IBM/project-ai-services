@@ -14,6 +14,7 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/proxy"
 	"github.com/project-ai-services/ai-services/internal/pkg/runtime"
 	remoteruntime "github.com/project-ai-services/ai-services/internal/pkg/runtime/remote"
+	runtimeTypes "github.com/project-ai-services/ai-services/internal/pkg/runtime/types"
 )
 
 // PodmanDeletion handles application deletion operations.
@@ -23,6 +24,13 @@ type PodmanDeletion struct {
 	serviceRepo           dbrepo.ServiceRepository
 	componentRepo         dbrepo.ComponentRepository
 	serviceDependencyRepo dbrepo.ServiceDependencyRepository
+}
+
+// podsDeleted holds a service whose pods have been deleted and which still needs its volumes and DB record removed.
+type podsDeleted struct {
+	svc       models.Service
+	pods      []runtimeTypes.Pod
+	hasErrors bool
 }
 
 // NewPodmanDeletion creates a new deletion service instance.
@@ -113,11 +121,15 @@ func (s *PodmanDeletion) unregisterServiceRoutes(ctx context.Context, proxyManag
 
 // deleteServices deletes all services (pods + DB records) and returns any error messages.
 //
-//nolint:cyclop // Function complexity is acceptable for deletion orchestration
+// Pods of every service are deleted before any volume is, because services of one application can
+// share volumes (e.g. model key volumes). Deleting a volume while a pod of another service still
+// mounts it fails with "volume is being used".
 func (s *PodmanDeletion) deleteServices(ctx context.Context, services []models.Service, keepData bool, proxyManager proxy.ProxyManager) []string {
 	var errorMessages []string
 	forceDelete := true
+	var deleted []podsDeleted
 
+	// Phase 1: routes, secrets and pods of all services.
 	for _, svc := range services {
 		// List service pods
 		pods, err := s.rt.ListPods(ctx, map[string][]string{
@@ -154,9 +166,25 @@ func (s *PodmanDeletion) deleteServices(ctx context.Context, services []models.S
 			_ = catalogutils.UpdateServiceStatus(ctx, s.serviceRepo, svc.ID, models.ServiceStatusError, fmt.Sprintf("failed to delete %d pod(s)", len(podErrors)))
 		}
 
-		// Delete volumes only after pods are deleted and only when keepData is false.
+		deleted = append(deleted, podsDeleted{svc: svc, pods: pods, hasErrors: hasDeletionErrors})
+	}
+
+	// Phase 2: volumes and DB records, now that no pod of the application mounts a shared volume.
+	return append(errorMessages, s.deleteVolumesAndRecords(ctx, deleted, keepData)...)
+}
+
+// deleteVolumesAndRecords deletes the volumes (unless keepData) and DB records of services whose
+// pods have already been deleted, and returns any error messages. A service with an error is kept.
+func (s *PodmanDeletion) deleteVolumesAndRecords(ctx context.Context, deleted []podsDeleted, keepData bool) []string {
+	var errorMessages []string
+
+	for _, d := range deleted {
+		svc := d.svc
+		hasDeletionErrors := d.hasErrors
+
+		// Delete volumes only when keepData is false.
 		if !keepData {
-			volumeErrors := podmanutils.DeleteVolumesFromPods(ctx, s.rt, pods, "service", svc.ID)
+			volumeErrors := podmanutils.DeleteVolumesFromPods(ctx, s.rt, d.pods, "service", svc.ID)
 			if len(volumeErrors) > 0 {
 				hasDeletionErrors = true
 				errorMessages = append(errorMessages, volumeErrors...)

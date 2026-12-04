@@ -11,12 +11,6 @@
   margin-bottom: $spacing-06;
 }
 
-.errorNotification {
-  // Sits at the top; spacing below it separates it from the info notification
-  max-width: 100%;
-  margin-bottom: $spacing-05;
-}
-
 .warningText {
   @include type-style("body-long-01");
   margin: 0 0 $spacing-06;

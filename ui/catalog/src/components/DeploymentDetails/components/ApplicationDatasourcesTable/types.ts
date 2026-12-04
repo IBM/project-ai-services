@@ -22,25 +22,19 @@ export interface ApplicationDatasourceRow {
   [path: string]: string;
 }
 
-export interface AppState extends BaseTableState<ApplicationDatasourceRow> {
-  /** Error message shown inside the Remove modal */
-  modalDeleteError: string;
-}
+export type AppState = BaseTableState<ApplicationDatasourceRow>;
 
 export const ACTION_TYPES = {
   FETCH_DATASOURCES_SUCCESS: "FETCH_DATASOURCES_SUCCESS",
-  SET_MODAL_DELETE_ERROR: "SET_MODAL_DELETE_ERROR",
 } as const;
 
-export type AppAction =
-  | {
-      type: typeof ACTION_TYPES.FETCH_DATASOURCES_SUCCESS;
-      payload: {
-        rows: ApplicationDatasourceRow[];
-        total: number;
-      };
-    }
-  | { type: typeof ACTION_TYPES.SET_MODAL_DELETE_ERROR; payload: string };
+export type AppAction = {
+  type: typeof ACTION_TYPES.FETCH_DATASOURCES_SUCCESS;
+  payload: {
+    rows: ApplicationDatasourceRow[];
+    total: number;
+  };
+};
 
 const ACTIONS_HEADER: DataTableHeader = { header: "", key: "actions" };
 
@@ -71,7 +65,6 @@ export function buildDefaultVisibleColumns(
 }
 
 export const INITIAL_STATE: AppState = {
-  modalDeleteError: "",
   search: "",
   page: 1,
   pageSize: 20,
@@ -107,8 +100,6 @@ function ownCases(state: AppState, action: AppAction): AppState {
         totalItems: action.payload.total,
         fetchError: null,
       };
-    case ACTION_TYPES.SET_MODAL_DELETE_ERROR:
-      return { ...state, modalDeleteError: action.payload };
     default:
       return state;
   }

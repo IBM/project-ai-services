@@ -17,6 +17,7 @@ func ModelCmd() *cobra.Command {
 		},
 	}
 
+	cmd.AddCommand(newRegisterCmd())
 	cmd.AddCommand(newInfoCmd())
 	cmd.AddCommand(newDeleteCmd())
 	cmd.AddCommand(newPsCmd())

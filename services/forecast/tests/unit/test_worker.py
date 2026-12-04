@@ -30,6 +30,7 @@ pytestmark = pytest.mark.unit
 CONNECTOR_ID = UUID("c9e66790-7425-40de-944b-e07fc1f90ae7")
 JOB = TrainingJob(
     job_id=7,
+    model_version=3,
     connector_id=CONNECTOR_ID,
     source_table="ORDERS",
     target_column="LATE",
@@ -93,7 +94,7 @@ def test_run_writes_a_complete_forecaster_that_answers_like_autogluon(volumes, t
     assert sorted(p.name for p in published.iterdir()) == ["1", "config.pbtxt"]
 
     config = (published / "config.pbtxt").read_text()
-    assert f'name: "fc_{CONNECTOR_ID}_7"' in config and 'backend: "onnxruntime"' in config
+    assert f'name: "fc_{CONNECTOR_ID}_3"' in config and 'backend: "onnxruntime"' in config
 
     session = ort.InferenceSession(str(published / "1" / "model.onnx"))
     assert [i.name for i in session.get_inputs()] == ["REGION", "QUANTITY", "PRICE"]
@@ -359,6 +360,7 @@ def test_columns_are_trained_under_the_spelling_of_the_configuration(volumes):
     # The loader writes the table's spelling (IBM i: upper case); the user may have typed another.
     job = TrainingJob(
         job_id=7,
+        model_version=3,
         connector_id=CONNECTOR_ID,
         source_table="ORDERS",
         target_column="late",

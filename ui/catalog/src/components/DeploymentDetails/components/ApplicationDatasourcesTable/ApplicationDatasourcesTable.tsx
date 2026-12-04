@@ -265,7 +265,6 @@ const ApplicationDatasourcesTable = ({
     }
 
     dispatch({ type: "SHARED_SET_DELETING", payload: true });
-    dispatch({ type: ACTION_TYPES.SET_MODAL_DELETE_ERROR, payload: "" });
 
     try {
       await removeApplicationDatasource(applicationId, state.selectedRowId);
@@ -275,7 +274,12 @@ const ApplicationDatasourcesTable = ({
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : "Failed to remove data source";
-      dispatch({ type: ACTION_TYPES.SET_MODAL_DELETE_ERROR, payload: msg });
+      const name =
+        state.rowsData.find((r) => r.id === state.selectedRowId)?.name ?? "";
+      dispatch({
+        type: "SHARED_SHOW_ERROR",
+        payload: { message: msg, rowName: name },
+      });
     } finally {
       dispatch({ type: "SHARED_SET_DELETING", payload: false });
     }
@@ -341,6 +345,12 @@ const ApplicationDatasourcesTable = ({
 
   const visibleHeaders = getVisibleHeaders(headers, state.visibleColumns);
 
+  const selectedRow = state.rowsData.find((r) => r.id === state.selectedRowId);
+  // Keep the last selected name so the modal text doesn't blank out while it closes
+  const selectedNameSnapshot = useRef("");
+  if (selectedRow) selectedNameSnapshot.current = selectedRow.name;
+  const selectedItemName = selectedRow?.name ?? selectedNameSnapshot.current;
+
   // Show the full skeleton only on the very first load
   const showSkeleton = state.isLoading && !hasEverLoadedRef.current;
 
@@ -353,7 +363,7 @@ const ApplicationDatasourcesTable = ({
         deleteErrorMessage={state.deleteErrorMessage}
         entityLabel="data source"
         onDeleteErrorClose={() => dispatch({ type: "SHARED_HIDE_ERROR" })}
-        onDeleteErrorRetry={handleRemove}
+        onDeleteErrorRetry={() => dispatch({ type: "SHARED_RETRY_DELETE" })}
         exportToastOpen={state.exportToastOpen}
         exportToastKind={state.exportToastKind}
         exportToastMessage={state.exportToastMessage}
@@ -578,14 +588,10 @@ const ApplicationDatasourcesTable = ({
             <DeleteConfirmNameModal
               isOpen={state.isDeleteDialogOpen}
               isDeleting={state.isDeleting}
-              itemName={
-                state.rowsData.find((r) => r.id === state.selectedRowId)
-                  ?.name ?? ""
-              }
+              itemName={selectedItemName}
               modalHeading="Remove data source"
               primaryButtonLabel="Remove"
               primaryButtonLoadingLabel="Removing..."
-              errorNotificationTitle="Removal failed:"
               showInfoNotification
               warningText="Disconnecting this data source will remove it from this service and permanently delete its indexed data from this service's vector store. Syncing and ingestion will continue for any other services still connected to this data source."
               confirmValue={state.confirmValue}
@@ -595,15 +601,8 @@ const ApplicationDatasourcesTable = ({
                   payload: value,
                 })
               }
-              errorMessage={state.modalDeleteError}
               onConfirm={() => void handleRemove()}
-              onClose={() => {
-                dispatch({ type: "SHARED_CLOSE_DELETE_DIALOG" });
-                dispatch({
-                  type: ACTION_TYPES.SET_MODAL_DELETE_ERROR,
-                  payload: "",
-                });
-              }}
+              onClose={() => dispatch({ type: "SHARED_CLOSE_DELETE_DIALOG" })}
             />
 
             {/* Export modal */}

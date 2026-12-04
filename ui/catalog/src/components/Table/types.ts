@@ -75,6 +75,8 @@ export type SharedTableAction =
       payload: { message: string; rowName?: string };
     }
   | { type: "SHARED_HIDE_ERROR" }
+  /** Dismiss the error toast and reopen the delete dialog for the same row, if it still exists. */
+  | { type: "SHARED_RETRY_DELETE" }
   | { type: "SHARED_OPEN_EXPORT_DIALOG" }
   | { type: "SHARED_CLOSE_EXPORT_DIALOG" }
   | { type: "SHARED_SET_CSV_FILENAME"; payload: string }

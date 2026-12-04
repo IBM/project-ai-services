@@ -12,7 +12,7 @@ import pytest
 
 from forecast.settings import settings
 from forecast.triton_client import triton
-from forecast.triton_client.triton import TritonLoadError, load_model, unload_model
+from forecast.triton_client.triton import TritonLoadError, load_model, unload_and_wait, unload_model
 
 pytestmark = pytest.mark.unit
 

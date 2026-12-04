@@ -3,7 +3,7 @@ The API's database access for a training run, with the API's role.
 
 Neither the data loader nor the training worker has database access. Everything about a run belongs to
 the API: the status of the job and of the connector, the timestamps, what the loader reads (the API puts
-it in a file) and ``jobs.result`` and ``jobs.message`` (which the API copies from the files that the
+it in a file) and ``jobs.training_metrics`` and ``jobs.message`` (which the API copies from the files that the
 loader and the worker wrote, see forecast.utils.job_files), the number of attempts and the
 ``forecasters`` row.
 
@@ -15,11 +15,11 @@ from datetime import datetime, timezone
 from typing import Optional
 from uuid import UUID
 
-from sqlalchemy import insert, null, select, update
+from sqlalchemy import delete, func, insert, null, select, update
 from sqlalchemy.orm import Session
 
 from forecast.db.connection import get_db_session
-from forecast.db.models import Connector, ConnectorStatus, Forecaster, Job, JobStatus, TrainingConfig
+from forecast.db.models import Connector, ConnectorStatus, Forecaster, ForecasterStatus, Job, JobStatus, TrainingConfig
 from forecast.errors import PermanentFailure
 from forecast.utils.job_files import LoadJob, TrainingJob
 from forecast.utils.names import forecaster_name
@@ -29,6 +29,22 @@ _INTERRUPTED = "The API stopped before the job finished."
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def next_version(connector_id: UUID | str, session: Optional[Session] = None) -> int:
+    """The version after the connector's newest forecaster, ``retiring`` ones included. 1 for the first.
+
+    The version counts the forecasters that were published, not the jobs: a job that fails or is skipped
+    does not use one up. Only one training runs at a time and retention keeps the newest forecaster, so
+    the number cannot repeat. The primary key of ``forecasters`` is the last guard.
+
+    Without ``session`` it runs in a transaction of its own, like the other functions of this module.
+    """
+    if session is None:
+        with get_db_session() as own_session:
+            return next_version(connector_id, own_session)
+    newest = session.scalar(select(func.max(Forecaster.version)).where(Forecaster.connector_id == connector_id))
+    return (newest or 0) + 1
 
 
 def start_job(connector_id: UUID | str) -> int:
@@ -104,6 +120,7 @@ def read_training_job(job_id: int) -> TrainingJob:
             raise PermanentFailure(f"Connector {connector_id} has no training configuration")
         return TrainingJob(
             job_id=job_id,
+            model_version=next_version(connector_id, session),
             connector_id=connector_id,
             source_table=config.source_table,
             target_column=config.target_column,
@@ -112,15 +129,15 @@ def read_training_job(job_id: int) -> TrainingJob:
 
 
 def start_attempt(job_id: int) -> None:
-    """Empty jobs.message and jobs.result, so that an attempt does not keep what the one before it left."""
+    """Empty jobs.message and jobs.training_metrics, so that an attempt does not keep what the one before it left."""
     with get_db_session() as session:
-        session.execute(update(Job).where(Job.seq == job_id).values(message=None, result=null()))
+        session.execute(update(Job).where(Job.seq == job_id).values(message=None, training_metrics=null()))
 
 
-def set_result(job_id: int, result: dict) -> None:
-    """Replace jobs.result with what the worker reported. ``attempts`` is added when the job ends."""
+def set_training_metrics(job_id: int, result: dict) -> None:
+    """Replace jobs.training_metrics with what the worker reported. ``attempts`` is added when the job ends."""
     with get_db_session() as session:
-        session.execute(update(Job).where(Job.seq == job_id).values(result=result))
+        session.execute(update(Job).where(Job.seq == job_id).values(training_metrics=result))
 
 
 def set_message(job_id: int, message: Optional[str]) -> None:
@@ -130,36 +147,49 @@ def set_message(job_id: int, message: Optional[str]) -> None:
 
 
 def _finish(session: Session, job: Job, status: JobStatus, message: Optional[str], attempts: int) -> Optional[Connector]:
-    # The API copied the worker's result into jobs.result. Readers tolerate missing keys.
-    job.result = {**(job.result or {}), "attempts": attempts}
+    # The API copied the worker's result into jobs.training_metrics. Readers tolerate missing keys.
+    # The algorithm belongs to the forecaster's metrics, so the job does not keep it.
+    metrics = {key: value for key, value in (job.training_metrics or {}).items() if key != "algorithm"}
+    job.training_metrics = {**metrics, "attempts": attempts}
     job.status = status
     job.message = message
     job.finished_at = _now()
-    return session.get(Connector, job.connector_id) if job.connector_id else None
+    connector = session.get(Connector, job.connector_id) if job.connector_id else None
+    if connector is not None:
+        # Counted here, not from the jobs table: run history deletes old jobs, the counts only grow.
+        if status == JobStatus.COMPLETED:
+            connector.jobs_completed = (connector.jobs_completed or 0) + 1
+        else:
+            connector.jobs_failed = (connector.jobs_failed or 0) + 1
+    return connector
 
 
-def mark_completed(job_id: int, attempts: int) -> None:
-    """Record the forecaster that the job trained, then set the job COMPLETED and its connector TRAINED.
+def mark_completed(job_id: int, version: int, attempts: int) -> None:
+    """Record the forecaster ``version`` that the job published, then set the job COMPLETED and its connector TRAINED.
 
     Raises:
         sqlalchemy.exc.IntegrityError: the forecaster is already recorded.
     """
     with get_db_session() as session:
         job = session.get(Job, job_id)
-        result = job.result or {}
-        # The shape of the API's samples: the validation metric (the worker calls it validation_metric), its score,
-        # the score on the held-out test rows and the training time. A key that the result lacks is left out.
+        result = job.training_metrics or {}
+        # The shape of the API's samples: the algorithm, the validation metric, its score, the score on the
+        # held-out test rows and the training time. A key that the result lacks is left out.
         wanted = {
-            "metric": "validation_metric",
+            "algorithm": "algorithm",
+            "validation_metric": "validation_metric",
             "validation_score": "validation_score",
             "test_score": "test_score",
             "training_seconds": "training_seconds",
         }
+        # The version that this job published, so the run history says which forecaster a job produced.
+        job.training_metrics = {**result, "model_version": version}
         session.add(
             Forecaster(
                 connector_id=job.connector_id,
                 job_id=job_id,
-                version=job_id,
+                version=version,
+                status=ForecasterStatus.READY,
                 metrics={name: result[key] for name, key in wanted.items() if key in result},
             )
         )
@@ -168,6 +198,59 @@ def mark_completed(job_id: int, attempts: int) -> None:
             connector.status = ConnectorStatus.TRAINED
             connector.message = None
             connector.last_trained_at = job.finished_at
+
+
+def mark_retiring(connector_id: UUID | str, keep: int) -> list[int]:
+    """Mark the ``ready`` forecasters of the connector beyond the newest ``keep`` as ``retiring``.
+
+    Returns the versions of every ``retiring`` forecaster of the connector, oldest first: the ones just
+    marked and any that an earlier retention left behind. Versions only grow, so the oldest forecaster has
+    the lowest version.
+    """
+    with get_db_session() as session:
+        excess = (
+            select(Forecaster.version)
+            .where(Forecaster.connector_id == connector_id, Forecaster.status == ForecasterStatus.READY)
+            .order_by(Forecaster.version.desc())
+            .offset(keep)
+        )
+        session.execute(
+            update(Forecaster)
+            .where(Forecaster.connector_id == connector_id, Forecaster.version.in_(excess))
+            .values(status=ForecasterStatus.RETIRING)
+        )
+        return list(
+            session.scalars(
+                select(Forecaster.version)
+                .where(Forecaster.connector_id == connector_id, Forecaster.status == ForecasterStatus.RETIRING)
+                .order_by(Forecaster.version.asc())
+            ).all()
+        )
+
+
+def delete_forecaster(connector_id: UUID | str, version: int) -> None:
+    """Delete the row of a forecaster that is unloaded from Triton and whose directory is removed."""
+    with get_db_session() as session:
+        session.execute(
+            delete(Forecaster).where(Forecaster.connector_id == connector_id, Forecaster.version == version)
+        )
+
+
+def evict_jobs(connector_id: UUID | str, keep: int) -> int:
+    """Delete the finished jobs of the connector beyond the newest ``keep``, and return how many went.
+
+    Only ``COMPLETED`` and ``FAILED`` jobs are evicted: a ``RUNNING`` job is never deleted. A forecaster
+    keeps its row, because ``forecasters.job_id`` is set to NULL.
+    """
+    with get_db_session() as session:
+        excess = (
+            select(Job.seq)
+            .where(Job.connector_id == connector_id, Job.status.in_([JobStatus.COMPLETED, JobStatus.FAILED]))
+            .order_by(Job.seq.desc())
+            .offset(keep)
+        )
+        result = session.execute(delete(Job).where(Job.seq.in_(excess)))
+        return result.rowcount
 
 
 def mark_failed(job_id: int, message: str, attempts: int) -> None:
@@ -198,7 +281,11 @@ def fail_unfinished_jobs() -> list[int]:
             session.execute(
                 update(Connector)
                 .where(Connector.id.in_(connector_ids), Connector.status == ConnectorStatus.TRAINING)
-                .values(status=ConnectorStatus.FAILED, message=_INTERRUPTED)
+                .values(
+                    status=ConnectorStatus.FAILED,
+                    message=_INTERRUPTED,
+                    jobs_failed=Connector.jobs_failed + 1,
+                )
             )
         return [seq for seq, _ in rows]
 

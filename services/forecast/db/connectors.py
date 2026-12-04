@@ -14,7 +14,7 @@ from sqlalchemy import Select, exists, func, select, text, update
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
-from forecast.db.models import Connector, ConnectorStatus, Forecaster, Job, TrainingConfig
+from forecast.db.models import Connector, ConnectorStatus, Forecaster, ForecasterStatus, Job, TrainingConfig
 
 
 @dataclass(frozen=True)
@@ -43,6 +43,9 @@ class ConnectorRow(ConnectorListRow):
     schedule: Optional[str]
     # Columns the forecast API validates rows against; None without a training_configs row.
     input_columns: Optional[list[str]] = None
+    # Every job that finished, kept when run history deletes job rows.
+    jobs_completed: int = 0
+    jobs_failed: int = 0
 
 
 @dataclass(frozen=True)
@@ -61,10 +64,10 @@ class JobRow:
     seq: int
     status: str
     message: Optional[str]
-    result: Optional[dict[str, Any]]
-    created_at: datetime
+    training_metrics: Optional[dict[str, Any]]
     started_at: Optional[datetime]
     finished_at: Optional[datetime]
+    updated_at: datetime
 
 
 # A lock that a stuck transaction holds fails after this time instead of blocking forever.
@@ -204,6 +207,8 @@ def _connector_select() -> Select:
         TrainingConfig.target_column,
         TrainingConfig.input_columns,
         TrainingConfig.schedule,
+        Connector.jobs_completed,
+        Connector.jobs_failed,
     ).outerjoin(TrainingConfig, TrainingConfig.connector_id == Connector.id)
 
 
@@ -239,17 +244,6 @@ def update_connector(
     session.execute(stmt)
 
 
-def list_ready_versions(session: Session, connector_id: str) -> list[int]:
-    """Return the versions of the connector forecasters that are loaded into Triton, newest first."""
-    cid_uuid = _as_uuid(connector_id)
-    stmt = (
-        select(Forecaster.version)
-        .where(Forecaster.connector_id == cid_uuid)
-        .order_by(Forecaster.version.desc())
-    )
-    return list(session.scalars(stmt).all())
-
-
 def _forecaster_select() -> Select:
     """Select the version, metrics and creation time of forecasters."""
     return select(Forecaster.version, Forecaster.metrics, Forecaster.created_at)
@@ -260,7 +254,7 @@ def list_forecasters(session: Session, connector_id: str) -> list[ForecasterRow]
     cid_uuid = _as_uuid(connector_id)
     stmt = (
         _forecaster_select()
-        .where(Forecaster.connector_id == cid_uuid)
+        .where(Forecaster.connector_id == cid_uuid, Forecaster.status == ForecasterStatus.READY)
         .order_by(Forecaster.version.desc())
     )
     rows = session.execute(stmt).mappings().all()
@@ -271,7 +265,9 @@ def get_forecaster(session: Session, connector_id: str, version: int) -> Optiona
     """Return one forecaster of a connector by version."""
     cid_uuid = _as_uuid(connector_id)
     stmt = _forecaster_select().where(
-        Forecaster.connector_id == cid_uuid, Forecaster.version == version
+        Forecaster.connector_id == cid_uuid,
+        Forecaster.version == version,
+        Forecaster.status == ForecasterStatus.READY,
     )
     row = session.execute(stmt).mappings().first()
     return ForecasterRow(**row) if row is not None else None
@@ -282,7 +278,7 @@ def get_newest_forecaster(session: Session, connector_id: str) -> Optional[Forec
     cid_uuid = _as_uuid(connector_id)
     stmt = (
         _forecaster_select()
-        .where(Forecaster.connector_id == cid_uuid)
+        .where(Forecaster.connector_id == cid_uuid, Forecaster.status == ForecasterStatus.READY)
         .order_by(Forecaster.version.desc())
         .limit(1)
     )
@@ -298,10 +294,10 @@ def list_jobs(session: Session, connector_id: str) -> list[JobRow]:
             Job.seq,
             Job.status,
             Job.message,
-            Job.result,
-            Job.created_at,
+            Job.training_metrics,
             Job.started_at,
             Job.finished_at,
+            Job.updated_at,
         )
         .where(Job.connector_id == cid_uuid)
         .order_by(Job.seq.desc())
