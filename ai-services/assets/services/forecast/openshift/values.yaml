@@ -6,11 +6,11 @@ forecast:
   dbEncryptionKey: ""
   resources:
     requests:
-      cpu: "to be provided by DEV"
-      memory: "to be provided by DEV"
+      cpu: "8"
+      memory: "12Gi"
     limits:
-      cpu: "to be provided by DEV"
-      memory: "to be provided by DEV"
+      cpu: "8"
+      memory: "12Gi"
 
 postgres:
   image: icr.io/ai-services-cicd/postgres:18-8
