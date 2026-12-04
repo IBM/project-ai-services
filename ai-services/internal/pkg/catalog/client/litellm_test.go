@@ -5,7 +5,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/go-resty/resty/v2"
 )
@@ -181,37 +184,87 @@ func TestDeregisterModel(t *testing.T) {
 }
 
 func TestRegisterPassThrough(t *testing.T) {
+	const endpointID = "ep-1"
+
+	present := `{"endpoints":[{"id":"other"},{"id":"` + endpointID + `"}]}`
+	missing := `{"endpoints":[{"id":"other"}]}`
+
 	tests := []struct {
-		name         string
-		statusCode   int
-		responseBody string
+		name       string
+		postStatus int
+		// getResponses is the response body of each successive GET; the last one repeats.
+		getResponses []string
+		getStatus    int
 		wantErr      bool
+		wantPosts    int
 	}{
 		{
-			name:         "success 200",
-			statusCode:   http.StatusOK,
-			responseBody: `{"status":"success"}`,
-			wantErr:      false,
+			name:         "created and read back",
+			postStatus:   http.StatusOK,
+			getResponses: []string{present},
+			getStatus:    http.StatusOK,
+			wantPosts:    1,
 		},
 		{
-			name:         "error 500",
-			statusCode:   http.StatusInternalServerError,
-			responseBody: `{"error":"failed to create passthrough"}`,
+			name:         "create fails",
+			postStatus:   http.StatusInternalServerError,
+			getResponses: []string{present},
+			getStatus:    http.StatusOK,
 			wantErr:      true,
+			wantPosts:    1,
+		},
+		{
+			name:         "missing at first, created again",
+			postStatus:   http.StatusOK,
+			getResponses: []string{missing, present},
+			getStatus:    http.StatusOK,
+			wantPosts:    2,
+		},
+		{
+			name:         "never appears",
+			postStatus:   http.StatusOK,
+			getResponses: []string{missing},
+			getStatus:    http.StatusOK,
+			wantErr:      true,
+			wantPosts:    passThroughRegisterAttempts,
+		},
+		{
+			name:         "read back fails",
+			postStatus:   http.StatusOK,
+			getResponses: []string{`{"error":"boom"}`},
+			getStatus:    http.StatusInternalServerError,
+			wantErr:      true,
+			wantPosts:    1,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			var posts, gets int
+
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path != "/config/pass_through_endpoint" {
 					t.Errorf("unexpected path: %s", r.URL.Path)
 				}
-				if r.Method != http.MethodPost {
+
+				switch r.Method {
+				case http.MethodPost:
+					posts++
+					w.WriteHeader(tt.postStatus)
+					_, _ = w.Write([]byte(`{"status":"success"}`))
+				case http.MethodGet:
+					if r.URL.Query().Get("endpoint_id") != endpointID {
+						t.Errorf("unexpected endpoint_id query param: %s", r.URL.Query().Get("endpoint_id"))
+					}
+
+					body := tt.getResponses[min(gets, len(tt.getResponses)-1)]
+					gets++
+
+					w.WriteHeader(tt.getStatus)
+					_, _ = w.Write([]byte(body))
+				default:
 					t.Errorf("unexpected method: %s", r.Method)
 				}
-				w.WriteHeader(tt.statusCode)
-				w.Write([]byte(tt.responseBody))
 			}))
 			defer server.Close()
 
@@ -220,7 +273,7 @@ func TestRegisterPassThrough(t *testing.T) {
 			}
 
 			err := c.RegisterPassThrough(context.Background(), LiteLLMPassThroughRequest{
-				ID:      "ep-1",
+				ID:      endpointID,
 				Path:    "/v1/custom",
 				Target:  "http://backend:8080",
 				Methods: []string{"GET", "POST"},
@@ -229,7 +282,93 @@ func TestRegisterPassThrough(t *testing.T) {
 			if (err != nil) != tt.wantErr {
 				t.Errorf("RegisterPassThrough() error = %v, wantErr %v", err, tt.wantErr)
 			}
+			if posts != tt.wantPosts {
+				t.Errorf("RegisterPassThrough() sent %d creates, want %d", posts, tt.wantPosts)
+			}
 		})
+	}
+}
+
+// Every call that changes LiteLLM state must never overlap with another one: LiteLLM keeps parts
+// of that state as one stored list, so overlapping changes can drop an entry.
+func TestManagementCalls_AreSerialized(t *testing.T) {
+	var active, maxActive atomic.Int32
+
+	enter := func() {
+		n := active.Add(1)
+		for {
+			m := maxActive.Load()
+			if n <= m || maxActive.CompareAndSwap(m, n) {
+				break
+			}
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The passthrough read-back is a read: it is not a change.
+		if r.Method == http.MethodGet {
+			_, _ = w.Write([]byte(`{"endpoints":[{"id":"ep"}]}`))
+
+			return
+		}
+
+		enter()
+		defer active.Add(-1)
+
+		switch r.URL.Path {
+		case "/model/new":
+			_, _ = w.Write([]byte(`{"model_id":"m-1"}`))
+		case "/key/generate":
+			_, _ = w.Write([]byte(`{"key":"sk-1"}`))
+		default:
+			_, _ = w.Write([]byte(`{"status":"success"}`))
+		}
+	}))
+	defer server.Close()
+
+	c := &litellmClient{httpClient: resty.New().SetBaseURL(server.URL)}
+	ctx := context.Background()
+
+	calls := map[string]func() error{
+		"RegisterModel": func() error {
+			_, err := c.RegisterModel(ctx, LiteLLMModelNewRequest{ModelName: "m"})
+
+			return err
+		},
+		"DeregisterModel": func() error { return c.DeregisterModel(ctx, "m-1") },
+		"RegisterPassThrough": func() error {
+			return c.RegisterPassThrough(ctx, LiteLLMPassThroughRequest{ID: "ep"})
+		},
+		"DeregisterPassThrough": func() error { return c.DeregisterPassThrough(ctx, "ep") },
+		"DeleteKeysByAlias":     func() error { return c.DeleteKeysByAlias(ctx, []string{"alias"}) },
+		"GenerateKey": func() error {
+			_, err := c.GenerateKey(ctx, LiteLLMKeyGenerateRequest{KeyAlias: "alias"})
+
+			return err
+		},
+	}
+
+	var wg sync.WaitGroup
+
+	for name, call := range calls {
+		for range 5 {
+			wg.Add(1)
+
+			go func() {
+				defer wg.Done()
+
+				if err := call(); err != nil {
+					t.Errorf("%s() error = %v", name, err)
+				}
+			}()
+		}
+	}
+
+	wg.Wait()
+
+	if got := maxActive.Load(); got != 1 {
+		t.Errorf("management calls overlapped: %d at once, want 1", got)
 	}
 }
 
