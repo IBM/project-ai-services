@@ -105,7 +105,9 @@ def _mock_connector(**overrides):
 def _mock_forecaster(version=12, **overrides):
     fields = {
         "version": version,
-        "metrics": {"metric": "accuracy", "validation_score": 0.91, "training_seconds": 412},
+        "metrics": {
+            "algorithm": "LightGBM", "validation_metric": "accuracy", "validation_score": 0.91, "training_seconds": 412,
+        },
         "created_at": CREATED,
     }
     fields.update(overrides)
@@ -127,6 +129,18 @@ def test_list_connector_forecasters_returns_200(client, db):
     data = response.json()
     assert len(data) == 1
     assert data[0]["version"] == 15
+
+
+@pytest.mark.unit
+def test_list_connector_forecasters_marks_the_newest_as_default_and_splits_the_algorithm(client, db):
+    db.get_connector.return_value = _mock_connector()
+    db.list_forecasters.return_value = [_mock_forecaster(version=15), _mock_forecaster(version=14)]
+
+    data = client.get(f"/v1/connectors/{CONNECTOR_ID}/forecasters").json()
+
+    assert [item["is_default"] for item in data] == [True, False]
+    assert data[0]["algorithm"] == "LightGBM"
+    assert data[0]["metrics"] == {"validation_metric": "accuracy", "validation_score": 0.91, "training_seconds": 412}
 
 
 @pytest.mark.unit

@@ -39,13 +39,48 @@ logger = get_logger("forecast_api")
     "/{connector_id}/forecasters",
     response_model=list[ForecasterItem],
     responses={
+        200: {
+            "content": {
+                "application/json": {
+                    "example": [
+                        {
+                            "version": 12,
+                            "is_default": True,
+                            "algorithm": "LightGBM",
+                            "metrics": {
+                                "validation_metric": "accuracy",
+                                "validation_score": 0.91,
+                                "test_score": 0.89,
+                                "training_seconds": 412,
+                            },
+                            "created_at": "2026-10-26T09:12:00Z",
+                        },
+                        {
+                            "version": 11,
+                            "is_default": False,
+                            "algorithm": "LightGBM",
+                            "metrics": {
+                                "validation_metric": "accuracy",
+                                "validation_score": 0.90,
+                                "test_score": 0.88,
+                                "training_seconds": 399,
+                            },
+                            "created_at": "2026-10-25T09:12:00Z",
+                        },
+                    ]
+                }
+            }
+        },
         404: http_error_responses[404],
         422: http_error_responses[422],
         429: http_error_responses[429],
         500: http_error_responses[500],
     },
     summary="List forecasters of a connector",
-    description="List of forecasters for a connector. Bounded and ordered newest first.",
+    description=(
+        "List of forecasters for a connector. Bounded and ordered newest first. "
+        "The newest one is the default: a forecast without a version uses it."
+    ),
     response_description="List of all forecasters for the connector",
 )
 def list_connector_forecasters(connector_id: UUID) -> list[ForecasterItem]:
@@ -59,7 +94,8 @@ def list_connector_forecasters(connector_id: UUID) -> list[ForecasterItem]:
 
         rows = connectors_db.list_forecasters(session, cid)
 
-    return [forecaster_item(row) for row in rows]
+    # Newest first, and the newest is the one that validate_version picks when no version is given.
+    return [forecaster_item(row, is_default=index == 0) for index, row in enumerate(rows)]
 
 
 # ---------------------------------------------------------------------------
