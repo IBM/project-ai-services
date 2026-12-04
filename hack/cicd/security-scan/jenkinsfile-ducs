@@ -14,6 +14,12 @@ pipeline {
             name: 'APPEND_IMAGES',
             description: 'Add additional images for scanning by DUCS tool (ex: icr.io/ai-services-cicd/opensearch:3.8.0-ppc64le)'
         )
+        // The first choice is the default
+        choice(
+            name: 'SCANNER_SET',
+            choices: ['Both', 'Trivy', 'Twistlock'],
+            description: 'Scanner(s) used by DUCS: Trivy (aqua), Twistlock (twistlock) or Both (aqua,twistlock)'
+        )
     }
 
     environment {
@@ -140,6 +146,7 @@ pipeline {
             steps {
                 // DUCS service creds: ducs-api-key
                 // ICR registry creds: icr-iam-creds
+                // Elinar registry creds: elinar-registry-creds
                 withCredentials([
                     usernamePassword(
                         credentialsId: 'ducs-api-key',
@@ -150,6 +157,11 @@ pipeline {
                         credentialsId: 'icr-iam-creds',
                         usernameVariable: 'ICR_USER',
                         passwordVariable: 'ICR_PASSWORD'
+                    ),
+                    usernamePassword(
+                        credentialsId: 'elinar-registry-creds',
+                        usernameVariable: 'ELINAR_USER',
+                        passwordVariable: 'ELINAR_PASSWORD'
                     )
                 ]) {
                     sh '''#!/bin/bash
@@ -157,6 +169,7 @@ pipeline {
 
                         ./ducs -- seed-service-credentials api-key 'n/a' "${DUCS_USER}" "${DUCS_API_KEY}"
                         ./ducs -- seed-registry-credentials 'icr.io' "${ICR_USER}" "${ICR_PASSWORD}"
+                        ./ducs -- seed-registry-credentials 'redact-distrib.elinar.com' "${ELINAR_USER}" "${ELINAR_PASSWORD}"
                     '''
                 }
             }
@@ -168,10 +181,39 @@ pipeline {
                     set -euo pipefail
 
                     
+                    case "${SCANNER_SET:-Both}" in
+                        Trivy)     SCANNERS="aqua" ;;
+                        Twistlock) SCANNERS="twistlock" ;;
+                        Both)      SCANNERS="aqua,twistlock" ;;
+                        *)         echo "ERROR: unsupported SCANNER_SET '${SCANNER_SET}'"; exit 1 ;;
+                    esac
+                    echo "Scanner set: ${SCANNERS}"
+
+                    # Do not abort on scan failure, so the scan log can still be collected below
+                    SCAN_RC=0
                     ./ducs -- ucs-scan ${WORKSPACE:-test-scan} ${SCAN_IMAGES[@]} \
                         --scan-control-group "${CONTROL_GROUP}" \
                         --scan-image-type "${SCAN_TYPE:-nonprod}" \
-                        --scanner-set=aqua,twistlock 2>&1 | tee ducs-scan.log
+                        --scanner-set="${SCANNERS}" 2>&1 | tee ducs-scan.log || SCAN_RC=$?
+
+                    # Locate the scan log; its path contains a changing timestamp (logs/<YYYYMMDD-HHMMSS>/scan-<YYYYMMDD-HHMMSS>.log)
+                    LOG_PATH="$(grep -oE '/[^[:space:]]+/scan-[0-9]{8}-[0-9]{6}[.]log' ducs-scan.log | tail -n 1 || true)"
+                    if [ -z "${LOG_PATH}" ] || [ ! -f "${LOG_PATH}" ]; then
+                        # Fall back to the most recent scan log of this workspace
+                        LOG_PATH="$(ls -t /root/Desktop-UCS/ucs-data-exchange/${WORKSPACE:-test-scan}/logs/*/scan-*.log 2>/dev/null | head -n 1 || true)"
+                    fi
+                    mkdir -p ducs-reports
+                    if [ -n "${LOG_PATH}" ] && [ -f "${LOG_PATH}" ]; then
+                        echo "Scan log: ${LOG_PATH}"
+                        cp "${LOG_PATH}" "ducs-reports/$(basename "${LOG_PATH}")"
+                    else
+                        echo "WARNING: DUCS scan log not found"
+                    fi
+
+                    if [ "${SCAN_RC}" -ne 0 ]; then
+                        echo "ERROR: ucs-scan failed with exit code ${SCAN_RC}"
+                        exit "${SCAN_RC}"
+                    fi
 
                     # Parse the report path from the scan output
                     REPORT_PATH="$(grep -oE '/[^[:space:]]+full-compact-cve-correlation-report\\.csv' ducs-scan.log | tail -n 1 || true)"
@@ -181,7 +223,6 @@ pipeline {
                     fi
 
                     echo "CVE report: ${REPORT_PATH}"
-                    mkdir -p ducs-reports
                     cp "${REPORT_PATH}" "ducs-reports/full-compact-cve-correlation-report-${BUILD_NUMBER}.csv"
                 '''
             }
@@ -189,6 +230,9 @@ pipeline {
     }
 
     post {
+        always {
+            archiveArtifacts artifacts: 'ducs-reports/scan-*.log', allowEmptyArchive: true
+        }
         success {
             archiveArtifacts artifacts: "ducs-reports/full-compact-cve-correlation-report-${env.BUILD_NUMBER}.csv", fingerprint: true
         }
