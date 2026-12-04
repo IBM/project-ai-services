@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -268,6 +269,23 @@ func (c *Client) RefreshToken(ctx context.Context) error {
 	}
 
 	return config.Save(c.creds)
+}
+
+// WithTokenRefresh runs call and, if it fails with 401 Unauthorized, refreshes the access
+// token once and retries. If the refresh fails, the original error is returned.
+func (c *Client) WithTokenRefresh(ctx context.Context, call func() error) error {
+	err := call()
+
+	var httpErr *HTTPError
+	if errors.As(err, &httpErr) && httpErr.StatusCode == http.StatusUnauthorized {
+		if refreshErr := c.RefreshToken(ctx); refreshErr != nil {
+			return err
+		}
+
+		return call()
+	}
+
+	return err
 }
 
 // Me calls GET /api/v1/auth/me and returns the current user info.

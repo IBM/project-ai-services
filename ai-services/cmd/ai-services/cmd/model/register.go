@@ -22,6 +22,9 @@ import (
 var (
 	modelPollInterval = 5 * time.Second
 	modelPollTimeout  = 20 * time.Minute
+
+	// promptAPIKey reads the API key from the user; a variable so tests can stub it.
+	promptAPIKey = catalogUtils.PromptAPIKeyValue
 )
 
 type registerOptions struct {
@@ -54,16 +57,16 @@ Arguments:
 			cmd.SilenceUsage = true
 			opts.name = args[0]
 
-			var apiKey string
-			if providerRequiresAPIKey(opts.provider) {
-				key, err := catalogUtils.PromptAPIKeyValue()
-				if err != nil {
-					return err
-				}
-				apiKey = key
+			depType, err := resolveDeploymentType(opts)
+			if err != nil {
+				return err
 			}
 
-			return runRegister(cmd.Context(), opts, apiKey)
+			if err := validateDeploymentFlags(depType, opts); err != nil {
+				return err
+			}
+
+			return runRegister(cmd.Context(), opts, depType)
 		},
 	}
 
@@ -130,8 +133,8 @@ func providerRequiresAPIKey(provider string) bool {
 	return provider == catalogConstants.ConnectorProviderWatsonx
 }
 
-func runRegister(ctx context.Context, opts registerOptions, apiKey string) error {
-	req, err := buildCreateModelRequest(opts, apiKey)
+func runRegister(ctx context.Context, opts registerOptions, depType string) error {
+	req, err := buildCreateModelRequest(opts, depType)
 	if err != nil {
 		return err
 	}
@@ -158,10 +161,20 @@ func runRegister(ctx context.Context, opts registerOptions, apiKey string) error
 	return waitForModelReady(ctx, modelClient, resp.ID, opts.name)
 }
 
+// isLocalProvider reports whether the provider can deploy a model locally.
+func isLocalProvider(provider string) bool {
+	return provider == catalogConstants.ComponentProviderVLLMCPU || provider == catalogConstants.ComponentProviderVLLMSpyre
+}
+
+// isRemoteProvider reports whether the provider can register a remote model.
+func isRemoteProvider(provider string) bool {
+	return provider == catalogConstants.ConnectorProviderWatsonx || provider == catalogConstants.ConnectorProviderHostedVLLM
+}
+
 func resolveDeploymentType(opts registerOptions) (string, error) {
 	depType := strings.ToLower(strings.TrimSpace(opts.deploymentType))
 	if depType == "" {
-		if opts.provider == "watsonx" || opts.provider == "hosted_vllm" {
+		if isRemoteProvider(opts.provider) {
 			return catalogClient.ModelDeploymentRemote, nil
 		}
 
@@ -175,9 +188,24 @@ func resolveDeploymentType(opts registerOptions) (string, error) {
 	return depType, nil
 }
 
+// validateDeploymentFlags checks that the provider and the flags are valid for the resolved deployment type.
+// A local model needs a local provider; a remote model needs a remote provider and cannot take --profile or --worker.
 func validateDeploymentFlags(depType string, opts registerOptions) error {
 	if depType == catalogClient.ModelDeploymentLocal {
+		if !isLocalProvider(opts.provider) {
+			return fmt.Errorf("provider '%s' is not supported for local deployment: must be one of %s, %s",
+				opts.provider, catalogConstants.ComponentProviderVLLMCPU, catalogConstants.ComponentProviderVLLMSpyre)
+		}
+
 		return nil
+	}
+
+	// Remote deployment: the provider must be a remote one, and local-only flags are not allowed.
+	if depType == catalogClient.ModelDeploymentRemote {
+		if !isRemoteProvider(opts.provider) {
+			return fmt.Errorf("provider '%s' is not supported for remote deployment: must be one of %s, %s",
+				opts.provider, catalogConstants.ConnectorProviderWatsonx, catalogConstants.ConnectorProviderHostedVLLM)
+		}
 	}
 
 	if opts.profile != "" {
@@ -190,12 +218,7 @@ func validateDeploymentFlags(depType string, opts registerOptions) error {
 	return nil
 }
 
-func buildModelParams(depType string, opts registerOptions, apiKey string) (map[string]any, error) {
-	parsedParams, err := utils.ParseKeyValues(opts.rawParams)
-	if err != nil {
-		return nil, fmt.Errorf("invalid params format: %w", err)
-	}
-
+func buildModelParams(depType string, parsedParams map[string]string, apiKey string) map[string]any {
 	params := make(map[string]any, len(parsedParams))
 	for k, v := range parsedParams {
 		params[k] = v
@@ -203,29 +226,32 @@ func buildModelParams(depType string, opts registerOptions, apiKey string) (map[
 
 	if apiKey != "" {
 		if depType == catalogClient.ModelDeploymentRemote {
-			params["api_key"] = apiKey
+			params[catalogConstants.ParamAPIKey] = apiKey
 		} else {
 			params["apiKey"] = apiKey
 		}
 	}
 
-	return params, nil
+	return params
 }
 
-func buildCreateModelRequest(opts registerOptions, apiKey string) (*catalogClient.CreateModelRequest, error) {
-	depType, err := resolveDeploymentType(opts)
+// buildCreateModelRequest builds the request for an already validated deployment type.
+// It prompts for the API key last, so the user is not asked for a key on invalid input.
+func buildCreateModelRequest(opts registerOptions, depType string) (*catalogClient.CreateModelRequest, error) {
+	parsedParams, err := utils.ParseKeyValues(opts.rawParams)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("invalid params format: %w", err)
 	}
 
-	if err := validateDeploymentFlags(depType, opts); err != nil {
-		return nil, err
+	var apiKey string
+	if providerRequiresAPIKey(opts.provider) {
+		apiKey, err = promptAPIKey()
+		if err != nil {
+			return nil, err
+		}
 	}
 
-	params, err := buildModelParams(depType, opts, apiKey)
-	if err != nil {
-		return nil, err
-	}
+	params := buildModelParams(depType, parsedParams, apiKey)
 
 	return &catalogClient.CreateModelRequest{
 		DeploymentType: depType,

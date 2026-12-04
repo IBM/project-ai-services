@@ -2,9 +2,7 @@ package client
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"net/http"
 	"strconv"
 	"strings"
 
@@ -187,17 +185,14 @@ func (c *ApplicationClient) GetApplication(ctx context.Context, id string) (*typ
 // GetApplicationWithRefresh retrieves full details for a specific application by ID.
 // If the server returns 401 Unauthorized, it refreshes the access token once and retries.
 func (c *ApplicationClient) GetApplicationWithRefresh(ctx context.Context, id string) (*types.Application, error) {
-	result, err := c.GetApplication(ctx, id)
+	var result *types.Application
+
+	err := c.client.WithTokenRefresh(ctx, func() (err error) {
+		result, err = c.GetApplication(ctx, id)
+
+		return err
+	})
 	if err != nil {
-		var httpErr *HTTPError
-		if errors.As(err, &httpErr) && httpErr.StatusCode == http.StatusUnauthorized {
-			if refreshErr := c.client.RefreshToken(ctx); refreshErr != nil {
-				return nil, err
-			}
-
-			return c.GetApplication(ctx, id)
-		}
-
 		return nil, err
 	}
 
