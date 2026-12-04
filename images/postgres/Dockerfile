@@ -6,9 +6,9 @@
 
 FROM registry.access.redhat.com/ubi9/ubi:9.9 AS gosu-builder
 
-ARG GO_VERSION=1.26.9
+ARG GO_VERSION=1.26.11
 
-ENV GOSU_VERSION=1.19 \
+ENV GOSU_VERSION=1.20 \
 	CGO_ENABLED=0
 
 USER root
