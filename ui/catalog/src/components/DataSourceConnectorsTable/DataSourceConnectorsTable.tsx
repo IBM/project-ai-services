@@ -288,7 +288,9 @@ const DataSourceConnectorsTable = ({
     fetchAllRows: async () => {
       // Use state.search.trim() so the export
       // always reflects what the user sees in the search box
-      const allData = await fetchAllDataSourceConnectors(state.search.trim());
+      const allData = await fetchAllDataSourceConnectors({
+        search: state.search.trim(),
+      });
       return allData.map(transformConnectorToRow) as unknown as Record<
         string,
         unknown

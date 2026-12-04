@@ -142,6 +142,15 @@ export const DeployFlow = ({
     [deployOptions],
   );
 
+  // With a single datasource-accepting service its supported providers limit
+  // the dropdown; with several there is no single policy to apply.
+  const datasourceServiceId = useMemo(() => {
+    const accepting =
+      deployOptions?.services.filter((s) => s.accepts_datasource === true) ??
+      [];
+    return accepting.length === 1 ? accepting[0].id : undefined;
+  }, [deployOptions]);
+
   const steps = useMemo(
     () => (hasDatasourceStep ? [...BASE_STEPS, DATASOURCE_STEP] : BASE_STEPS),
     [hasDatasourceStep],
@@ -461,6 +470,7 @@ export const DeployFlow = ({
           }}
           onComponentError={setHasStep3SchemaError}
           showSelectionError={showStep3SelectionError}
+          serviceType={datasourceServiceId}
         />
       )}
     </DeployTearsheetShell>

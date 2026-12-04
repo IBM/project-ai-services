@@ -27,6 +27,8 @@ interface ConnectDatasourceModalProps {
   onConnected: () => void;
   /** Called when some (but not all) datasources connected — modal stays open. */
   onPartialConnect?: () => void;
+  /** Catalog service id; limits the list to connectors the service supports. */
+  serviceType?: string;
 }
 
 interface DropdownItem {
@@ -40,6 +42,7 @@ const ConnectDatasourceModal = ({
   onClose,
   onConnected,
   onPartialConnect,
+  serviceType,
 }: ConnectDatasourceModalProps) => {
   const multiSelectId = useId();
 
@@ -88,7 +91,7 @@ const ConnectDatasourceModal = ({
     setIsLoadingConnectors(true);
 
     Promise.all([
-      fetchAllDataSourceConnectors(),
+      fetchAllDataSourceConnectors({ serviceType }),
       fetchAllApplicationDatasources(applicationId),
     ])
       .then(([connectors, alreadyConnected]) => {
@@ -110,7 +113,7 @@ const ConnectDatasourceModal = ({
     return () => {
       cancelled = true;
     };
-  }, [open, applicationId]);
+  }, [open, applicationId, serviceType]);
 
   // Available connectors = all connectors minus already-connected ones
   const availableConnectors = allConnectors.filter(

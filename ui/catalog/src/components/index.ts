@@ -25,6 +25,8 @@ export type { ModelDetailsProps } from "./ModelDetails";
 export { default as DetailsLayout } from "./DetailsLayout";
 export type { DetailsLayoutProps, DetailsLayoutNavItem } from "./DetailsLayout";
 export { default as StatusTag } from "./StatusTag";
+export type { StatusTagProps, StatusTone, StatusTagConfig } from "./StatusTag";
+export { getStatusTone } from "./StatusTag";
 export { default as InlineEditableTitle } from "./InlineEditableTitle";
 export type { InlineEditableTitleProps } from "./InlineEditableTitle";
 export { default as FilterPanel } from "./FilterPanel";
