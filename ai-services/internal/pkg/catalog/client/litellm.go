@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-resty/resty/v2"
@@ -124,6 +125,18 @@ type LiteLLMHealthResponse struct {
 
 type litellmClient struct {
 	httpClient *resty.Client
+	// mgmtMu serializes every call that changes LiteLLM state: models, passthrough endpoints and
+	// keys. LiteLLM keeps parts of that state as a single stored list or config, so concurrent
+	// changes (an application deploys its models in parallel) can overwrite each other and
+	// silently drop an entry. Read-only calls are not serialized.
+	mgmtMu sync.Mutex
+}
+
+// liteLLMPassThroughListResponse is the response of GET /config/pass_through_endpoint.
+type liteLLMPassThroughListResponse struct {
+	Endpoints []struct {
+		ID string `json:"id"`
+	} `json:"endpoints"`
 }
 
 // NewLiteLLMClient creates a new LiteLLMClient. The base URL and master key are resolved from the
@@ -170,6 +183,9 @@ func (c *litellmClient) doRequest(ctx context.Context, method, path string, body
 }
 
 func (c *litellmClient) RegisterModel(ctx context.Context, req LiteLLMModelNewRequest) (string, error) {
+	c.mgmtMu.Lock()
+	defer c.mgmtMu.Unlock()
+
 	respBytes, statusCode, err := c.doRequest(ctx, http.MethodPost, "/model/new", req)
 	if err != nil {
 		return "", fmt.Errorf("failed to register route with litellm: %w", err)
@@ -190,6 +206,9 @@ func (c *litellmClient) RegisterModel(ctx context.Context, req LiteLLMModelNewRe
 }
 
 func (c *litellmClient) DeregisterModel(ctx context.Context, modelID string) error {
+	c.mgmtMu.Lock()
+	defer c.mgmtMu.Unlock()
+
 	body := map[string]string{"id": modelID}
 	respBytes, statusCode, err := c.doRequest(ctx, http.MethodPost, "/model/delete", body)
 	if err != nil {
@@ -206,7 +225,12 @@ func (c *litellmClient) DeregisterModel(ctx context.Context, modelID string) err
 	return fmt.Errorf("litellm /model/delete returned status %d: %s", statusCode, string(respBytes))
 }
 
+// RegisterPassThrough creates the passthrough endpoint and reads it back, so that a create LiteLLM
+// accepted but did not keep is reported as an error instead of going unnoticed.
 func (c *litellmClient) RegisterPassThrough(ctx context.Context, req LiteLLMPassThroughRequest) error {
+	c.mgmtMu.Lock()
+	defer c.mgmtMu.Unlock()
+
 	respBytes, statusCode, err := c.doRequest(ctx, http.MethodPost, "/config/pass_through_endpoint", req)
 	if err != nil {
 		return fmt.Errorf("failed to register passthrough endpoint with litellm: %w", err)
@@ -215,10 +239,51 @@ func (c *litellmClient) RegisterPassThrough(ctx context.Context, req LiteLLMPass
 		return fmt.Errorf("litellm /config/pass_through_endpoint returned status %d: %s", statusCode, string(respBytes))
 	}
 
+	exists, err := c.passThroughExists(ctx, req.ID)
+	if err != nil {
+		return fmt.Errorf("failed to verify passthrough endpoint %q in litellm: %w", req.ID, err)
+	}
+	if !exists {
+		return fmt.Errorf("passthrough endpoint %q is missing from litellm after it was registered", req.ID)
+	}
+
 	return nil
 }
 
+// passThroughExists reports whether LiteLLM holds a passthrough endpoint with the given ID.
+func (c *litellmClient) passThroughExists(ctx context.Context, endpointID string) (bool, error) {
+	path := fmt.Sprintf("/config/pass_through_endpoint?endpoint_id=%s", url.QueryEscape(endpointID))
+
+	respBytes, statusCode, err := c.doRequest(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return false, err
+	}
+	if statusCode == http.StatusNotFound {
+		return false, nil
+	}
+	if statusCode < 200 || statusCode >= 300 {
+		return false, fmt.Errorf("litellm GET /config/pass_through_endpoint returned status %d: %s", statusCode, string(respBytes))
+	}
+
+	var resp liteLLMPassThroughListResponse
+	if err := json.Unmarshal(respBytes, &resp); err != nil {
+		return false, fmt.Errorf("failed to parse litellm /config/pass_through_endpoint response: %w", err)
+	}
+
+	// The ID is compared here as well, in case the filter is not applied.
+	for _, ep := range resp.Endpoints {
+		if ep.ID == endpointID {
+			return true, nil
+		}
+	}
+
+	return false, nil
+}
+
 func (c *litellmClient) DeregisterPassThrough(ctx context.Context, endpointID string) error {
+	c.mgmtMu.Lock()
+	defer c.mgmtMu.Unlock()
+
 	path := fmt.Sprintf("/config/pass_through_endpoint?endpoint_id=%s", url.QueryEscape(endpointID))
 	respBytes, statusCode, err := c.doRequest(ctx, http.MethodDelete, path, nil)
 	if err != nil {
@@ -236,6 +301,9 @@ func (c *litellmClient) DeregisterPassThrough(ctx context.Context, endpointID st
 }
 
 func (c *litellmClient) DeleteKeysByAlias(ctx context.Context, aliases []string) error {
+	c.mgmtMu.Lock()
+	defer c.mgmtMu.Unlock()
+
 	body := map[string][]string{"key_aliases": aliases}
 	respBytes, statusCode, err := c.doRequest(ctx, http.MethodPost, "/key/delete", body)
 	if err != nil {
@@ -254,6 +322,9 @@ func (c *litellmClient) DeleteKeysByAlias(ctx context.Context, aliases []string)
 
 // GenerateKey never includes the response body in an error or log: on success it holds the key.
 func (c *litellmClient) GenerateKey(ctx context.Context, req LiteLLMKeyGenerateRequest) (string, error) {
+	c.mgmtMu.Lock()
+	defer c.mgmtMu.Unlock()
+
 	respBytes, statusCode, err := c.doRequest(ctx, http.MethodPost, "/key/generate", req)
 	if err != nil {
 		return "", fmt.Errorf("failed to generate key in litellm: %w", err)
