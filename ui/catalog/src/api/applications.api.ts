@@ -449,6 +449,8 @@ function flattenToRow(
 }
 
 // Transforms an ApplicationDatasourceApiItem into a row keyed by dot path, so a column's key finds its value
+// TODO: the list endpoint does not return `service_details` yet (it has top-level `files` and `last_sync`),
+// so service columns such as `service_details.total_files` show "—" until the backend adds it.
 export function transformDatasourceToRow(
   item: ApplicationDatasourceApiItem,
 ): ApplicationDatasourceRow {

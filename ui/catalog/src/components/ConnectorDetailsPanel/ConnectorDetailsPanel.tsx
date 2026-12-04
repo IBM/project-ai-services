@@ -96,6 +96,14 @@ function lastActivityLabel(key: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+// Header for the last-activity column: the shared label when every app reports the same key, else a neutral one
+function lastActivityHeader(keys: string[]): string {
+  const first = keys[0] ?? "last_sync_at";
+  return keys.every((key) => key === first)
+    ? lastActivityLabel(first)
+    : "Last activity";
+}
+
 const ConnectorDetailsPanel = ({
   open,
   connectorId,
@@ -572,7 +580,7 @@ const ConnectorDetailsPanel = ({
       { key: "name", header: "Name" },
       {
         key: "last_sync",
-        header: lastActivityLabel(activities[0]?.key ?? "last_sync_at"),
+        header: lastActivityHeader(activities.map((activity) => activity.key)),
       },
     ];
 
