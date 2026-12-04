@@ -17,6 +17,7 @@ import {
   buildModelDeploymentComponent,
   hasProviderSchema,
   isModelProvider,
+  isRemoteInstance,
   usesExistingInstance,
 } from "@/components/DeployFlow/Shared/utils/modelComponent";
 
@@ -295,10 +296,21 @@ export async function transformToDeploymentPayload(
     );
 
     const componentPromises: Promise<DeploymentComponent>[] = [];
+    const modelConnectors: ConnectorRef[] = [];
 
     for (const [componentType, componentConfig] of Object.entries(
       serviceConfig.components,
     )) {
+      if (isRemoteInstance(componentConfig)) {
+        if (componentConfig.instanceId) {
+          modelConnectors.push({
+            type: "models",
+            id: componentConfig.instanceId,
+          });
+        }
+        continue;
+      }
+
       componentPromises.push(
         buildDeploymentComponent(
           componentType,
@@ -331,10 +343,20 @@ export async function transformToDeploymentPayload(
       );
     }
 
+    // Attach connectors: remote models and/or datasource connectors
+    const connectors: ConnectorRef[] = [...modelConnectors];
+
     if (shouldAttachConnectors(formData, deployOptions)) {
-      deploymentService.connectors = formData.dataSources?.map(
-        (id): ConnectorRef => ({ id, type: "datasource" }),
+      connectors.push(
+        ...(formData.dataSources ?? []).map((id): ConnectorRef => ({
+          id,
+          type: "datasource",
+        })),
       );
+    }
+
+    if (connectors.length > 0) {
+      deploymentService.connectors = connectors;
     }
 
     services.push(deploymentService);
