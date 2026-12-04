@@ -1,6 +1,6 @@
 name: triton
 version: "1.0.0"
 resources:
-  cpu: 1
-  memory: 2147483648   # 2Gi in bytes
+  cpu: 16
+  memory: 6442450944   # 6Gi in bytes
   storage: 5368709120  # 5Gi in bytes: size of the repository volume

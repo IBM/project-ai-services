@@ -97,6 +97,8 @@ spec:
               value: "/models"
             - name: LOG_LEVEL
               value: "{{ .Values.forecast.log_level }}"
+            - name: WORKER_MEMORY_LIMIT_MB
+              value: "9900"
           ports:
             - containerPort: 8500
               protocol: TCP
@@ -124,12 +126,18 @@ spec:
               cpu: {{ .Values.forecast.resources.limits.cpu | quote }}
               memory: {{ .Values.forecast.resources.limits.memory | quote }}
           volumeMounts:
+            - mountPath: /var/cache
+              name: cache
             - mountPath: /models
               name: repository
             - mountPath: /etc/secret/forecast-db-encryption-secret
               name: forecast-db-encryption-secret
               readOnly: true
       volumes:
+        # Scratch of a training run (data file and model) is /var/cache/forecast/scratch, not writable in the image.
+        - name: cache
+          persistentVolumeClaim:
+            claimName: forecast-cache
         - name: repository
           persistentVolumeClaim:
             claimName: triton-repository
