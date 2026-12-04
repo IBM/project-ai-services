@@ -63,3 +63,28 @@ spec:
         - namespaceSelector:
             matchLabels:
               network.openshift.io/policy-group: monitoring
+---
+# Services run in their own application namespaces and call LiteLLM from there. The default deny
+# drops those calls (ConnectTimeout to litellm:4000). Namespaces are created on demand and cannot
+# be matched by prefix, so any namespace may connect, to the LiteLLM pod on its port only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-services-to-litellm
+  labels:
+    ai-services.io/application: {{ .Release.Name }}
+    ai-services.io/template: {{ .Chart.Name }}
+    ai-services.io/version: {{ default .Chart.AppVersion | quote }}
+spec:
+  podSelector:
+    matchLabels:
+      ai-services.io/application: {{ .Release.Name }}
+      ai-services.io/component: litellm
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector: {}
+      ports:
+        - port: {{ .Values.litellm.port }}
+          protocol: TCP
