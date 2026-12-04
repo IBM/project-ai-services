@@ -16,6 +16,7 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/cli/appcreate"
 	appFlags "github.com/project-ai-services/ai-services/internal/pkg/cli/constants/application"
 	cliutils "github.com/project-ai-services/ai-services/internal/pkg/cli/utils"
+	"github.com/project-ai-services/ai-services/internal/pkg/constants"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 	runtimeTypes "github.com/project-ai-services/ai-services/internal/pkg/runtime/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/utils"
@@ -26,7 +27,11 @@ import (
 const (
 	// Polling configuration.
 	pollInterval = 20 * time.Second
-	pollTimeout  = 20 * time.Minute
+	// pollTimeout covers the whole create: model downloads (which run while the application
+	// is in the Downloading state) followed by the deployment itself (Deploying state).
+	// It must be at least the sum of both phase limits, otherwise a slow download could
+	// leave the CLI giving up while the server is still deploying.
+	pollTimeout = constants.ModelDownloadTimeout + constants.HelmTimeout
 )
 
 // Variables for flags placeholder.

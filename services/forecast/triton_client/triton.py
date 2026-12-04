@@ -127,6 +127,48 @@ async def unload_model(model_name: str) -> None:
         logger.warning(f"Triton did not unload {model_name} (HTTP {response.status_code}): {response.text[:500]}")
 
 
+async def unload_and_wait(model_name: str) -> None:
+    """Unload the forecaster ``model_name`` and wait until Triton reports it UNAVAILABLE (or no longer lists it).
+
+    Unlike ``unload_model`` this is strict, for retention: the model's directory may only be deleted once
+    Triton no longer uses it. Calls POST /v2/repository/models/<model_name>/unload, then reads
+    POST /v2/repository/index until the state is UNAVAILABLE. Both calls, and the wait, are bound by
+    TRITON_LOAD_TIMEOUT_S.
+
+    Raises:
+        TritonLoadError: Triton cannot be reached, refuses the unload or does not report the model UNAVAILABLE in time.
+    """
+    triton_url = settings.forecast.triton_url.strip().rstrip("/")
+    timeout = settings.forecast.triton_load_timeout_s
+    deadline = _monotonic() + timeout
+    try:
+        response = await get_client().post(
+            f"{triton_url}/v2/repository/models/{quote(model_name, safe='')}/unload", timeout=timeout
+        )
+        if response.status_code != 200:
+            logger.error(f"Triton refused to unload {model_name} (HTTP {response.status_code}): {response.text[:500]}")
+            raise TritonLoadError(
+                f"Triton could not unload forecaster {model_name} (HTTP {response.status_code}): "
+                f"{_error_text(response)}"
+            )
+        while True:
+            entry = next((m for m in await _repository_index() if m.get("name") == model_name), None)
+            state = entry.get("state") if entry else None
+            if entry is None or state == "UNAVAILABLE":
+                return
+            if _monotonic() >= deadline:
+                raise TritonLoadError(
+                    f"Forecaster {model_name} was not UNAVAILABLE in Triton after {timeout} s (state {state or 'unknown'})"
+                )
+            await _sleep(_LOAD_POLL_INTERVAL_S)
+    except (httpx.ConnectError, httpx.TimeoutException) as exc:
+        logger.error(f"Triton unreachable while unloading {model_name}: {type(exc).__name__}")
+        raise TritonLoadError("Triton cannot be reached") from exc
+    except httpx.RequestError as exc:
+        logger.error(f"Triton request failed while unloading {model_name}: {type(exc).__name__}")
+        raise TritonLoadError("The request to Triton failed") from exc
+
+
 def _error_text(response: httpx.Response) -> str:
     """The error that Triton gave, cut to a message that fits a job."""
     try:

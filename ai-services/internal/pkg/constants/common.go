@@ -16,6 +16,10 @@ const (
 	// PredictorWaitTimeout is the maximum time to wait for a KServe InferenceService
 	// to reach Ready=True after a Helm install.
 	PredictorWaitTimeout = 15 * time.Minute
+	// ModelDownloadTimeout is the maximum time to wait for a model download container to exit.
+	ModelDownloadTimeout = 15 * time.Minute
+	// ModelDownloadPollInterval is how often a model download container is checked for completion.
+	ModelDownloadPollInterval = 10 * time.Second
 	// IsvcPollInterval is the interval between KServe InferenceService readiness polls.
 	IsvcPollInterval       = 15 * time.Second
 	VersionV2              = "v2"
@@ -145,6 +149,7 @@ const (
 
 const (
 	TokenFlag              = "token"
+	GatewayFingerprintFlag = "gateway-fingerprint"
 	BaseDirFlag            = "basedir"
 	HTTPSPortFlag          = "https-port"
 	PrivateIngressPortFlag = "private-ingress-port"

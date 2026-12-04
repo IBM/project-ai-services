@@ -10,7 +10,7 @@ Tests cover:
  - get_connector: with and without for_update row locking
  - list_connectors: pagination, count, and name filtering
  - update_connector: updates name and connection_details
- - list_ready_versions & list_jobs: ORM queries and sorting
+ - list_jobs: ORM queries and sorting
 """
 import uuid
 from datetime import datetime, timezone
@@ -255,27 +255,13 @@ def test_update_connector_executes_update_statement():
 
 
 @pytest.mark.unit
-def test_list_ready_versions_queries_forecasters():
-    session = MagicMock(name="session")
-    conn_id = "11111111-1111-1111-1111-111111111111"
-    session.scalars.return_value.all.return_value = [2, 1]
-
-    versions = connectors_db.list_ready_versions(session, conn_id)
-
-    assert versions == [2, 1]
-    session.scalars.assert_called_once()
-    stmt_str = str(session.scalars.call_args[0][0])
-    assert "forecasters.version" in stmt_str
-
-
-@pytest.mark.unit
 def test_list_jobs_queries_jobs():
     session = MagicMock(name="session")
     conn_id = "11111111-1111-1111-1111-111111111111"
     session.execute.return_value.mappings.return_value.all.return_value = [
         {
-            "seq": 1, "status": "RUNNING", "message": None, "result": None,
-            "created_at": NOW, "started_at": None, "finished_at": None,
+            "seq": 1, "status": "RUNNING", "message": None, "training_metrics": None,
+            "started_at": None, "finished_at": None, "updated_at": NOW,
         }
     ]
 
@@ -296,7 +282,7 @@ CONNECTOR_FIELDS = {
     "last_trained_at": None, "source_table": "ORDERS", "target_column": "LATE",
     "schedule": "daily", "input_columns": ["REGION"],
 }
-FORECASTER_FIELDS = {"version": 3, "metrics": {"metric": "accuracy"}, "created_at": NOW}
+FORECASTER_FIELDS = {"version": 3, "metrics": {"validation_metric": "accuracy"}, "created_at": NOW}
 
 
 @pytest.mark.unit
@@ -336,7 +322,7 @@ def test_get_newest_forecaster_takes_the_highest_version():
 
     row = connectors_db.get_newest_forecaster(session, CONN_ID)
 
-    assert row.metrics == {"metric": "accuracy"}
+    assert row.metrics == {"validation_metric": "accuracy"}
     stmt_str = str(session.execute.call_args[0][0])
     assert "ORDER BY forecasters.version DESC" in stmt_str and "LIMIT" in stmt_str
 

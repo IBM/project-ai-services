@@ -375,7 +375,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns a paginated list of datasource connectors linked to the given application, enriched with live sync state (status, files, last_sync, message) from each connector's Digitize pod.",
+                "description": "Returns a paginated list of datasource connectors linked to the given application, enriched with live sync state (status, message and service-specific service_details) from each connector's service pod.",
                 "produces": [
                     "application/json"
                 ],
@@ -536,7 +536,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns the catalog identity and live sync state of a datasource connected to the given application. Sync fields are sourced from the linked service and degrade gracefully to sync_status \"unknown\" when the service is unreachable.",
+                "description": "Returns the catalog identity and live sync state of a datasource connected to the given application. Live sync state is returned under sync_details, sourced from the linked service, and degrades gracefully to status \"unknown\" when the service is unreachable.",
                 "produces": [
                     "application/json"
                 ],
@@ -2155,7 +2155,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns the full details of a datasource connector including non-sensitive metadata and the list of connected services enriched with live sync state from each service's Digitize pod.",
+                "description": "Returns the full details of a datasource connector including non-sensitive metadata and the list of connected services enriched with live sync state from each service's pod.",
                 "produces": [
                     "application/json"
                 ],
@@ -3478,7 +3478,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Pre-registers a worker by name, creates a pending DB row, and returns a single-use bootstrap token.\nThe operator passes this token when starting the worker daemon (` + "`" + `worker join --token \u003ctoken\u003e` + "`" + `).",
+                "description": "Pre-registers a worker by name, creates a pending DB row, and returns a single-use bootstrap token.\nThe operator passes this token and the returned gateway_fingerprint when starting the worker daemon\n(` + "`" + `worker join --token \u003ctoken\u003e --gateway-fingerprint \u003cfingerprint\u003e` + "`" + `); the fingerprint lets the worker authenticate the gateway before sending the token.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3659,16 +3659,8 @@ const docTemplate = `{
                     "description": "ErrMsg is populated when sync state could not be fetched (e.g. service unreachable or\nno endpoint registered). Empty on success.",
                     "type": "string"
                 },
-                "files": {
-                    "description": "Files is the total number of files tracked by the connector (total_files from the service).",
-                    "type": "integer"
-                },
                 "id": {
                     "description": "ID is the UUID of the datasource connector.",
-                    "type": "string"
-                },
-                "last_sync": {
-                    "description": "LastSync is the ISO-8601 timestamp of the last completed sync, or null when unavailable.",
                     "type": "string"
                 },
                 "message": {
@@ -3686,6 +3678,11 @@ const docTemplate = `{
                             "$ref": "#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_models.DatasourceProviderInfo"
                         }
                     ]
+                },
+                "service_details": {
+                    "description": "ServiceDetails holds the service-specific fields returned by the service pod, forwarded\nas-is (e.g. last_sync_at and total_files for Digitize; last_trained_at and table for\nForecast).",
+                    "type": "object",
+                    "additionalProperties": {}
                 },
                 "status": {
                     "description": "Status is the connector's sync_status sourced live from the service pod.\nSet to \"unknown\" when the service pod is unreachable.",
@@ -3778,13 +3775,14 @@ const docTemplate = `{
                     "description": "ID is the UUID of the application that owns this service.",
                     "type": "string"
                 },
-                "last_sync_at": {
-                    "description": "LastSyncAt is the ISO-8601 timestamp of the last completed sync, or null when unavailable.",
-                    "type": "string"
-                },
                 "name": {
                     "description": "Name is the human-readable display name of the owning application.",
                     "type": "string"
+                },
+                "service_details": {
+                    "description": "ServiceDetails holds the service-specific fields returned by the downstream service pod,\nforwarded as-is (e.g. last_sync_at for Digitize; last_trained_at for Forecast).",
+                    "type": "object",
+                    "additionalProperties": {}
                 },
                 "sync_status": {
                     "description": "SyncStatus is the current sync state sourced from the downstream service pod.\nSet to \"unknown\" when the pod is unreachable.",
@@ -4096,17 +4094,17 @@ const docTemplate = `{
                         }
                     ]
                 },
-                "service_details": {
-                    "description": "ServiceDetails contains live sync state fetched from the linked service.",
+                "status": {
+                    "description": "Status is the catalog-side connectivity health: \"connected\" or \"offline\".",
+                    "type": "string"
+                },
+                "sync_details": {
+                    "description": "SyncDetails contains live sync state fetched from the linked service.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_models.ServiceSyncDetails"
                         }
                     ]
-                },
-                "status": {
-                    "description": "Status is the catalog-side connectivity health: \"connected\" or \"offline\".",
-                    "type": "string"
                 }
             }
         },
@@ -4450,21 +4448,18 @@ const docTemplate = `{
                     "description": "ErrMsg is populated when the connected service was unreachable or returned an error.\nOmitted from the JSON response when empty (i.e. when the service was reachable).",
                     "type": "string"
                 },
-                "last_sync_at": {
-                    "description": "LastSyncAt is the ISO-8601 timestamp of the last completed sync, or null when unavailable.",
-                    "type": "string"
-                },
                 "message": {
                     "description": "Message contains the current status and phase description from the connector\n(e.g. \"x new files found\", \"Processing x/y files\", or error details).\nOmitted when empty.",
                     "type": "string"
                 },
-                "sync_status": {
+                "service_details": {
+                    "description": "ServiceDetails holds the service-specific fields returned by the service, forwarded as-is\n(e.g. last_sync_at and total_files for Digitize; last_trained_at and table for Forecast).",
+                    "type": "object",
+                    "additionalProperties": {}
+                },
+                "status": {
                     "description": "SyncStatus is the current sync state from the service. Set to \"unknown\" when unreachable.",
                     "type": "string"
-                },
-                "total_files": {
-                    "description": "TotalFiles is the total number of files known to the connector, or null when unavailable.",
-                    "type": "integer"
                 }
             }
         },
@@ -4963,6 +4958,10 @@ const docTemplate = `{
                     "description": "AllowDisconnect controls whether datasources may be disconnected after application creation via the disconnect API.\nDefaults to false when required is true, and true otherwise.",
                     "type": "boolean"
                 },
+                "include_service_settings": {
+                    "description": "IncludeServiceSettings, when true, makes the catalog send the service's deploy-time params\nas \"service_settings\" in the downstream POST /v1/connectors request. Defaults to false.",
+                    "type": "boolean"
+                },
                 "max_connections": {
                     "description": "MaxConnections is the maximum number of datasources that may be attached to the service at any\none time (creation-time and post-creation connections combined). nil means unlimited.\nMust be \u003e= 1 when set.",
                     "type": "integer"
@@ -4975,6 +4974,13 @@ const docTemplate = `{
                     "description": "SupportedProviders is the list of datasource provider IDs that this service accepts (e.g. \"s3\", \"filesystem\").\nWhen empty, all providers are accepted.",
                     "type": "array",
                     "items": {
+                        "type": "string"
+                    }
+                },
+                "ui": {
+                    "description": "UI maps UI text keys to override values for the default datasource texts (e.g. \"source_card_title\").\nIt is passed to the UI as-is; keys the UI does not know are ignored.",
+                    "type": "object",
+                    "additionalProperties": {
                         "type": "string"
                     }
                 }
@@ -5668,6 +5674,10 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "gateway_address": {
+                    "type": "string"
+                },
+                "gateway_fingerprint": {
+                    "description": "GatewayFingerprint is the SHA-256 fingerprint of the gateway's server\ncertificate. The worker must be given it together with the token.",
                     "type": "string"
                 },
                 "token": {

@@ -96,7 +96,11 @@ def test_check_constraint_names_match_the_schema_file():
 
 @pytest.mark.parametrize(
     "constraint, status",
-    [("chk_connectors_status", models.ConnectorStatus), ("chk_jobs_status", models.JobStatus)],
+    [
+        ("chk_connectors_status", models.ConnectorStatus),
+        ("chk_jobs_status", models.JobStatus),
+        ("chk_forecasters_status", models.ForecasterStatus),
+    ],
 )
 def test_status_enums_hold_exactly_the_values_the_schema_and_the_models_allow(constraint, status):
     """An enum that drifts from a CHECK constraint would write a value that the database refuses."""

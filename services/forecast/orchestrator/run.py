@@ -18,7 +18,7 @@ FAILED too, so a RUNNING row never blocks later trainings.
 
 Neither the data loader nor the training worker has database access. The API tells the loader what to
 read in ``load.json`` and the worker what to train in ``job.json`` and, after each ends, copies what
-it reported in ``failure.json`` (and the worker's ``result.json``) to jobs.message and jobs.result
+it reported in ``failure.json`` (and the worker's ``result.json``) to jobs.message and jobs.training_metrics
 (forecast.utils.job_files). A process that was killed, or that died before it could report, leaves no
 message, so the API writes one. Both inherit the API's environment without the database settings. The
 loader keeps the encryption key, which it needs to decrypt the connector's secrets, and the worker does
@@ -40,7 +40,7 @@ from forecast.errors import EXIT_PERMANENT, PermanentFailure
 from forecast.orchestrator.process import ProcessResult, run_process
 from forecast.orchestrator.publish import publish
 from forecast.settings import settings
-from forecast.triton_client.triton import TritonLoadError, load_model, unload_model
+from forecast.triton_client.triton import TritonLoadError, load_model, unload_and_wait, unload_model
 from forecast.utils import job_files
 from forecast.utils.names import forecaster_name
 
@@ -178,7 +178,7 @@ async def _attempt(job_id: int) -> Optional[AttemptFailure]:
     # The files are read once the process is gone, so nothing is written to them any more.
     result = await asyncio.to_thread(job_files.read_result, scratch)
     if result:
-        runs.set_result(job_id, result)
+        runs.set_training_metrics(job_id, result)
     elif worker.ok:
         # The job still completes, but without metrics: say so, because nothing else shows it.
         logger.warning("Job %s: the training worker exited 0 but left no usable %s", job_id, job_files.RESULT_FILE)
@@ -246,20 +246,55 @@ async def _publish_and_load(connector_id: str, job_id: int, attempts: int) -> No
     Raises:
         TritonLoadError: Triton could not load the forecaster.
     """
-    name = forecaster_name(connector_id, job_id)
+    # The worker named the model the same way: nothing else trains for this connector in between.
+    version = runs.next_version(connector_id)
+    name = forecaster_name(connector_id, version)
     published = await asyncio.to_thread(
         publish, settings.forecast.model_repo_path, job_id, name, _scratch(job_id) / "model"
     )
     try:
         await _load_with_retries(name, job_id)
-        runs.mark_completed(job_id, attempts)
+        runs.mark_completed(job_id, version, attempts)
     except BaseException:
         try:
             await unload_model(name)
         finally:  # Also when this wait is cancelled in turn, as at shutdown: the directory must go.
             shutil.rmtree(published, ignore_errors=True)
         raise
-    # Retention (Story 10) is applied here, after the forecaster is loaded and recorded.
+    await _apply_retention(connector_id)
+
+
+async def _apply_retention(connector_id: str) -> None:
+    """Retire the connector's forecasters beyond the newest FORECASTER_RETENTION_COUNT.
+
+    Per forecaster, oldest first: its row becomes ``retiring``, Triton unloads it and reports it
+    UNAVAILABLE, its directory is deleted, and its row is deleted. The new forecaster is already loaded
+    and recorded, so a failure here never fails the job: the forecaster stays ``retiring`` with its
+    directory, and the next retention finishes it.
+    """
+    try:
+        versions = runs.mark_retiring(connector_id, settings.forecast.forecaster_retention_count)
+        for version in versions:
+            name = forecaster_name(connector_id, version)
+            await unload_and_wait(name)
+            await asyncio.to_thread(shutil.rmtree, settings.forecast.model_repo_path / name, ignore_errors=True)
+            runs.delete_forecaster(connector_id, version)
+            logger.info("Forecaster %s retired", name)
+    except Exception:
+        logger.exception("Retention of connector %s did not finish", connector_id)
+
+
+def _evict_jobs(connector_id: str) -> None:
+    """Delete the finished jobs of the connector beyond the newest twice FORECASTER_RETENTION_COUNT.
+
+    A failure is logged: the run history is not worth failing a job for.
+    """
+    try:
+        evicted = runs.evict_jobs(connector_id, 2 * settings.forecast.forecaster_retention_count)
+        if evicted:
+            logger.info("Evicted %s finished job(s) of connector %s", evicted, connector_id)
+    except Exception:
+        logger.exception("Eviction of the jobs of connector %s did not finish", connector_id)
 
 
 def _fail(job_id: int, message: str, attempts: int) -> None:
@@ -289,8 +324,7 @@ async def run_training(connector_id: str) -> None:
                 logger.exception("Training of connector %s skipped: its job could not be started", connector_id)
             return
         except Exception:
-            # No job was inserted, so nothing was started. The connector keeps its status. Boot recovery
-            # (Story 8) starts the first training again for a connector that is still ACCEPTED.
+            # No job was inserted, so nothing was started. The connector keeps its status.
             logger.exception("Training of connector %s skipped: its job could not be started", connector_id)
             return
 
@@ -314,3 +348,4 @@ async def run_training(connector_id: str) -> None:
             _fail(job_id, _UNEXPECTED_FAILURE.format(name=type(exc).__name__), attempts)
         finally:
             shutil.rmtree(_scratch(job_id), ignore_errors=True)
+            _evict_jobs(connector_id)

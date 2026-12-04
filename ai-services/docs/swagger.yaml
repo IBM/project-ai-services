@@ -7,16 +7,8 @@ definitions:
           ErrMsg is populated when sync state could not be fetched (e.g. service unreachable or
           no endpoint registered). Empty on success.
         type: string
-      files:
-        description: Files is the total number of files tracked by the connector (total_files
-          from the service).
-        type: integer
       id:
         description: ID is the UUID of the datasource connector.
-        type: string
-      last_sync:
-        description: LastSync is the ISO-8601 timestamp of the last completed sync,
-          or null when unavailable.
         type: string
       message:
         description: |-
@@ -31,6 +23,13 @@ definitions:
         allOf:
         - $ref: '#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_models.DatasourceProviderInfo'
         description: Provider contains the provider ID and its resolved display name.
+      service_details:
+        additionalProperties: {}
+        description: |-
+          ServiceDetails holds the service-specific fields returned by the service pod, forwarded
+          as-is (e.g. last_sync_at and total_files for Digitize; last_trained_at and table for
+          Forecast).
+        type: object
       status:
         description: |-
           Status is the connector's sync_status sourced live from the service pod.
@@ -102,13 +101,15 @@ definitions:
       id:
         description: ID is the UUID of the application that owns this service.
         type: string
-      last_sync_at:
-        description: LastSyncAt is the ISO-8601 timestamp of the last completed sync,
-          or null when unavailable.
-        type: string
       name:
         description: Name is the human-readable display name of the owning application.
         type: string
+      service_details:
+        additionalProperties: {}
+        description: |-
+          ServiceDetails holds the service-specific fields returned by the downstream service pod,
+          forwarded as-is (e.g. last_sync_at for Digitize; last_trained_at for Forecast).
+        type: object
       sync_status:
         description: |-
           SyncStatus is the current sync state sourced from the downstream service pod.
@@ -336,15 +337,15 @@ definitions:
         allOf:
         - $ref: '#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_models.DatasourceProviderInfo'
         description: Provider contains the provider ID and its resolved display name.
-      service_details:
-        allOf:
-        - $ref: '#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_models.ServiceSyncDetails'
-        description: ServiceDetails contains live sync state fetched from the linked
-          service.
       status:
         description: 'Status is the catalog-side connectivity health: "connected"
           or "offline".'
         type: string
+      sync_details:
+        allOf:
+        - $ref: '#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_models.ServiceSyncDetails'
+        description: SyncDetails contains live sync state fetched from the linked
+          service.
     type: object
   github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_models.GetDatasourceResponse:
     properties:
@@ -596,24 +597,22 @@ definitions:
           ErrMsg is populated when the connected service was unreachable or returned an error.
           Omitted from the JSON response when empty (i.e. when the service was reachable).
         type: string
-      last_sync_at:
-        description: LastSyncAt is the ISO-8601 timestamp of the last completed sync,
-          or null when unavailable.
-        type: string
       message:
         description: |-
           Message contains the current status and phase description from the connector
           (e.g. "x new files found", "Processing x/y files", or error details).
           Omitted when empty.
         type: string
-      sync_status:
+      service_details:
+        additionalProperties: {}
+        description: |-
+          ServiceDetails holds the service-specific fields returned by the service, forwarded as-is
+          (e.g. last_sync_at and total_files for Digitize; last_trained_at and table for Forecast).
+        type: object
+      status:
         description: SyncStatus is the current sync state from the service. Set to
           "unknown" when unreachable.
         type: string
-      total_files:
-        description: TotalFiles is the total number of files known to the connector,
-          or null when unavailable.
-        type: integer
     type: object
   github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_models.UpdateDatasourceRequest:
     properties:
@@ -956,6 +955,11 @@ definitions:
           AllowDisconnect controls whether datasources may be disconnected after application creation via the disconnect API.
           Defaults to false when required is true, and true otherwise.
         type: boolean
+      include_service_settings:
+        description: |-
+          IncludeServiceSettings, when true, makes the catalog send the service's deploy-time params
+          as "service_settings" in the downstream POST /v1/connectors request. Defaults to false.
+        type: boolean
       max_connections:
         description: |-
           MaxConnections is the maximum number of datasources that may be attached to the service at any
@@ -973,6 +977,13 @@ definitions:
         items:
           type: string
         type: array
+      ui:
+        additionalProperties:
+          type: string
+        description: |-
+          UI maps UI text keys to override values for the default datasource texts (e.g. "source_card_title").
+          It is passed to the UI as-is; keys the UI does not know are ignored.
+        type: object
     type: object
   github_com_project-ai-services_ai-services_internal_pkg_catalog_types.DependencyReference:
     properties:
@@ -1435,6 +1446,11 @@ definitions:
     properties:
       gateway_address:
         type: string
+      gateway_fingerprint:
+        description: |-
+          GatewayFingerprint is the SHA-256 fingerprint of the gateway's server
+          certificate. The worker must be given it together with the token.
+        type: string
       token:
         type: string
       worker_name:
@@ -1701,8 +1717,8 @@ paths:
   /applications/{id}/datasources:
     get:
       description: Returns a paginated list of datasource connectors linked to the
-        given application, enriched with live sync state (status, files, last_sync,
-        message) from each connector's Digitize pod.
+        given application, enriched with live sync state (status, message and service-specific
+        service_details) from each connector's service pod.
       parameters:
       - description: Application ID (UUID)
         in: path
@@ -1859,9 +1875,9 @@ paths:
       - Datasources
     get:
       description: Returns the catalog identity and live sync state of a datasource
-        connected to the given application. Sync fields are sourced from the linked
-        service and degrade gracefully to sync_status "unknown" when the service is
-        unreachable.
+        connected to the given application. Live sync state is returned under sync_details,
+        sourced from the linked service, and degrades gracefully to status "unknown"
+        when the service is unreachable.
       parameters:
       - description: Application ID (UUID)
         in: path
@@ -2944,7 +2960,7 @@ paths:
     get:
       description: Returns the full details of a datasource connector including non-sensitive
         metadata and the list of connected services enriched with live sync state
-        from each service's Digitize pod.
+        from each service's pod.
       parameters:
       - description: Datasource UUID
         in: path
@@ -3813,7 +3829,8 @@ paths:
       - application/json
       description: |-
         Pre-registers a worker by name, creates a pending DB row, and returns a single-use bootstrap token.
-        The operator passes this token when starting the worker daemon (`worker join --token <token>`).
+        The operator passes this token and the returned gateway_fingerprint when starting the worker daemon
+        (`worker join --token <token> --gateway-fingerprint <fingerprint>`); the fingerprint lets the worker authenticate the gateway before sending the token.
       parameters:
       - description: Worker registration request
         in: body

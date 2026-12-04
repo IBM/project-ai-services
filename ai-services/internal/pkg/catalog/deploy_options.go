@@ -446,6 +446,23 @@ func (p *CatalogProvider) GetConnectorProviderParams(ctx context.Context, connec
 // GetServiceParams returns the JSON schema for a specific service's configuration.
 // If the schema file is not present, returns an empty schema instead of failing.
 func (p *CatalogProvider) GetServiceParams(ctx context.Context, serviceID string) (map[string]any, error) {
+	raw, err := p.GetServiceParamsRaw(ctx, serviceID)
+	if err != nil {
+		return nil, err
+	}
+
+	var schema map[string]any
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		return nil, fmt.Errorf("failed to parse schema: %w", err)
+	}
+
+	return schema, nil
+}
+
+// GetServiceParamsRaw returns the raw JSON schema bytes for a specific service's configuration,
+// preserving the property order defined in values.schema.json (a decoded map loses it).
+// If the schema file is not present, returns an empty JSON object instead of failing.
+func (p *CatalogProvider) GetServiceParamsRaw(ctx context.Context, serviceID string) (json.RawMessage, error) {
 	runtimePath, err := p.resolveRuntimeType("")
 	if err != nil {
 		return nil, err
@@ -473,7 +490,7 @@ func (p *CatalogProvider) GetServiceParams(ctx context.Context, serviceID string
 		// Schema file is optional — return an empty schema rather than failing.
 		logger.WarningfCtx(ctx, "schema file not found at '%s': %v", schemaPath, err)
 
-		return map[string]any{}, nil
+		return json.RawMessage("{}"), nil
 	}
 	defer func() {
 		if closeErr := schemaFile.Close(); closeErr != nil {
@@ -481,12 +498,12 @@ func (p *CatalogProvider) GetServiceParams(ctx context.Context, serviceID string
 		}
 	}()
 
-	var schema map[string]any
-	if err := json.NewDecoder(schemaFile).Decode(&schema); err != nil {
+	var raw json.RawMessage
+	if err := json.NewDecoder(schemaFile).Decode(&raw); err != nil {
 		return nil, fmt.Errorf("failed to parse schema: %w", err)
 	}
 
-	return schema, nil
+	return raw, nil
 }
 
 // Made with Bob

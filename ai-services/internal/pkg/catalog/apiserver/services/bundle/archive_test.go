@@ -147,10 +147,10 @@ func TestPeekMetadata_ComponentWrapped(t *testing.T) {
 	require.NoError(t, err)
 	cm := meta.(*bundlemetadata.ComponentMetadataYAML)
 	// CatalogID is the composite <component_type>--<id>
-	assert.Equal(t, "llm--my-provider", cm.ComponentType+"--"+cm.ID)
+	assert.Equal(t, "llm--my-provider", compositeCatalogID(cm.ComponentType.ID, cm.ID))
 	assert.Equal(t, bundlemetadata.CatalogTypeComponent, cm.Type)
 	assert.Equal(t, "1.0.0", cm.Version)
-	assert.Equal(t, "llm", cm.ComponentType)
+	assert.Equal(t, "llm", cm.ComponentType.ID)
 }
 
 func TestPeekMetadata_MetadataNestedDeeper_NotFound(t *testing.T) {
@@ -239,11 +239,11 @@ func TestParseMetadataYAML_ComponentAllFields(t *testing.T) {
 	))
 	require.NoError(t, err)
 	cm := meta.(*bundlemetadata.ComponentMetadataYAML)
-	assert.Equal(t, "embedding--prov", cm.ComponentType+"--"+cm.ID)
+	assert.Equal(t, "embedding--prov", compositeCatalogID(cm.ComponentType.ID, cm.ID))
 	assert.Equal(t, bundlemetadata.CatalogTypeComponent, cm.Type)
 	assert.Equal(t, "3.0.0", cm.Version)
 	assert.Equal(t, "My Embedder", cm.Name)
-	assert.Equal(t, "embedding", cm.ComponentType)
+	assert.Equal(t, "embedding", cm.ComponentType.ID)
 }
 
 func TestParseMetadataYAML_MissingID(t *testing.T) {

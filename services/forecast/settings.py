@@ -67,7 +67,7 @@ class ForecastConfig(BaseSettings):
     forecaster_retention_count: int = Field(
         default=5,
         ge=1,
-        description="Forecasters kept per connector, and finished runs kept per connector",
+        description="Forecasters kept per connector. Twice this many finished runs are kept per connector",
     )
 
     default_time_limit_seconds: int = Field(

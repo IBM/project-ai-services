@@ -39,7 +39,7 @@ spec:
       args:
         - |
           export MTLS_ENCRYPTION_KEY=$(cat /etc/secret/worker-mtls-encryption-secret/mtls-encryption-key)
-          exec /usr/bin/ai-services worker grpcstream {{ .Values.worker.gatewayAddr }} --token={{ .Values.worker.token }} --runtime={{ .Values.worker.runtime }}
+          exec /usr/bin/ai-services worker grpcstream {{ .Values.worker.gatewayAddr }} --token={{ .Values.worker.token }} --gateway-fingerprint={{ .Values.worker.gatewayFingerprint }} --runtime={{ .Values.worker.runtime }}
       env:
         - name: AI_SERVICES_LOG_LEVEL
           value: "info"

@@ -41,11 +41,11 @@ It also introduces three things that no existing service has:
 | Inputs and target          | `inputColumns` (one or more column names) and `targetColumn` (exactly one), in `service_settings.forecast`.                                                                                                                                                          |
 | Scheduling                 | APScheduler in the API process, one job per connector, with its job store in PostgreSQL. A one-off job runs the first training and a cron job runs the later ones.                                                           |
 | Training run               | Orchestrated by the API: a **data loader subprocess** writes the table to scratch → a **worker subprocess** runs AutoGluon and the ONNX export on scratch → the API publishes the forecaster's directory to the shared volume and loads it into Triton.                                                                                                                                         |
-| Trained forecaster         | A row in `forecasters` plus a directory `fc_<connector_id>_<version>` on the shared repository volume. The version is the job's `jobs.seq`.                                                                                                             |
+| Trained forecaster         | A row in `forecasters` plus a directory `fc_<connector_id>_<version>` on the shared repository volume. The version is the connector's own counter: 1 for its first forecaster, then one more than its newest.                                                                                                             |
 | Forecaster serving         | NVIDIA Triton Inference Server (CPU) in explicit model-control mode. The Forecast API dynamically loads, unloads, and serves each forecaster as an independent model via HTTP.                                                                           |
 | Prediction with confidence | `POST /v1/connectors/{connector_id}/forecasts` — the API validates rows against the stored input columns, calls Triton (using the newest forecaster by default, or the version specified in `?version=`), and returns a prediction and a `confidence` per row. |
 | Retention                  | A new forecaster is loaded into Triton, then recorded in `forecasters`. When a connector has more than `FORECASTER_RETENTION_COUNT` forecasters, the row of its oldest is deleted, and the forecaster is unloaded from Triton and deleted from the volume. |
-| Versioning                 | `jobs.seq` (identity column) is the version. API path prefix `/v1/` versions the API itself.                                                                                                                                                            |
+| Versioning                 | Each connector counts its own forecasters: the version is the connector's newest version + 1. API path prefix `/v1/` versions the API itself.                                                                                                                                                            |
 
 ---
 
@@ -59,7 +59,7 @@ It also introduces three things that no existing service has:
 - **Killable.** AutoGluon trains with child processes and large memory use. The API starts the worker in its **own process group** and kills the whole group on timeout, so nothing keeps running.
 - **Crash isolation from the event loop.** A worker that crashes or is killed by the kernel does not take the API's event loop with it, and the API can read the exit status.
 - **Why not threads or a process pool.** AutoGluon and ONNX export are CPU- and memory-heavy, and AutoGluon forks. A subprocess per job gives a clean memory release at exit and a unit that can be killed.
-- **The worker has no database code and no database login.** It is the part of the service that runs AutoGluon and model code on table data, so it gets the least. The API writes `job.json` into the attempt's scratch directory (`job_id`, `connector_id`, `source_table`, `target_column`, `input_names`). The worker writes `result.json` (twice: `rows_read` as soon as it has read the data, then the full result) and `failure.json` (`{"message": ...}`) next to it. Every file is written whole or not at all (a temporary file, then a rename). After the worker exits, the API reads the two files it got back with a size limit, takes only the keys it knows and checks their types, cuts the message to 1000 characters, and writes `jobs.result`, `jobs.message` and the `forecasters` metrics itself. A worker that is killed, or dies before it reports, leaves no files or a partial set, and the API writes the message. The worker's environment has no `POSTGRES_*` or `DB_*` variable, so it is not given a database login or the encryption key, and nothing in its code path connects to the database. This is defence in depth, not a security boundary: the worker runs as the API's user in the same container, and on Linux a process can normally read the environment of another process of the same user (`/proc/<pid>/environ`). Keeping the credentials out of reach of a hostile worker would take a separate user or container, which this design does not do.
+- **The worker has no database code and no database login.** It is the part of the service that runs AutoGluon and model code on table data, so it gets the least. The API writes `job.json` into the attempt's scratch directory (`job_id`, `connector_id`, `source_table`, `target_column`, `input_names`). The worker writes `result.json` (twice: `rows_read` as soon as it has read the data, then the full result) and `failure.json` (`{"message": ...}`) next to it. Every file is written whole or not at all (a temporary file, then a rename). After the worker exits, the API reads the two files it got back with a size limit, takes only the keys it knows and checks their types, cuts the message to 1000 characters, and writes `jobs.training_metrics`, `jobs.message` and the `forecasters` metrics itself. A worker that is killed, or dies before it reports, leaves no files or a partial set, and the API writes the message. The worker's environment has no `POSTGRES_*` or `DB_*` variable, so it is not given a database login or the encryption key, and nothing in its code path connects to the database. This is defence in depth, not a security boundary: the worker runs as the API's user in the same container, and on Linux a process can normally read the environment of another process of the same user (`/proc/<pid>/environ`). Keeping the credentials out of reach of a hostile worker would take a separate user or container, which this design does not do.
 - **The loader is not part of training.** Reading the source is a step of the API's orchestration. The API runs it in its own subprocess, with its own process group and time limit, before it spawns the worker. A slow or hung source therefore uses none of the training time limit and cannot block the API's event loop. A bad credential, a missing table or an unreachable host fails the job before a training process exists. The loader writes the table to a Parquet file on local scratch and the worker reads that file, so every job still gets a fresh, isolated read, and its result records how many rows it read.
 
 **Trade-off — shared fate.** The API and the training run share one container, so they share its memory limit and its lifecycle. Training memory pressure can hurt the API, and an API redeploy kills a running training job. The worker therefore runs with a time limit and can run with a memory cap (`WORKER_MEMORY_LIMIT_MB`, off by default until the resource sizing in the open questions is done), and startup recovery fails any job that was running when the container stopped.
@@ -71,8 +71,8 @@ It also introduces three things that no existing service has:
 - Triton runs in **explicit model-control mode** (`--model-control-mode=explicit`). No model is loaded automatically; the API explicitly issues load requests after successful training and during startup reconciliation.
 - The **database state is authoritative**: Triton serves only forecasters with an active `ready` record in PostgreSQL. Unregistered directories are never loaded.
 - The worker writes the forecaster's Triton directory (`config.pbtxt` and `1/model.onnx`) to **local scratch** and never touches the repository volume. The API **publishes** it: it first checks that the directory holds only regular files and directories (a symbolic link or a special file fails the job, because the copy would publish what the link points to), then copies it to `.staging/<job_id>/` on the volume and renames it to `fc_<connector_id>_<version>`, so the directory appears whole or not at all. The API also **deletes**: directories whose row is `retiring`, the staging directory of a publish that failed, and leftovers at boot.
-- The APScheduler writes the `forecasters` row only after Triton has loaded the forecaster. A row is therefore always `ready`, `retiring` or `deleted`, and the worker cannot write to the database at all.
-- Retention is by count, per connector, and runs after each successful load. When the `ready` forecasters of one `connector_id` exceed `FORECASTER_RETENTION_COUNT`, the oldest of that connector is retired in this order: its row becomes `retiring`, it is unloaded from Triton, its directory is deleted, and its row becomes `deleted`. The row is kept. Forecasters of other connectors are not affected.
+- The APScheduler writes the `forecasters` row only after Triton has loaded the forecaster. A row is therefore always `ready` or `retiring`, and the worker cannot write to the database at all.
+- Retention is by count, per connector, and runs after each successful load. When the `ready` forecasters of one `connector_id` exceed `FORECASTER_RETENTION_COUNT`, the oldest of that connector is retired in this order: its row becomes `retiring`, it is unloaded from Triton, its directory is deleted, and its row is deleted. Forecasters of other connectors are not affected.
 
 ### 2.3 Decision — Single worker, enforced twice
 
@@ -80,9 +80,9 @@ It also introduces three things that no existing service has:
 
 - Every run is started by an APScheduler job. A run that fires while a training is running is skipped and the event is logged: it is not held back. The run inserts its own job, as `RUNNING`, so a job exists only from the moment it runs. In the future, we will manage multiple jobs with a queue.
 
-### 2.4 Decision — `jobs.seq` is the forecaster version
+### 2.4 Decision — the version counts a connector's forecasters, not its jobs
 
-An identity column on `jobs` provides the version. The worker never picks a version number, versions never collide, and they increase with submission order. A failed job leaves a gap in the sequence, which is harmless. The forecaster is named `fc_<connector_id>_<version>`. That name is its directory on the volume and its model name in Triton, so every forecaster is loaded and unloaded on its own and Triton's own model version is always `1`.
+The API gives each forecaster the version after the newest one the connector has, `retiring` ones included, and 1 for the first (`max(version) + 1` in `forecasters`). A job that fails, or a run that is skipped because another training is running, does not use up a version, so a connector's versions are consecutive (`jobs.seq` is shared by all connectors and has gaps). The API reads the version when it writes `job.json`, and the worker only uses it to name the model. Only one training runs at a time, and retention always keeps the newest forecaster, so the number cannot repeat, and the primary key `(connector_id, version)` is the last guard. A version is not reused after its forecaster is retired, because a newer one always exists. The forecaster is named `fc_<connector_id>_<version>`. That name is its directory on the volume and its model name in Triton, so every forecaster is loaded and unloaded on its own and Triton's own model version is always `1`.
 
 ### 2.5 Decision — Connectors are stored records; there is no scanner
 
@@ -100,7 +100,7 @@ An identity column on `jobs` provides the version. The worker never picks a vers
 - **Same library as digitize.** An `AsyncIOScheduler` with a `SQLAlchemyJobStore` on the service's PostgreSQL database, in a `scheduler` schema that the init container creates. APScheduler is pinned to the version digitize uses. The persistent store keeps the schedules across restarts.
 - **One job per connector.** Creating a connector registers a one-off job that fires at once for the first training and, when a training schedule is set, a cron job for the later ones. The cron runs in UTC. When training schedule is unset, only the first training runs.
 - **What a fired job does.** A fired job runs the loader subprocess, then spawns the worker with the data file and waits for it. On success it publishes the forecaster's directory to the volume, loads it into Triton, inserts the `forecasters` row as `ready` and applies retention. When the last attempt fails, it marks the job `FAILED` and deletes the scratch directory of the attempt.
-- **Retry of the attempt.** An attempt is the loader followed by the worker. If either fails, the job function runs the attempt again, up to `TRAINING_MAX_ATTEMPTS` attempts in total, and waits `TRAINING_RETRY_DELAY_SECONDS` between attempts. All attempts belong to one job: the same `jobs` row, the same version and the same lock. The job stays `RUNNING` while it retries, so no other training starts in between. Each attempt gets the full time limit, and the function deletes the scratch directory of the attempt (the data file and the model directory) before the next attempt, so a retry reads the source again. The loader and the worker exit with a dedicated code for a failure that would only repeat (the connector is missing or cannot be decrypted, authentication fails, an unknown table or column, no rows, a target with fewer than two different values, or fewer than 10 rows with a target value), and the function does not retry that. Every other non-zero exit, a kill and a timeout are retried. This includes data that AutoGluon cannot fit: its error does not say whether the data or the run is at fault, and a retry reads the table again. After the last attempt the job is marked `FAILED` with the last error, and the number of attempts is recorded in `result`. Only the attempt is retried. The publish, the `forecasters` insert and retention run once, after a successful attempt. The Triton load is retried on its own, up to `TRAINING_MAX_ATTEMPTS` loads in total with `TRAINING_RETRY_DELAY_SECONDS` between them, and the model is not trained again: Triton is unloaded before each new load, because a load that timed out on the client may have completed. A restart of the API during the retries fails the job like any other interrupted run.
+- **Retry of the attempt.** An attempt is the loader followed by the worker. If either fails, the job function runs the attempt again, up to `TRAINING_MAX_ATTEMPTS` attempts in total, and waits `TRAINING_RETRY_DELAY_SECONDS` between attempts. All attempts belong to one job: the same `jobs` row, the same version and the same lock. The job stays `RUNNING` while it retries, so no other training starts in between. Each attempt gets the full time limit, and the function deletes the scratch directory of the attempt (the data file and the model directory) before the next attempt, so a retry reads the source again. The loader and the worker exit with a dedicated code for a failure that would only repeat (the connector is missing or cannot be decrypted, authentication fails, an unknown table or column, no rows, a target with fewer than two different values, or fewer than 10 rows with a target value), and the function does not retry that. Every other non-zero exit, a kill and a timeout are retried. This includes data that AutoGluon cannot fit: its error does not say whether the data or the run is at fault, and a retry reads the table again. After the last attempt the job is marked `FAILED` with the last error, and the number of attempts is recorded in `training_metrics`. Only the attempt is retried. The publish, the `forecasters` insert and retention run once, after a successful attempt. The Triton load is retried on its own, up to `TRAINING_MAX_ATTEMPTS` loads in total with `TRAINING_RETRY_DELAY_SECONDS` between them, and the model is not trained again: Triton is unloaded before each new load, because a load that timed out on the client may have completed. A restart of the API during the retries fails the job like any other interrupted run.
 - **Missed runs are skipped.** The jobs use a short misfire grace time, so a late run is skipped instead of run late. A run missed while the API was down, or skipped because a training is still running, is logged with the reason.
 - **Startup.** The API registers a cron job only for a connector that has none, so existing jobs keep their stored next run time. Digitize instead re-registers every job at startup. Jobs that are in `RUNNING` state when the API stopped are marked `FAILED` by the boot recovery.
 - **Startup recovery of the first training.** Startup recovery marks every `RUNNING` job `FAILED`. A connector that is still `ACCEPTED` has had no training start: the API restarted before its one-off job fired, or the registration failed. Its first training is started again, so that at least one training is attempted. No job row is needed to remember that it was requested: the connector's status is the record.
@@ -130,7 +130,7 @@ flowchart TD
     EXIT -- "other non-zero exit, killed or timed out" --> MORE{"attempts left?<br/>TRAINING_MAX_ATTEMPTS"}
     MORE -- yes --> WAIT["delete scratch dir<br/>wait TRAINING_RETRY_DELAY_SECONDS<br/>attempt + 1"]
     WAIT --> READ
-    MORE -- no --> FAIL["delete scratch dir<br/>job status = FAILED, jobs.message set, attempts added to jobs.result"]
+    MORE -- no --> FAIL["delete scratch dir<br/>job status = FAILED, jobs.message set, attempts added to jobs.training_metrics"]
     FAIL --> PRUNE["prune old finished jobs of the connector"]
 ```
 
@@ -215,7 +215,7 @@ graph LR
 | **POST**   | `/v1/connectors`                        | Create a connector (source database connection, secrets encrypted) and start its first training. **Called by the catalog only: not in the OpenAPI schema.**      |
 | **GET**    | `/v1/connectors`                        | List connectors with pagination and a name filter.                                                                                                             |
 | **GET**    | `/v1/connectors/{connector_id}`         | Get a connector. Secrets are never returned.                                                                                                                   |
-| **GET**    | `/v1/connectors/{connector_id}/jobs`    | Training history and status of a connector, such as training time and the versions available.                                                                  |
+| **GET**    | `/v1/connectors/{connector_id}/jobs`    | Training history of a connector: the overall job statistics and the retained jobs.                                                                  |
 | **PUT**    | `/v1/connectors/{connector_id}`         | Partially update a connector (`name`, `connection_details`). **Called by the catalog only: not in the OpenAPI schema.**                                         |
 | **GET**    | `/health`                               | Service health check (DB and Triton reachability).                                                                                                             |
 
@@ -247,8 +247,10 @@ Returns every forecaster of the connector, newest version first. The list is bou
 
 | Field in each item | Type | Description |
 |:---|:---|:---|
-| `version` | integer | The version number (the `jobs.seq` of the training job). |
-| `metrics` | object (nullable) | The validation metric name, its score on the validation rows and on the held-out test rows, and the training time in seconds. |
+| `version` | integer | The version number: 1 for the connector's first forecaster, then one more than the newest. |
+| `is_default` | boolean | `true` for the newest forecaster: the one a forecast without a `version` uses. |
+| `algorithm` | string (nullable) | The algorithm that AutoGluon chose for the forecaster. |
+| `metrics` | object (nullable) | `validation_metric` (its name), `validation_score` and `test_score` (its score on the validation rows and on the held-out test rows) and `training_seconds`. |
 | `created_at` | string (ISO 8601 UTC) | UTC timestamp at which the forecaster was loaded. |
 
 **Sample response (200):**
@@ -257,17 +259,23 @@ Returns every forecaster of the connector, newest version first. The list is bou
 [
     {
         "version": 12,
-        "metrics": {"metric": "accuracy", "validation_score": 0.91, "test_score": 0.89, "training_seconds": 412},
+        "is_default": true,
+        "algorithm": "LightGBM",
+        "metrics": {"validation_metric": "accuracy", "validation_score": 0.91, "test_score": 0.89, "training_seconds": 412},
         "created_at": "2026-10-26T09:12:00Z"
     },
     {
         "version": 11,
-        "metrics": {"metric": "accuracy", "validation_score": 0.90, "test_score": 0.88, "training_seconds": 399},
+        "is_default": false,
+        "algorithm": "LightGBM",
+        "metrics": {"validation_metric": "accuracy", "validation_score": 0.90, "test_score": 0.88, "training_seconds": 399},
         "created_at": "2026-10-25T09:12:00Z"
     },
     {
         "version": 10,
-        "metrics": {"metric": "accuracy", "validation_score": 0.93, "test_score": 0.92, "training_seconds": 400},
+        "is_default": false,
+        "algorithm": "LightGBM",
+        "metrics": {"validation_metric": "accuracy", "validation_score": 0.93, "test_score": 0.92, "training_seconds": 400},
         "created_at": "2026-10-24T09:12:00Z"
     }
 ]
@@ -288,7 +296,7 @@ Runs a forecast against a connector's trained forecaster on the rows in the requ
 
 | Parameter | Type    | Required | Description                                                                                                                                           |
 |:----------|:--------|:---------|:------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `version` | integer | No       | Specific retained forecaster version (`jobs.seq`) to run inference against. If omitted, defaults to the newest forecaster for the connector. |
+| `version` | integer | No       | Specific retained forecaster version to run inference against. If omitted, defaults to the newest forecaster for the connector. |
 
 **Content-Type:** `application/json`
 
@@ -502,38 +510,36 @@ Returns the list item plus `connection_details` limited to the safe fields and `
 
 #### GET /v1/connectors/{connector_id}/jobs — Connector Jobs
 
-**Developer use only.** Returns training and availability metrics for one connector, for debugging and capacity checks. The fields can change without notice and are not part of the stable API.
+**Developer use only.** Returns the job statistics and the retained jobs of one connector, for debugging and capacity checks. The fields can change without notice and are not part of the stable API.
 
 | Field                            | Description                                         |
 |:---------------------------------|:----------------------------------------------------|
-| `versions.ready`                 | Versions that are loaded in Triton and served.      |
-| `training.jobs_completed`        | Completed runs among the connector's retained runs. |
-| `training.jobs_failed`           | Failed runs among the connector's retained runs.    |
-| `training.last_job_status`       | `RUNNING`, `COMPLETED` or `FAILED`.                 |
-| `training.last_duration_seconds` | Training time of the last finished job.             |
-| `training.last_completed_at`     | UTC timestamp at which the last job completed.      |
-| `jobs`                           | The retained runs, newest first, with `seq`, `status`, timestamps, `message` and `result`. |
+| `overall_job_stats.jobs_completed` | Every job of the connector that completed, including the ones that run history has deleted. Only grows. |
+| `overall_job_stats.jobs_failed`    | Every job of the connector that failed, including the ones that run history has deleted. Only grows.    |
+| `jobs`                           | The retained runs, newest first, with `seq`, `status`, `started_at`, `finished_at`, `updated_at`, `message` and `training_metrics`. A job starts as it is created, so there is no `created_at`. The algorithm is in the forecasters response, not here. |
 
 ```json
 {
     "connector_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
-    "versions": {"ready": [12, 11]},
-    "training": {
-        "jobs_completed": 5,
-        "jobs_failed": 1,
-        "last_job_status": "COMPLETED",
-        "last_duration_seconds": 412,
-        "last_completed_at": "2026-10-26T09:12:00Z"
-    },
+    "overall_job_stats": {"jobs_completed": 5, "jobs_failed": 1},
     "jobs": [
         {
             "seq": 12,
             "status": "COMPLETED",
-            "created_at": "2026-10-26T09:00:00Z",
             "started_at": "2026-10-26T09:05:00Z",
             "finished_at": "2026-10-26T09:12:00Z",
+            "updated_at": "2026-10-26T09:12:00Z",
             "message": "",
-            "result": {"rows_read": 120000, "algorithm": "LightGBM", "training_seconds": 412, "attempts": 1}
+            "training_metrics": {"rows_read": 120000, "training_seconds": 412, "attempts": 1, "model_version": 12}
+        },
+        {
+            "seq": 11,
+            "status": "FAILED",
+            "started_at": "2026-10-25T09:05:00Z",
+            "finished_at": "2026-10-25T09:07:00Z",
+            "updated_at": "2026-10-25T09:07:00Z",
+            "message": "Table ORDERS has no rows",
+            "training_metrics": {"rows_read": 0, "attempts": 1}
         }
     ]
 }
@@ -594,6 +600,8 @@ The Postgres database `forecast_metadata` has four tables. Only the main columns
 | `last_trained_at`    | UTC time at which training last completed. `NULL` until then.                                                |
 | `status`             | `ACCEPTED`, `TRAINING`, `TRAINED` or `FAILED`.                                                               |
 | `message`            | Relevant information from the connector. Can be empty.                                                       |
+| `jobs_completed`     | Number of jobs that completed, ever. Run history deletes old job rows, never this count.                     |
+| `jobs_failed`        | Number of jobs that failed, ever (an interrupted job counts).                                                |
 
 **`training_configs`**
 
@@ -609,14 +617,14 @@ The Postgres database `forecast_metadata` has four tables. Only the main columns
 
 | Column         | Description                                                                                                                                                                                                                                            |
 |:---------------|:-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `seq`          | Primary key. Identity column (`GENERATED ALWAYS`), so the database assigns it. Its value is the forecaster version.                                                                                                                                    |
+| `seq`          | Primary key. Identity column (`GENERATED ALWAYS`), so the database assigns it. It identifies the job only: the forecaster version is not the `seq`.                                                                                                                                    |
 | `connector_id` | Foreign key to `connectors`. Set to `NULL` when the connector is deleted after the job has finished.                                                                                                                                                   |
 | `status`       | `RUNNING`, `COMPLETED` or `FAILED`. A job is inserted as `RUNNING`; there is no `QUEUED` state.                                                                                                                                                                                                       |
 | `message`      | Failure reason. Empty unless the job failed, with one exception: once the loader has read the data, the API sets the progress text "Data loaded. Training the model." on the `RUNNING` job. A failure replaces that text, a completed job has no message, and the start of a new attempt clears it. The failure reason is a message written for the user, such as "Table X has no rows", or a fixed text that names only the class of an unexpected error. The loader or the worker reports it in `failure.json` and the API stores it, cut to 1000 characters. The details of an unexpected error go to the loader or worker log, because they can carry hosts, user names or data.                                                                                                                                                                                                           |
-| `result`       | JSON object. The worker reports `rows_read` (the number of rows available for training) in `result.json` once, when it has read the data file that the loader wrote. When training finishes it rewrites the file with `rows_read` repeated plus `algorithm` (the algorithm AutoGluon chose), `validation_metric`, `validation_score` (AutoGluon's score on its own validation rows), `test_score` (the same metric on a held-out 20% of the rows the model never saw) and `training_seconds`. The API copies the keys it knows from `result.json` into this object after the worker exits, and adds `attempts`. A failed job keeps `rows_read` if the failure came after the load, and always has `attempts`. A worker that exits 0 but leaves no usable `result.json` still completes the job, with only `attempts` in `result` and no metrics in the `forecasters` row, and the API logs a warning. Readers must tolerate missing keys. |
-| `created_at`   | UTC time at which the job was inserted, which is when it started.                                                                                                                                                                                                                  |
+| `training_metrics` | JSON object. The worker reports `rows_read` (the number of rows available for training) in `result.json` once, when it has read the data file that the loader wrote. When training finishes it rewrites the file with `rows_read` repeated plus `algorithm` (the algorithm AutoGluon chose), `validation_metric`, `validation_score` (AutoGluon's score on its own validation rows), `test_score` (the same metric on a held-out 20% of the rows the model never saw) and `training_seconds`. The API copies the keys it knows from `result.json` into this object after the worker exits, except `algorithm`, which only the `forecasters` row keeps, and adds `attempts`. A completed job also gets `model_version`, the forecaster version it published. A failed job has no `model_version`, keeps `rows_read` if the failure came after the load, and always has `attempts`. A worker that exits 0 but leaves no usable `result.json` still completes the job, with only `attempts` and `model_version` in `training_metrics` and no metrics in the `forecasters` row, and the API logs a warning. Readers must tolerate missing keys. |
 | `started_at`   | UTC time at which the job started running.                                                                                                                                                                                                             |
 | `finished_at`  | UTC time at which the job completed or failed.                                                                                                                                                                                                         |
+| `updated_at`   | UTC time of the last change of the job. Kept current by the `update_jobs_updated_at` database trigger. There is no `created_at`: a job starts as it is inserted, so `started_at` is its start. |
 
 **`forecasters`**
 
@@ -624,8 +632,9 @@ The Postgres database `forecast_metadata` has four tables. Only the main columns
 |:---------------|:---------------------------------------------------------------------------------------------------------------------|
 | `connector_id` | Part of the primary key. Foreign key to `connectors`. `ON DELETE CASCADE`, so the row is removed with the connector. |
 | `job_id`       | Foreign key to `jobs.seq`: the job that trained the forecaster. Set to `NULL` when run history deletes that job.     |
-| `version`      | Part of the primary key. The `seq` of that job.                                                                      |
-| `metrics`      | JSON object `{metric, validation_score, test_score, training_seconds}`: the validation metric, its score on the validation rows and on the held-out test rows, and the training time. Copied from the job's `result` (`metric` is its `validation_metric`). |
+| `version`      | Part of the primary key. The connector's newest version + 1 when the forecaster was trained.                                                                      |
+| `metrics`      | JSON object `{algorithm, validation_metric, validation_score, test_score, training_seconds}`: the algorithm, the validation metric, its score on the validation rows and on the held-out test rows, and the training time. Copied from what the worker reported. The API returns `algorithm` beside `metrics`. |
+| `status`       | `ready` (loaded and served) or `retiring` (retention has started: being unloaded and removed; the row is deleted once that is done). CHECK constraint `chk_forecasters_status`. Only `ready` forecasters are listed or served. |
 | `created_at`   | UTC time at which the forecaster was loaded and recorded.                                                            |
 
 **Constraints.**
@@ -635,7 +644,7 @@ The Postgres database `forecast_metadata` has four tables. Only the main columns
 - A CHECK constraint on `jobs` requires a `RUNNING` job to keep its `connector_id`.
 - `forecasters.job_id` is `ON DELETE SET NULL`, so deleting an old job does not delete its forecaster.
 
-**Run history.** The `jobs` table is also the run history. Each finished job keeps its `status`, `message`, timestamps (the time taken is `finished_at - started_at`) and `result` (algorithm, validation metric and score, training time, rows read, attempts). After each run finishes, the API keeps the newest `FORECASTER_RETENTION_COUNT` finished jobs (`COMPLETED` or `FAILED`) of that `connector_id` and deletes the older ones. `RUNNING` jobs are never deleted. The details a forecaster needs to be served live in its own `metrics`, so they survive the deletion of its job.
+**Run history.** The `jobs` table is also the run history. Each finished job keeps its `status`, `message`, timestamps (the time taken is `finished_at - started_at`) and `training_metrics` (validation metric and score, training time, rows read, attempts, model version). After each run finishes, the API keeps the newest `2 × FORECASTER_RETENTION_COUNT` finished jobs (`COMPLETED` or `FAILED`) of that `connector_id` and deletes the older ones. `RUNNING` jobs are never deleted. The details a forecaster needs to be served live in its own `metrics`, so they survive the deletion of its job.
 
 ## 8. Data Loader
 
@@ -707,7 +716,7 @@ sequenceDiagram
     alt worker exits 0
         W->>W: write result.json (validation score, training time, rows read)
         W-->>A: exit 0
-        A->>DB: copy result.json into jobs.result
+        A->>DB: copy result.json into jobs.training_metrics
         A->>V: copy the model directory to .staging/{job_id}, rename to fc_{connector_id}_{version}
         A->>T: load_model fc_{connector_id}_{version}
         T-->>A: ready
@@ -963,7 +972,7 @@ spec:
 └── fc_<connector_id>_<version+1>/ ...
 ```
 
-**One Triton model per forecaster version.** The Triton model name is `fc_<connector_id>_<version>` (where `version` is `jobs.seq`), and its single Triton model version directory is always `1`. This follows from how Triton works and from Section 2.2:
+**One Triton model per forecaster version.** The Triton model name is `fc_<connector_id>_<version>` (where `version` is the connector's own counter, Section 2.4), and its single Triton model version directory is always `1`. This follows from how Triton works and from Section 2.2:
 
 - Triton's unload call acts on a **whole model with all its versions**. There is no call to unload one version of a model.
 - The service keeps several versions per connector and retires the oldest while the newest keeps serving.
@@ -1059,7 +1068,7 @@ The OpenShift path uses plain Kubernetes objects, in the way `opensearch` and th
 | `TRITON_STARTUP_WAIT_S`               | How long the API waits for Triton to report ready at boot and on reconciliation before continuing without it.                  | `120`                            |
 | `TRITON_LOAD_TIMEOUT_S`               | Timeout for one `load` or `unload` call and for the wait on the model's state.                                                 | `120`                            |
 | `TRITON_INFER_TIMEOUT_S`              | Timeout for one inference request forwarded to Triton.                                                                         | `30`                             |
-| `FORECASTER_RETENTION_COUNT`          | Forecasters kept per `connector_id`. When there are more, the oldest of that connector is unloaded from Triton, then deleted. Also the number of finished runs kept per `connector_id`. | `5`                              |
+| `FORECASTER_RETENTION_COUNT`          | Forecasters kept per `connector_id`. When there are more, the oldest of that connector is unloaded from Triton, then deleted. Twice this number of finished runs is kept per `connector_id`. | `5`                              |
 | `DEFAULT_TIME_LIMIT_SECONDS`          | Time limit of AutoGluon's fit in each attempt. The API stops the worker process 300 s after it, which leaves time to read the data and export the model, and stops the loader after `CONNECTOR_CONNECT_TIMEOUT_S` + `CONNECTOR_QUERY_TIMEOUT_S` + 60 s.                                                                                                                                                | `1800`                           |
 | `TRAINING_MAX_ATTEMPTS`               | Attempts per job (loader, then worker) and loads into Triton, the first one included. `1` means no retry. A failure that the worker marks as permanent is not retried.                  | `2`                              |
 | `TRAINING_RETRY_DELAY_SECONDS`        | Wait between two attempts of the same job, and between two loads into Triton. The job keeps the lock during the wait.                                                                   | `60`                             |
@@ -1208,7 +1217,7 @@ These stories break the design above into units of work. Each one has a descript
 
 - The init container creates `connectors`, `training_configs`, `jobs` and `forecasters` with the columns in the Database Tables section, and runs again without error.
 - The constraints exist: the unique partial index `idx_jobs_single_running`, the primary key `(connector_id, version)` on `forecasters`, the CHECK constraint that keeps `connector_id` on a `RUNNING` job, and `forecasters.job_id` as `ON DELETE SET NULL`.
-- `jobs.seq` is an identity column.
+- `jobs.seq` is an identity column. The forecaster version is not `seq`: it is the connector's newest version + 1.
 - The `scheduler` schema exists for the APScheduler job store.
 - The database has no role for the worker: the training worker does not connect to it.
 
@@ -1273,7 +1282,7 @@ These stories break the design above into units of work. Each one has a descript
 - Worker entry point that reads the job file (`job.json`, written by the API) and the data file.
 - AutoGluon training on the input columns and the target, and ONNX export.
 - Write `model.onnx` and `config.pbtxt` to the output directory on local scratch. The API publishes it (Story 7).
-- Write `result.json` next to the job file: the algorithm AutoGluon chose, the validation metric and score, the test score, the training time and the rows read. The API copies it to `jobs.result` (Story 7).
+- Write `result.json` next to the job file: the algorithm AutoGluon chose, the validation metric and score, the test score, the training time and the rows read. The API copies it to `jobs.training_metrics` (Story 7), except the algorithm, which only the forecaster keeps.
 - Exit codes, including a dedicated code for a failure that would only repeat. A failure message for the user is written to `failure.json`, and the API stores it in `jobs.message` (Story 7). An unexpected error is reported as a fixed text and its details go to the log.
 - Memory and time measurement on the target image, to set `WORKER_MEMORY_LIMIT_MB`.
 
@@ -1296,7 +1305,7 @@ These stories break the design above into units of work. Each one has a descript
 - The one-off job that `POST /v1/connectors` registers.
 - Loader and worker subprocess launch, each with its own process group and time limit, and the memory cap for the worker.
 - Publish: refuse a worker directory that holds a symbolic link or any entry that is not a regular file or a directory, then copy it to `.staging/<job_id>/` on the volume and rename it to `fc_<connector_id>_<version>`.
-- Write `job.json` for the worker, and copy `result.json` and `failure.json` to `jobs.result` and `jobs.message` (known keys, size limit, message cut to 1000 characters).
+- Write `job.json` for the worker, and copy `result.json` and `failure.json` to `jobs.training_metrics` and `jobs.message` (known keys, size limit, message cut to 1000 characters).
 - Retry of the attempt (loader, then worker).
 - Failure handling and cleanup.
 
@@ -1308,7 +1317,7 @@ These stories break the design above into units of work. Each one has a descript
 - On any other non-zero exit of the loader or the worker, a kill or a timeout, the attempt is run again after `TRAINING_RETRY_DELAY_SECONDS`, up to `TRAINING_MAX_ATTEMPTS` attempts in total. The permanent-failure exit code is not retried. The process group is killed on a timeout.
 - The scratch directory of the attempt (the job file, the data file, the model directory, the files the worker reported and AutoGluon's working directory) is deleted before each new attempt and after the last one. The worker trains inside this directory and deletes nothing itself, so a worker that is killed leaves nothing behind.
 - The worker's environment has no `POSTGRES_*` and no `DB_*` variable (defence in depth; the worker runs as the API's user). The API reads `result.json` and `failure.json` with a size limit, takes only the known keys with the right types, and ignores a missing, corrupt or oversized file. A worker that was killed gets a message from the API.
-- After the last failed attempt the job is `FAILED`, `message` holds the last error, and the number of attempts is added to `result`.
+- After the last failed attempt the job is `FAILED`, `message` holds the last error, and the number of attempts is added to `training_metrics`.
 - An unexpected exception in the job function also marks the job `FAILED`, so a `RUNNING` row never blocks later trainings.
 - Database and Triton calls do not block the event loop.
 
@@ -1329,7 +1338,7 @@ These stories break the design above into units of work. Each one has a descript
 - The jobs use a short misfire grace time. A run missed while the API was down is skipped and logged with the reason.
 - At startup, the API registers a cron job only for a connector that has none. Existing jobs keep their stored next run time.
 - Boot recovery marks every `RUNNING` job `FAILED`, starts the first training again for a connector that is still `ACCEPTED`, removes `.staging/*` and any `fc_*` directory with no `forecasters` row, and finishes before the scheduler starts.
-- After each run finishes, the newest `FORECASTER_RETENTION_COUNT` finished jobs of the connector are kept and the older ones are deleted. `RUNNING` jobs are never deleted.
+- After each run finishes, the newest `2 × FORECASTER_RETENTION_COUNT` finished jobs of the connector are kept and the older ones are deleted. `RUNNING` jobs are never deleted.
 
 ### 14.9 Story 9 — Triton component and deployment
 

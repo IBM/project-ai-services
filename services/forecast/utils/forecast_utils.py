@@ -24,11 +24,18 @@ from forecast.utils.names import forecaster_name
 logger = get_logger("forecast_api")
 
 
-def forecaster_item(row: ForecasterRow) -> ForecasterItem:
-    """Format a forecaster row into the list response item."""
+def forecaster_item(row: ForecasterRow, is_default: bool = False) -> ForecasterItem:
+    """Format a forecaster row into the list response item.
+
+    The algorithm is stored with the metrics and returned beside them.
+    """
+    metrics = dict(row.metrics) if row.metrics is not None else None
+    algorithm = metrics.pop("algorithm", None) if metrics is not None else None
     return ForecasterItem(
         version=row.version,
-        metrics=row.metrics,
+        is_default=is_default,
+        algorithm=algorithm,
+        metrics=metrics,
         created_at=format_timestamp(row.created_at),
     )
 

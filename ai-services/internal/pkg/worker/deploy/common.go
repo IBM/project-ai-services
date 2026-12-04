@@ -32,8 +32,9 @@ func DeployWorker(ctx context.Context, opts workertypes.DeployOpts) error {
 
 		opts := workertypes.PodmanWorkerOptions{
 			WorkerConnectionOptions: workertypes.WorkerConnectionOptions{
-				GatewayAddr: opts.GatewayAddr,
-				Token:       opts.Token,
+				GatewayAddr:        opts.GatewayAddr,
+				Token:              opts.Token,
+				GatewayFingerprint: opts.GatewayFingerprint,
 			},
 			Setup: workertypes.Options{
 				CommonWorkerOptions: workertypes.CommonWorkerOptions{
@@ -55,8 +56,9 @@ func DeployWorker(ctx context.Context, opts workertypes.DeployOpts) error {
 	case types.RuntimeTypeOpenShift:
 		opts := workertypes.OpenshiftWorkerOptions{
 			WorkerConnectionOptions: workertypes.WorkerConnectionOptions{
-				GatewayAddr: opts.GatewayAddr,
-				Token:       opts.Token,
+				GatewayAddr:        opts.GatewayAddr,
+				Token:              opts.Token,
+				GatewayFingerprint: opts.GatewayFingerprint,
 			},
 			CommonWorkerOptions: opts.CommonWorkerOptions,
 			// `worker join` never runs on the node co-located with the control plane, so the

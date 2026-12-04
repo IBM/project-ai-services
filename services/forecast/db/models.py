@@ -45,6 +45,13 @@ class JobStatus(StrEnum):
     FAILED = "FAILED"
 
 
+class ForecasterStatus(StrEnum):
+    """The values that chk_forecasters_status allows. The column stays TEXT; a member is equal to its string."""
+
+    READY = "ready"
+    RETIRING = "retiring"
+
+
 class Base(DeclarativeBase):
     """Base class for all ORM models."""
 
@@ -76,6 +83,9 @@ class Connector(Base):
     )
     status: Mapped[str] = mapped_column(Text, nullable=False)
     message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # Every job the connector finished, kept when run history deletes the job rows.
+    jobs_completed: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
+    jobs_failed: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("0"))
 
     __table_args__ = (
         CheckConstraint(
@@ -118,8 +128,8 @@ class Job(Base):
     """
     Training job and run history. Maps to 'jobs'.
 
-    seq is the primary key and the forecaster version. The database assigns it, so
-    it is never set from Python.
+    seq is the primary key. The database assigns it, so it is never set from Python.
+    It is not the forecaster version: that is the connector's newest forecaster version + 1.
     """
 
     __tablename__ = "jobs"
@@ -130,14 +140,19 @@ class Job(Base):
     )
     status: Mapped[str] = mapped_column(Text, nullable=False)
     message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    # rows_read, algorithm, validation_metric, validation_score, test_score, training_seconds
-    # (reported by the worker in result.json, stored by the API) and attempts (added by the API). Keys can be missing.
-    result: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, server_default=func.current_timestamp()
-    )
+    # rows_read, validation_metric, validation_score, test_score, training_seconds (reported by the worker in
+    # result.json, stored by the API), attempts and model_version (added by the API). The algorithm is not kept
+    # here, only in the forecaster's metrics. Keys can be missing.
+    training_metrics: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
     started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Kept current by the update_jobs_updated_at database trigger.
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.current_timestamp(),
+        server_onupdate=FetchedValue(),
+    )
 
     __table_args__ = (
         CheckConstraint(
@@ -155,7 +170,7 @@ class Job(Base):
             unique=True,
             postgresql_where=text("status = 'RUNNING'"),
         ),
-        Index("idx_jobs_connector_created", "connector_id", text("created_at DESC")),
+        Index("idx_jobs_connector_seq", "connector_id", text("seq DESC")),
     )
 
     def __repr__(self) -> str:
@@ -174,13 +189,23 @@ class Forecaster(Base):
         BigInteger, ForeignKey("jobs.seq", ondelete="SET NULL"), nullable=True
     )
     version: Mapped[int] = mapped_column(BigInteger, nullable=False)
-    # {metric, validation_score, training_seconds}, copied from the job's result (metric is its validation_metric).
+    # {algorithm, validation_metric, validation_score, test_score, training_seconds}, copied from what the worker reported.
     metrics: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
+    # ready: served. retiring: retention has started; the row is deleted once the forecaster is unloaded and its directory removed.
+    status: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default=text(f"'{ForecasterStatus.READY.value}'")
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.current_timestamp()
     )
 
-    __table_args__ = (PrimaryKeyConstraint("connector_id", "version"),)
+    __table_args__ = (
+        PrimaryKeyConstraint("connector_id", "version"),
+        CheckConstraint(
+            "status IN (" + ", ".join(f"'{status.value}'" for status in ForecasterStatus) + ")",
+            name="chk_forecasters_status",
+        ),
+    )
 
     def __repr__(self) -> str:
         return f"<Forecaster(connector_id='{self.connector_id}', version={self.version})>"

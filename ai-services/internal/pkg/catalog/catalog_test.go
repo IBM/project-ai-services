@@ -298,6 +298,38 @@ func TestLoadComponentValuesForModel(t *testing.T) {
 	})
 }
 
+func TestCatalogProvider_FindModelAndModelCategory(t *testing.T) {
+	p, err := NewCatalogProvider(nil)
+	require.NoError(t, err)
+
+	t.Run("IsModelComponentType dynamically detects model components", func(t *testing.T) {
+		assert.True(t, p.IsModelComponentType("llm"))
+		assert.True(t, p.IsModelComponentType("embedding"))
+		assert.True(t, p.IsModelComponentType("reranker"))
+		assert.False(t, p.IsModelComponentType("vector_store"))
+		assert.False(t, p.IsModelComponentType("database"))
+	})
+
+	t.Run("FindModel finds existing model in provider", func(t *testing.T) {
+		m, err := p.FindModel("llm", "vllm-spyre", "ibm-granite/granite-4.1-8b-fp8")
+		require.NoError(t, err)
+		require.NotNil(t, m)
+		assert.Equal(t, "ibm-granite/granite-4.1-8b-fp8", m.ID)
+		assert.Equal(t, "Granite 4.1 8B FP8", m.Name)
+	})
+
+	t.Run("FindModel returns nil for missing model in valid provider", func(t *testing.T) {
+		m, err := p.FindModel("llm", "vllm-spyre", "non-existent-model")
+		require.NoError(t, err)
+		assert.Nil(t, m)
+	})
+
+	t.Run("FindModel returns error for unknown provider", func(t *testing.T) {
+		_, err := p.FindModel("llm", "unknown-provider", "ibm-granite/granite-4.1-8b-fp8")
+		require.Error(t, err)
+	})
+}
+
 // Made with Bob
 
 func TestDatasourceLifecycleDefaults(t *testing.T) {
