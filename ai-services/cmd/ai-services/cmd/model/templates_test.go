@@ -76,7 +76,7 @@ func TestModelLines(t *testing.T) {
 			"- z-model (Z)",
 			"  Description: zed",
 			"  Type: llm",
-			"  Providers: vllm-spyre (local), vllm-cpu (local), watsonx (remote)",
+			"  Providers (Deployment-Type): vllm-spyre (local), vllm-cpu (local), watsonx (remote)",
 		}, modelLines(entries[0], false))
 	})
 
@@ -86,7 +86,7 @@ func TestModelLines(t *testing.T) {
 			"  Description: zed",
 			"  Type: llm",
 			"  Certified By: IBM",
-			"  Providers: vllm-spyre (local), vllm-cpu (local), watsonx (remote)",
+			"  Providers (Deployment-Type): vllm-spyre (local), vllm-cpu (local), watsonx (remote)",
 		}, modelLines(entries[0], true))
 	})
 
@@ -95,7 +95,7 @@ func TestModelLines(t *testing.T) {
 			"- a-model",
 			"  Type: llm",
 			"  Certified By: -",
-			"  Providers: watsonx (remote)",
+			"  Providers (Deployment-Type): watsonx (remote)",
 		}, modelLines(entries[1], true))
 	})
 }

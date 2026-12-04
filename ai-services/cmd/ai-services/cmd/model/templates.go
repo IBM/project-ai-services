@@ -140,7 +140,7 @@ func modelLines(e catalogTypes.ModelCatalogEntry, outputWide bool) []string {
 		lines = append(lines, "  Certified By: "+cmp.Or(e.CertifiedBy, emptyValue))
 	}
 
-	return append(lines, "  Providers: "+providersString(e.Providers))
+	return append(lines, "  Providers (Deployment-Type): "+providersString(e.Providers))
 }
 
 // providersString lists the providers of a model, each followed by its deployment type.
