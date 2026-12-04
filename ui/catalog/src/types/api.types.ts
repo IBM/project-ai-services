@@ -870,6 +870,8 @@ export interface FetchModelInstancesParams extends FetchModelsPageParams {
 export interface ModelApplication {
   id: string;
   name: string;
+  /** Catalog display name of the application. */
+  type: string;
 }
 
 export interface ModelEndpoint {

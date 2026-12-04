@@ -91,6 +91,8 @@ type ModelListItem struct {
 type ModelApplication struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	// Type is the catalog display name of the application.
+	Type string `json:"type"`
 }
 
 // ModelEndpoint is one address a model is called at.
