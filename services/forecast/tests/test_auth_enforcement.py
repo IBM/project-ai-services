@@ -27,11 +27,9 @@ ROLE = {
     ("GET", "/v1/connectors"): "read",
     ("GET", "/v1/connectors/{connector_id}"): "read",
     ("PUT", "/v1/connectors/{connector_id}"): "write",
-    ("GET", "/v1/connectors/{connector_id}/metrics"): "read",
-    ("GET", "/v1/forecast"): "read",
-    ("GET", "/v1/forecast/{connector_id}"): "read",
-    ("POST", "/v1/forecast"): "write",
-    ("POST", "/v1/forecast/{connector_id}"): "write",
+    ("GET", "/v1/connectors/{connector_id}/jobs"): "read",
+    ("GET", "/v1/connectors/{connector_id}/forecasters"): "read",
+    ("POST", "/v1/connectors/{connector_id}/forecasts"): "write",
 }
 
 
