@@ -22,7 +22,7 @@ worker:
 #   - egress  :8080 (http)  service on this cluster -> Caddy -> mTLS -> control plane (LiteLLM)
 #   - admin   :2019         worker -> Caddy Admin API (route registration), through the caddy Service
 caddy:
-  image: icr.io/ai-services-cicd/caddy:v2.11.8-2
+  image: icr.io/ai-services-cicd/caddy:v2.11.8-3
   # enabled deploys the Caddy pod, Service, Route, PVC and ConfigMap. `worker join` sets it. The
   # co-located local worker leaves it off and uses the control plane's Caddy. The Route host is
   # assigned by the cluster and read back by the worker at registration.

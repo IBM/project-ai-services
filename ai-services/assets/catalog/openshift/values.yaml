@@ -40,7 +40,7 @@ hostAliases: []
 #   - egress  :8080 (http)  LiteLLM -> Caddy -> mTLS -> remote worker -> model
 # The catalog backend registers the per-model egress routes through the Admin API on :2019.
 caddy:
-  image: icr.io/ai-services-cicd/caddy:v2.11.8-2
+  image: icr.io/ai-services-cicd/caddy:v2.11.8-3
   # storage backs Caddy's config autosave so runtime-registered routes survive a restart.
   storage: 10Mi
   resources:

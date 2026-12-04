@@ -32,7 +32,7 @@ db:
       memory: "1Gi"
 
 caddy:
-  image: icr.io/ai-services-cicd/caddy:v2.11.8-2
+  image: icr.io/ai-services-cicd/caddy:v2.11.8-3
   adminPort: ""
   httpsPort: ""
   privateIngressPort: ""
