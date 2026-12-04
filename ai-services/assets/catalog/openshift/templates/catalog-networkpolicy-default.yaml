@@ -63,3 +63,35 @@ spec:
         - namespaceSelector:
             matchLabels:
               network.openshift.io/policy-group: monitoring
+---
+# Deployed services run in their own application namespaces (<catalog namespace>-<app id>) and
+# validate tokens against catalog-api: they fetch the JWKS and trade sign-in codes for tokens. The
+# default deny above drops those calls, so a service never becomes Ready ("JWKS fetch failed:
+# ConnectTimeout").
+#
+# The application namespaces are created on demand and a NetworkPolicy cannot match a namespace
+# name by prefix, so the source is every namespace. The rule is limited by its destination: the
+# catalog backend pod, port 8080 only. That port is already published by the catalog-api Route and
+# authenticates its callers itself. The Caddy Admin API (:2019), LiteLLM, the databases and the
+# worker gateway are not selected, so they stay closed to other namespaces.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-services-to-catalog-api
+  labels:
+    ai-services.io/application: {{ .Release.Name }}
+    ai-services.io/template: {{ .Chart.Name }}
+    ai-services.io/version: {{ default .Chart.AppVersion | quote }}
+spec:
+  podSelector:
+    matchLabels:
+      ai-services.io/application: {{ .Release.Name }}
+      ai-services.io/component: catalog-backend
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector: {}
+      ports:
+        - port: 8080
+          protocol: TCP

@@ -6,6 +6,7 @@ import (
 
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 	commonconstants "github.com/project-ai-services/ai-services/internal/pkg/constants"
+	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 	"github.com/project-ai-services/ai-services/internal/pkg/proxy"
 	"github.com/project-ai-services/ai-services/internal/pkg/utils"
 	k8sutils "github.com/project-ai-services/ai-services/internal/pkg/utils/k8s"
@@ -89,10 +90,21 @@ func openShiftCatalogAuthData(ctx context.Context, workerCaddyHost string) (map[
 			return nil, fmt.Errorf("failed to resolve catalog UI address for remote worker: %w", err)
 		}
 	} else {
-		// A service in the catalog's cluster reaches the catalog on its Service DNS name, and
-		// its UI infers the sign-in address from its own host name.
+		// A service in the catalog's cluster reaches the catalog on its Service DNS name.
 		plaintextHost = fmt.Sprintf("catalog-api.%s.svc.cluster.local", constants.CatalogAppName)
 		baseURL = fmt.Sprintf("http://%s:8080", plaintextHost)
+
+		// The sign-in page is the catalog UI's public address. A service UI cannot infer it from
+		// its own host name, because the catalog UI Route is not named after the service's. When
+		// it cannot be resolved the key is left out and the UI falls back to that inference.
+		var err error
+
+		uiURL, err = resolveOpenShiftPublicCatalogUIURL(ctx)
+		if err != nil {
+			logger.WarningfCtx(ctx, "Could not resolve the catalog UI address; service UIs will infer it: %v\n", err)
+
+			uiURL = ""
+		}
 	}
 
 	data := map[string][]byte{
