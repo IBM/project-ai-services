@@ -62,7 +62,7 @@ func runDownload(ctx context.Context, modelID, dir string) error {
 		return err
 	}
 
-	if err := helpers.DownloadModel(ctx, entry.ID, dir); err != nil {
+	if err := helpers.DownloadModelContainer(ctx, entry.ID, dir); err != nil {
 		return fmt.Errorf("failed to download model %s: %w", entry.ID, err)
 	}
 

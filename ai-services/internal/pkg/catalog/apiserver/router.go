@@ -97,7 +97,6 @@ func registerCatalogRoutes(v1 *gin.RouterGroup, catalog *handlers.CatalogHandler
 		g.GET("/catalog/models", catalog.ListModels)
 		g.GET("/catalog/models/:id", catalog.GetCatalogModel)
 		g.GET("/catalog/models/:id/deploy-options", catalog.GetModelDeployOptions)
-		g.POST("/catalog/models/:id/download", catalog.DownloadCatalogModel)
 		g.GET("/components/:component_type/providers/:provider_id/params", catalog.GetComponentProviderParams)
 		g.GET("/connectors", catalog.ListConnectorProviders)
 		g.GET("/connectors/:connector_type/providers/:provider_id/params", catalog.GetConnectorProviderParams)
