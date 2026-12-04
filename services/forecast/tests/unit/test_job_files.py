@@ -25,6 +25,7 @@ LOAD = LoadJob(
 
 JOB = TrainingJob(
     job_id=7,
+    model_version=3,
     connector_id=UUID("c9e66790-7425-40de-944b-e07fc1f90ae7"),
     source_table="ORDERS",
     target_column="LATE",
@@ -81,6 +82,8 @@ _LOAD_FIELDS = {
         "not json",
         "[]",
         "{}",
+        json.dumps({"job_id": 7, "connector_id": "c9e66790-7425-40de-944b-e07fc1f90ae7", "source_table": "T", "target_column": "C", "input_names": []}),  # No model_version.
+        json.dumps({"job_id": 7, "model_version": "3", "connector_id": "c9e66790-7425-40de-944b-e07fc1f90ae7", "source_table": "T", "target_column": "C", "input_names": []}),
         json.dumps({**_LOAD_FIELDS, "connector_id": "not-a-uuid"}),
         json.dumps({**_LOAD_FIELDS, "source_table": 5}),
         json.dumps({**_LOAD_FIELDS, "columns": "A"}),
@@ -118,12 +121,12 @@ def test_a_job_survives_the_trip_through_its_file(tmp_path):
         "not json",
         "[]",
         "{}",
-        json.dumps({"job_id": 7, "connector_id": "not-a-uuid", "source_table": "T", "target_column": "C", "input_names": []}),
-        json.dumps({"job_id": "7", "connector_id": str(JOB.connector_id), "source_table": "T", "target_column": "C", "input_names": []}),
-        json.dumps({"job_id": True, "connector_id": str(JOB.connector_id), "source_table": "T", "target_column": "C", "input_names": []}),
-        json.dumps({"job_id": 7, "connector_id": str(JOB.connector_id), "source_table": 5, "target_column": "C", "input_names": []}),
-        json.dumps({"job_id": 7, "connector_id": str(JOB.connector_id), "source_table": "T", "target_column": "C", "input_names": "A"}),
-        json.dumps({"job_id": 7, "connector_id": str(JOB.connector_id), "source_table": "T", "target_column": "C", "input_names": [1]}),
+        json.dumps({"job_id": 7, "model_version": 3, "connector_id": "not-a-uuid", "source_table": "T", "target_column": "C", "input_names": []}),
+        json.dumps({"job_id": "7", "model_version": 3, "connector_id": str(JOB.connector_id), "source_table": "T", "target_column": "C", "input_names": []}),
+        json.dumps({"job_id": True, "model_version": 3, "connector_id": str(JOB.connector_id), "source_table": "T", "target_column": "C", "input_names": []}),
+        json.dumps({"job_id": 7, "model_version": 3, "connector_id": str(JOB.connector_id), "source_table": 5, "target_column": "C", "input_names": []}),
+        json.dumps({"job_id": 7, "model_version": 3, "connector_id": str(JOB.connector_id), "source_table": "T", "target_column": "C", "input_names": "A"}),
+        json.dumps({"job_id": 7, "model_version": 3, "connector_id": str(JOB.connector_id), "source_table": "T", "target_column": "C", "input_names": [1]}),
     ],
 )
 def test_a_missing_or_invalid_job_file_is_a_permanent_failure(tmp_path, content):

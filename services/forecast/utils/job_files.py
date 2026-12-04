@@ -3,7 +3,7 @@ The files that the API, the data loader and the training worker exchange in the 
 
 Neither the loader nor the worker has database access. The API tells the loader what to read in ``load.json``
 and the worker what to train in ``job.json``. It reads what they report from ``result.json`` and
-``failure.json``, then writes ``jobs.result`` and ``jobs.message`` itself. The worker is the less trusted
+``failure.json``, then writes ``jobs.training_metrics`` and ``jobs.message`` itself. The worker is the less trusted
 side: it runs AutoGluon and loads model code on table data. The API therefore reads the two files it gets
 back with a size limit, takes only the keys that it knows and checks their types, and caps the length of
 the message. Anything else in them is ignored.
@@ -38,7 +38,7 @@ MAX_MESSAGE_CHARS = 1000
 _MAX_TEXT_CHARS = 100
 
 _NUMBER = (int, float)
-# The keys of jobs.result that the worker may set, and the types that they may have.
+# The keys of jobs.training_metrics that the worker may set, and the types that they may have.
 RESULT_KEYS: dict[str, tuple[type, ...]] = {
     "rows_read": (int,),
     "algorithm": (str,),
@@ -63,7 +63,8 @@ class LoadJob:
 class TrainingJob:
     """What the worker needs to know about one job."""
 
-    job_id: int  # jobs.seq, also the forecaster version
+    job_id: int  # jobs.seq
+    model_version: int  # The version that the forecaster gets: the connector's newest version + 1
     connector_id: UUID
     source_table: str
     target_column: str
@@ -174,6 +175,7 @@ def write_job(directory: Path, job: TrainingJob) -> Path:
         path,
         {
             "job_id": job.job_id,
+            "model_version": job.model_version,
             "connector_id": str(job.connector_id),
             "source_table": job.source_table,
             "target_column": job.target_column,
@@ -196,10 +198,12 @@ def read_job(path: Path) -> TrainingJob:
         if not (isinstance(names, list) and all(isinstance(name, str) for name in names)):
             raise TypeError
         job_id = content["job_id"]
-        if type(job_id) is not int:
+        model_version = content["model_version"]
+        if type(job_id) is not int or type(model_version) is not int:
             raise TypeError
         return TrainingJob(
             job_id=job_id,
+            model_version=model_version,
             connector_id=UUID(content["connector_id"]),
             source_table=_text(content["source_table"]),
             target_column=_text(content["target_column"]),

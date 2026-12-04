@@ -84,7 +84,7 @@ def run(job_file: Path, data_path: Path, output_dir: Path) -> Path:
     trained = train(data, job, report_dir, settings.forecast.default_time_limit_seconds)
     model = export(trained.predictor, trained.encoding)
 
-    write_model_dir(output_dir, forecaster_name(job.connector_id, job.job_id), model)
+    write_model_dir(output_dir, forecaster_name(job.connector_id, job.model_version), model)
     write_result(
         report_dir,
         {

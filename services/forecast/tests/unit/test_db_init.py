@@ -37,16 +37,16 @@ class TestSchemaFile:
     EXPECTED_COLUMNS = {
         "connectors": {
             "id", "name", "type", "connection_details", "attached_at", "updated_at",
-            "last_trained_at", "status", "message",
+            "last_trained_at", "status", "message", "jobs_completed", "jobs_failed",
         },
         "training_configs": {
             "connector_id", "source_table", "target_column", "input_columns", "schedule",
         },
         "jobs": {
-            "seq", "connector_id", "status", "message", "result",
-            "created_at", "started_at", "finished_at",
+            "seq", "connector_id", "status", "message", "training_metrics",
+            "started_at", "finished_at", "updated_at",
         },
-        "forecasters": {"connector_id", "job_id", "version", "metrics", "created_at"},
+        "forecasters": {"connector_id", "job_id", "version", "metrics", "status", "created_at"},
     }
 
     @pytest.mark.parametrize("table", sorted(EXPECTED_COLUMNS))
@@ -55,7 +55,7 @@ class TestSchemaFile:
 
     def test_jobs_keeps_row_count_in_result_not_a_column(self):
         assert "total_rows" not in _table_columns("jobs")
-        for key in ("rows_read", "algorithm", "training_seconds", "attempts"):
+        for key in ("rows_read", "training_seconds", "attempts", "model_version"):
             assert re.search(rf"^--\s+{key}\s", SCHEMA, re.M), key
 
     def test_expected_tables(self):
@@ -110,6 +110,11 @@ class TestSchemaFile:
             r"chk_training_configs_schedule CHECK \(\s*schedule IS NULL OR lower\(schedule\) IN "
             r"\('hourly', 'daily', 'weekly', 'monthly', 'yearly'\)\s*\)",
             SCHEMA,
+        )
+
+    def test_forecaster_status_is_limited_to_the_lowercase_values(self):
+        assert re.search(
+            r"chk_forecasters_status CHECK \(status IN \('ready', 'retiring'\)\)", SCHEMA
         )
 
     def test_forecasters_are_keyed_by_connector_and_version(self):

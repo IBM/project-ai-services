@@ -229,29 +229,24 @@ class ConnectorResponse(BaseModel):
     updated_at: Optional[str] = None
 
 
-class ConnectorVersions(BaseModel):
-    """Forecaster versions of a connector."""
-
-    ready: list[int]
-
-
-class TrainingSummary(BaseModel):
-    """Summary of the retained training jobs of a connector."""
+class OverallJobStats(BaseModel):
+    """Every job the connector has finished, including the ones that run history has deleted."""
 
     jobs_completed: int
     jobs_failed: int
-    last_job_status: Optional[str] = None
-    last_duration_seconds: Optional[int | float] = None
-    last_completed_at: Optional[str] = None
 
 
-class JobResult(BaseModel):
-    """Known keys of jobs.result. Any other key is left out of responses."""
+class TrainingMetrics(BaseModel):
+    """Known keys of jobs.training_metrics. Any other key is left out of responses.
+
+    The algorithm is not part of it: the forecasters response has it.
+    """
 
     rows_read: Optional[int] = None
-    algorithm: Optional[str] = None
     training_seconds: Optional[int | float] = None
     attempts: Optional[int] = None
+    # The forecaster version that the job published: only on a COMPLETED job.
+    model_version: Optional[int] = None
 
 
 class JobItem(BaseModel):
@@ -259,27 +254,64 @@ class JobItem(BaseModel):
 
     seq: int
     status: str
-    created_at: Optional[str] = None
     started_at: Optional[str] = None
     finished_at: Optional[str] = None
+    updated_at: Optional[str] = None
     message: str = ""
     # Keys can be missing while a job runs or after it fails.
-    result: Optional[JobResult] = None
+    training_metrics: Optional[TrainingMetrics] = None
 
 
 class ConnectorJobsResponse(BaseModel):
     """Response of GET /v1/connectors/{connector_id}/jobs (developer use only)."""
 
     connector_id: str
-    versions: ConnectorVersions
-    training: TrainingSummary
+    overall_job_stats: OverallJobStats
     jobs: list[JobItem]
+
+    model_config = {
+        "json_schema_extra": {
+            "example": {
+                "connector_id": "c1d2e3f4-a5b6-7890-abcd-ef1234567890",
+                "overall_job_stats": {"jobs_completed": 5, "jobs_failed": 1},
+                "jobs": [
+                    {
+                        "seq": 12,
+                        "status": "COMPLETED",
+                        "started_at": "2026-10-26T09:05:00Z",
+                        "finished_at": "2026-10-26T09:12:00Z",
+                        "updated_at": "2026-10-26T09:12:00Z",
+                        "message": "",
+                        "training_metrics": {
+                            "rows_read": 120000,
+                            "training_seconds": 412,
+                            "attempts": 1,
+                            "model_version": 12,
+                        },
+                    },
+                    {
+                        "seq": 11,
+                        "status": "FAILED",
+                        "started_at": "2026-10-25T09:05:00Z",
+                        "finished_at": "2026-10-25T09:07:00Z",
+                        "updated_at": "2026-10-25T09:07:00Z",
+                        "message": "Table ORDERS has no rows",
+                        "training_metrics": {"rows_read": 0, "attempts": 1},
+                    },
+                ],
+            }
+        }
+    }
 
 
 class ForecasterItem(BaseModel):
     """One forecaster in a list response."""
 
     version: int
+    # True for the forecaster that a forecast without a version uses: the newest one.
+    is_default: bool = False
+    algorithm: Optional[str] = None
+    # validation_metric, validation_score, test_score and training_seconds. Keys can be missing.
     metrics: Optional[dict[str, Any]] = None
     created_at: Optional[str] = None
 

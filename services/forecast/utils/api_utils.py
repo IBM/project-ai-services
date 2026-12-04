@@ -15,14 +15,13 @@ from sqlalchemy.exc import SQLAlchemyError, TimeoutError as PoolTimeoutError
 
 from common.error_utils import APIError, ErrorCode
 from common.misc_utils import get_logger, get_utc_timestamp
-from forecast.db.connectors import ConnectorListRow, JobRow
-from forecast.db.models import JobStatus
+from forecast.db.connectors import ConnectorListRow, ConnectorRow, JobRow
 from forecast.models import (
     ConnectorListItem,
     Db2ForIDetails,
     JobItem,
-    JobResult,
-    TrainingSummary,
+    OverallJobStats,
+    TrainingMetrics,
 )
 from forecast.utils.encryption import DecryptionError, EncryptionKeyError, decrypt_secrets, encrypt_secrets
 
@@ -94,31 +93,19 @@ def job_item(row: JobRow) -> JobItem:
     return JobItem(
         seq=row.seq,
         status=row.status,
-        created_at=format_timestamp(row.created_at),
         started_at=format_timestamp(row.started_at),
         finished_at=format_timestamp(row.finished_at),
+        updated_at=format_timestamp(row.updated_at),
         message=row.message or "",
-        result=JobResult.model_validate(row.result) if row.result is not None else None,
+        training_metrics=(
+            TrainingMetrics.model_validate(row.training_metrics) if row.training_metrics is not None else None
+        ),
     )
 
 
-def training_summary(jobs: list[JobRow]) -> TrainingSummary:
-    """Summarize jobs ordered newest first."""
-    completed = [job for job in jobs if job.status == JobStatus.COMPLETED]
-    finished = [job for job in jobs if job.status in (JobStatus.COMPLETED, JobStatus.FAILED)]
-    last_finished = finished[0] if finished else None
-    last_completed = completed[0] if completed else None
-    return TrainingSummary(
-        jobs_completed=len(completed),
-        jobs_failed=sum(job.status == JobStatus.FAILED for job in jobs),
-        last_job_status=jobs[0].status if jobs else None,
-        last_duration_seconds=(
-            (last_finished.result or {}).get("training_seconds") if last_finished else None
-        ),
-        last_completed_at=(
-            format_timestamp(last_completed.finished_at) if last_completed else None
-        ),
-    )
+def overall_job_stats(connector: ConnectorRow) -> OverallJobStats:
+    """The counts of every job the connector finished, not only the retained ones."""
+    return OverallJobStats(jobs_completed=connector.jobs_completed, jobs_failed=connector.jobs_failed)
 
 
 # ---------------------------------------------------------------------------

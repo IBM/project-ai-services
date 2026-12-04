@@ -7,7 +7,7 @@ PostgreSQL. Tests cover:
    FAILED), body validation, encrypted storage and the scheduler call
  - GET /v1/connectors and GET /v1/connectors/{id}: paging, name filter, safe fields
  - PUT /v1/connectors/{id}: partial merge, re-encryption, validation, rejected fields
- - GET /v1/connectors/{id}/jobs: versions and training summary
+ - GET /v1/connectors/{id}/jobs: overall job stats and job history
  - Encryption helpers: round trip, allowlist, nonce
 """
 
@@ -75,7 +75,6 @@ def db():
         "list_connectors": ([], 0),
         "get_connector": None,
         "update_connector": None,
-        "list_ready_versions": [],
         "list_jobs": [],
     }
     with patch.object(connectors_api, "get_db_session", fake_session), patch.object(
@@ -176,10 +175,10 @@ def _job(seq, status, **overrides):
         "seq": seq,
         "status": status,
         "message": None,
-        "result": None,
-        "created_at": CREATED,
+        "training_metrics": None,
         "started_at": CREATED,
         "finished_at": CREATED,
+        "updated_at": CREATED,
     }
     fields.update(overrides)
     return JobRow(**fields)
@@ -715,24 +714,21 @@ def test_metrics_unknown_connector_is_404(client, db):
 
 
 @pytest.mark.unit
-def test_metrics_summarizes_the_retained_jobs(client, db):
-    db.get_connector.return_value = _stored_row()
-    db.list_ready_versions.return_value = [3, 2]
+def test_jobs_reports_the_overall_stats_and_the_retained_jobs(client, db):
+    # More jobs were finished than are retained: the stats come from the counters, not from the list.
+    db.get_connector.return_value = _stored_row(jobs_completed=7, jobs_failed=3)
     db.list_jobs.return_value = [
         _job(
             3, "FAILED", message="timeout",
             finished_at=datetime(2026, 10, 28, tzinfo=timezone.utc),
-            result={"rows_read": 10, "attempts": 2, "training_seconds": 99},
+            training_metrics={"rows_read": 10, "attempts": 2, "training_seconds": 99},
         ),
         _job(
             2, "COMPLETED",
             finished_at=datetime(2026, 10, 27, tzinfo=timezone.utc),
-            result={"rows_read": 120000, "algorithm": "GBM", "training_seconds": 412, "attempts": 1},
-        ),
-        _job(
-            1, "COMPLETED",
-            finished_at=datetime(2026, 10, 26, 9, tzinfo=timezone.utc),
-            result={"rows_read": 100000, "algorithm": "GBM", "training_seconds": 400, "attempts": 1},
+            training_metrics={
+                "rows_read": 120000, "algorithm": "GBM", "training_seconds": 412, "attempts": 1, "model_version": 2,
+            },
         ),
     ]
 
@@ -741,67 +737,27 @@ def test_metrics_summarizes_the_retained_jobs(client, db):
     assert response.status_code == 200
     body = response.json()
     assert body["connector_id"] == CONNECTOR_ID
-    assert body["versions"] == {"ready": [3, 2]}
-    assert body["training"] == {
-        "jobs_completed": 2,
-        "jobs_failed": 1,
-        "last_job_status": "FAILED",
-        "last_duration_seconds": 99,
-        "last_completed_at": "2026-10-27T00:00:00Z",
-    }
-    assert [job["seq"] for job in body["jobs"]] == [3, 2, 1]
-    assert body["jobs"][1]["result"]["training_seconds"] == 412
+    assert body["overall_job_stats"] == {"jobs_completed": 7, "jobs_failed": 3}
+    assert "versions" not in body and "training" not in body
+    assert [job["seq"] for job in body["jobs"]] == [3, 2]
+    completed, failed = body["jobs"][1], body["jobs"][0]
+    assert completed["training_metrics"]["training_seconds"] == 412
+    assert completed["training_metrics"]["model_version"] == 2
+    assert "algorithm" not in completed["training_metrics"]  # The forecaster has it.
+    assert failed["training_metrics"]["model_version"] is None  # A failed job published no model.
+    assert completed["updated_at"] == "2026-10-26T08:55:00Z"
+    assert "created_at" not in completed and "result" not in completed
 
 
 @pytest.mark.unit
-def test_metrics_without_jobs_has_empty_training_summary(client, db):
+def test_jobs_without_jobs_has_zero_overall_stats(client, db):
     db.get_connector.return_value = _stored_row()
 
     response = client.get(f"/v1/connectors/{CONNECTOR_ID}/jobs")
 
     assert response.status_code == 200
-    assert response.json()["training"] == {
-        "jobs_completed": 0,
-        "jobs_failed": 0,
-        "last_job_status": None,
-        "last_duration_seconds": None,
-        "last_completed_at": None,
-    }
+    assert response.json()["overall_job_stats"] == {"jobs_completed": 0, "jobs_failed": 0}
     assert response.json()["jobs"] == []
-
-
-@pytest.mark.unit
-def test_metrics_with_a_finished_job_without_a_result_has_no_duration(client, db):
-    db.get_connector.return_value = _stored_row()
-    db.list_jobs.return_value = [_job(1, "COMPLETED")]
-
-    response = client.get(f"/v1/connectors/{CONNECTOR_ID}/jobs")
-
-    assert response.status_code == 200
-    training = response.json()["training"]
-    assert training["jobs_completed"] == 1
-    assert training["last_duration_seconds"] is None
-
-
-@pytest.mark.unit
-def test_metrics_failed_newest_job_without_training_seconds_has_no_duration(client, db):
-    db.get_connector.return_value = _stored_row()
-    db.list_jobs.return_value = [
-        _job(2, "FAILED", message="timeout", result={"attempts": 3}),
-        _job(
-            1, "COMPLETED",
-            finished_at=datetime(2026, 10, 27, tzinfo=timezone.utc),
-            result={"training_seconds": 400},
-        ),
-    ]
-
-    response = client.get(f"/v1/connectors/{CONNECTOR_ID}/jobs")
-
-    assert response.status_code == 200
-    training = response.json()["training"]
-    assert training["last_job_status"] == "FAILED"
-    assert training["last_duration_seconds"] is None
-    assert training["last_completed_at"] == "2026-10-27T00:00:00Z"
 
 
 # ---------------------------------------------------------------------------

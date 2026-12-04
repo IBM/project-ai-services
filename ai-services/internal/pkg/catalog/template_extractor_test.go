@@ -482,7 +482,7 @@ spec:
 	}
 
 	values := map[string]any{
-		"image": "registry.redhat.io/rhaii/vllm-spyre-rhel9:3.5.3",
+		"image": "registry.redhat.io/rhaii/vllm-spyre-rhel9:3.6.0",
 	}
 
 	totalCards, err := provider.CollectSpyreCardsFromTemplates(context.Background(), templates, values)
