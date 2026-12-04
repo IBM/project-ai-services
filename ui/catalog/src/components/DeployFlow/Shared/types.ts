@@ -10,6 +10,7 @@ export interface ModelInstanceSummary {
   name: string;
   model: string;
   backend: string;
+  deployment_type?: "local" | "remote";
 }
 
 /** The part of a deploy-options component the Model Management UI reads. */

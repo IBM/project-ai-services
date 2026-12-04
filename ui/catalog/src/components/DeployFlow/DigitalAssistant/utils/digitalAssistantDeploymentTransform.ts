@@ -18,6 +18,7 @@ import { splitServiceParams } from "@/components/DeployFlow/Shared/utils/paramFi
 import {
   buildModelDeploymentComponent,
   isModelProvider,
+  isRemoteInstance,
   usesExistingInstance,
 } from "@/components/DeployFlow/Shared/utils/modelComponent";
 import { isKnowledgeBaseComponent } from "./knowledgeBase";
@@ -275,11 +276,27 @@ export function transformToDeploymentPayload(
       );
 
     const components: DeploymentComponent[] = [];
+    const modelConnectors: ConnectorRef[] = [];
 
     for (const componentDef of serviceDefinition.components) {
       const componentConfig = serviceConfig.components[componentDef.type];
 
       if (componentConfig && componentConfig.providerId) {
+        const isKb = isKnowledgeBaseComponent(componentDef.type, deployOptions);
+        const effectiveConfig = isKb
+          ? (formData.globalComponents[componentDef.type] ?? componentConfig)
+          : componentConfig;
+
+        if (isRemoteInstance(effectiveConfig)) {
+          if (effectiveConfig.instanceId) {
+            modelConnectors.push({
+              type: "models",
+              id: effectiveConfig.instanceId,
+            });
+          }
+          continue;
+        }
+
         const isInferenceComp = componentDef.type === inferenceComponentType;
         components.push(
           buildDeploymentComponent(
@@ -309,17 +326,25 @@ export function transformToDeploymentPayload(
       );
     }
 
-    // Attach datasource connectors to services that accept them when the user
-    // has enabled upload-from-source and selected at least one connector.
+    // Attach connectors: remote models and/or datasource connectors
+    const connectors: ConnectorRef[] = [...modelConnectors];
+
     if (
       serviceDefinition.accepts_datasource &&
       formData.uploadFromSourceEnabled &&
       formData.dataSources &&
       formData.dataSources.length > 0
     ) {
-      deploymentService.connectors = formData.dataSources.map(
-        (id): ConnectorRef => ({ id, type: "datasource" }),
+      connectors.push(
+        ...formData.dataSources.map((id): ConnectorRef => ({
+          id,
+          type: "datasource",
+        })),
       );
+    }
+
+    if (connectors.length > 0) {
+      deploymentService.connectors = connectors;
     }
 
     services.push(deploymentService);
