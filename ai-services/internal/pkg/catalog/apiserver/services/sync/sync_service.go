@@ -24,7 +24,7 @@ import (
 
 const (
 	// DefaultSyncInterval is the default interval for syncing DB with pod status.
-	DefaultSyncInterval = 5 * time.Minute
+	DefaultSyncInterval = 2 * time.Minute
 
 	// Resource item types.
 	resourceItemTypeService   = "service"
