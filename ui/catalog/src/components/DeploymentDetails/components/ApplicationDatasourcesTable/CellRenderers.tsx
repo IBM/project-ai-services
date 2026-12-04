@@ -32,6 +32,8 @@ export const DeleteCell = ({ rowId, dispatch }: CellRendererProps) => (
   />
 );
 
+// TODO(backend): datasource.ui.status_tones - let each service declare its status vocabulary
+// and pass it to StatusCell / MessageCell through their statusMap prop.
 export const CELL_RENDERERS: Record<string, RendererFn> = {
   status: StatusCell as RendererFn,
   message: MessageCell as RendererFn,
