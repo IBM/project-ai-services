@@ -1,10 +1,10 @@
 - id: standard
   default: true
   name: "Standard"
-  description: "5 GiB RAM, 512 context"
+  description: "6 GiB RAM, 512 context"
   params:
     resources:
-      memory: 5368709120 # 5Gi in bytes
+      memory: 6442450944 # 6Gi in bytes
     maxModelLen: 512
     maxBatchSize: 256
 
