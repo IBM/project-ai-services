@@ -7,3 +7,21 @@
       memory: 5368709120 # 5Gi in bytes
     maxModelLen: 512
     maxBatchSize: 256
+
+- id: minilm-l12
+  name: "MiniLM L12"
+  description: "5 GiB RAM, 128 context"
+  params:
+    resources:
+      memory: 5368709120 # 5Gi in bytes
+    maxModelLen: 128 # all-MiniLM-L12-v2 max_position_embeddings is 128
+    maxBatchSize: 256
+
+- id: siglip-base
+  name: "SigLIP Base"
+  description: "8 GiB RAM, 64 context"
+  params:
+    resources:
+      memory: 8589934592 # 8Gi in bytes
+    maxModelLen: 64 # SigLIP text tower supports up to 64 tokens
+    maxBatchSize: 64
