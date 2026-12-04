@@ -32,17 +32,8 @@ export const DeleteCell = ({ rowId, dispatch }: CellRendererProps) => (
   />
 );
 
-// Datasource-specific message cell suppressing clean/healthy states ("up to date", "trained") and highlighting errors
-export const DatasourceMessageCell = (props: CellRendererProps) => (
-  <MessageCell
-    {...props}
-    hideStatuses={["up to date", "trained", "Running", "connected"]}
-    errorStatuses={["out of sync", "failed", "Error", "offline"]}
-  />
-);
-
 export const CELL_RENDERERS: Record<string, RendererFn> = {
   status: StatusCell as RendererFn,
-  message: DatasourceMessageCell as RendererFn,
+  message: MessageCell as RendererFn,
   actions: DeleteCell as RendererFn,
 };

@@ -99,7 +99,8 @@ export const DEFAULT_STATUS_MAP: Record<string, StatusTone | StatusTagConfig> =
       icon: ErrorFilled,
       className: styles.statusTagSecondary,
     },
-    // Model training statuses (forwarded by services)
+    // Generic lifecycle statuses forwarded by services
+    // TODO(backend): move service statuses to datasource.ui.status_tones
     accepted: "info",
     training: "info",
     trained: "success",
