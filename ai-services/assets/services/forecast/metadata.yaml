@@ -13,6 +13,28 @@ dependencies:
   - id: ml_inference
 
 standalone: true
+datasource:
+  required: true
+  allow_connect: false
+  allow_disconnect: false
+  supported_providers:
+    - db2_for_i
+  max_connections: 1
+  include_service_settings: true
+  ui:
+    source_card_title: "Train model from data source"
+    source_card_description: "Connect to source location to access data where they reside, with forecast options to customize model predictions."
+    source_card_connector_tooltip: "Forecast requires a database connection. Only connectors with a database source will appear in the list."
+    source_card_dataset_heading: "Training dataset"
+    source_card_dataset_description: "Select a table and columns for the training dataset."
+    preferences_card_title: "Retraining preferences"
+    preferences_card_description: "Keep forecasts current by retraining the model when new data is added to your table."
+    details_tab_label: "Forecast model"
+    details_notice_title: "Train a new model with new data"
+    details_notice_subtitle: "To train on a different data source, deploy a new instance of this service."
+    details_notice_action_label: "Deploy service"
+    summary_label_retrain_on_new_data: "Automatic retraining"
+    summary_label_schedule: "Check frequency"
 
 # About field containing detailed service information
 about:

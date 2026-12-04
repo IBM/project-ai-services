@@ -33,7 +33,7 @@ import (
 // which is the single method called after a successful deployment. This narrow interface
 // breaks the import cycle between the application_service and repository packages.
 type DatasourceConnector interface {
-	ConnectDatasourcesToApplication(ctx context.Context, applicationID uuid.UUID, userID string, datasourceIDs []uuid.UUID, policy types.ConnectPolicy) (*apimodels.ConnectDatasourcesResponse, error)
+	ConnectDatasourcesToApplication(ctx context.Context, applicationID uuid.UUID, userID string, datasourceIDs []uuid.UUID, policy types.ConnectPolicy, serviceParams apimodels.ServiceParams) (*apimodels.ConnectDatasourcesResponse, error)
 }
 
 // ValidationError represents a validation error with HTTP status code.
@@ -906,7 +906,7 @@ func (s *ApplicationServiceBase) attachConnectorsPostDeploy(ctx context.Context,
 	}
 
 	// Datasources selected at app creation are always attached; allow_connect only restricts the connect API.
-	resp, err := s.DatasourceService.ConnectDatasourcesToApplication(ctx, applicationID, userID, datasourceIDs, types.SkipAllowConnect)
+	resp, err := s.DatasourceService.ConnectDatasourcesToApplication(ctx, applicationID, userID, datasourceIDs, types.SkipAllowConnect, collectServiceParams(services))
 	if err != nil {
 		logger.ErrorfCtx(ctx, "post-deploy connector attachment failed for application %s: %v", applicationID, err)
 
@@ -947,6 +947,20 @@ func collectDatasourceIDs(ctx context.Context, services []apimodels.Service) []u
 	}
 
 	return ids
+}
+
+// collectServiceParams returns the deploy-time params of each service in the create request,
+// keyed by service catalog ID. Services without params are omitted.
+func collectServiceParams(services []apimodels.Service) apimodels.ServiceParams {
+	params := make(apimodels.ServiceParams, len(services))
+
+	for _, svc := range services {
+		if len(svc.Params) > 0 {
+			params[svc.CatalogID] = svc.Params
+		}
+	}
+
+	return params
 }
 
 // logConnectErrors logs any per-datasource failures returned by ConnectDatasourcesToApplication.

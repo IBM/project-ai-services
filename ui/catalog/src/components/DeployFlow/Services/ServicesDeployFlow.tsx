@@ -286,8 +286,12 @@ export const ServicesDeployFlow = ({
         const params = serviceConfig.params || {};
         const allFilled = requiredFields.every((fieldKey) => {
           const value = params[fieldKey];
+          // A required checkbox (e.g. accepting terms) must be ticked
           return (
-            value !== undefined && value !== null && String(value).trim() !== ""
+            value !== undefined &&
+            value !== null &&
+            value !== false &&
+            String(value).trim() !== ""
           );
         });
         if (!allFilled) return false;
