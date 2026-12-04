@@ -37,6 +37,10 @@ spec:
               value: "digitize-api"
             - name: BACKEND_PORT
               value: "4000"
+          # CATALOG_API_URL and CATALOG_UI_URL come from the shared catalog-auth secret.
+          envFrom:
+            - secretRef:
+                name: "catalog-auth"
           ports:
             - containerPort: 4001
               protocol: TCP

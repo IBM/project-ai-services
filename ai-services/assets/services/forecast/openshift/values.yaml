@@ -17,3 +17,7 @@ postgres:
   storage: 5Gi
   # @generate:password
   password: ""
+
+# The catalog addresses (JWKS URL, plaintext hosts) come from the shared "catalog-auth" secret
+# that the catalog creates in the namespace at deploy time.
+authAudience: "forecast"
