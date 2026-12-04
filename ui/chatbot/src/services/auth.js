@@ -80,7 +80,7 @@ export function getCatalogUiBaseUrl() {
   if (currentOrigin.includes('chat-bot-ui')) {
     return currentOrigin.replace(/chat-bot-ui(-[^.:]+)?/, 'catalog-ui');
   }
-  return currentOrigin;
+  return '';
 }
 
 // The catalog UI address set at deploy time (served by the UI's Nginx as /config.json). It is
@@ -100,26 +100,39 @@ export async function startLoginFlow() {
   if (isRedirecting) return;
   if (window.location.pathname === CALLBACK_PATH) return;
 
-  isRedirecting = true;
-  const verifier = generateRandomString(64);
-  const challenge = await generateCodeChallenge(verifier);
-  const state = generateRandomString(32);
+  try {
+    if (!window.crypto || !window.crypto.subtle) {
+      throw new Error('PKCE authentication requires a secure context (HTTPS or localhost).');
+    }
 
-  const currentRoute = window.location.pathname + window.location.search;
-  sessionStorage.setItem(PKCE_VERIFIER_KEY, verifier);
-  sessionStorage.setItem(OAUTH_STATE_KEY, state);
-  sessionStorage.setItem(SAVED_ROUTE_KEY, currentRoute);
+    isRedirecting = true;
+    const verifier = generateRandomString(64);
+    const challenge = await generateCodeChallenge(verifier);
+    const state = generateRandomString(32);
 
-  const redirectUri = `${window.location.origin}${CALLBACK_PATH}`;
-  const catalogUiUrl =
-    (await fetchConfiguredCatalogUiUrl()) || getCatalogUiBaseUrl();
-  const authorizeUrl = new URL('/authorize', catalogUiUrl);
-  authorizeUrl.searchParams.set('service', SERVICE);
-  authorizeUrl.searchParams.set('redirect_uri', redirectUri);
-  authorizeUrl.searchParams.set('code_challenge', challenge);
-  authorizeUrl.searchParams.set('state', state);
+    const currentRoute = window.location.pathname + window.location.search;
+    sessionStorage.setItem(PKCE_VERIFIER_KEY, verifier);
+    sessionStorage.setItem(OAUTH_STATE_KEY, state);
+    sessionStorage.setItem(SAVED_ROUTE_KEY, currentRoute);
 
-  window.location.href = authorizeUrl.toString();
+    const redirectUri = `${window.location.origin}${CALLBACK_PATH}`;
+    const catalogUiUrl =
+      (await fetchConfiguredCatalogUiUrl()) || getCatalogUiBaseUrl();
+    if (!catalogUiUrl) {
+      throw new Error('Catalog UI URL is not configured. Please set VITE_CATALOG_UI_URL.');
+    }
+    const authorizeUrl = new URL('/authorize', catalogUiUrl);
+    authorizeUrl.searchParams.set('service', SERVICE);
+    authorizeUrl.searchParams.set('redirect_uri', redirectUri);
+    authorizeUrl.searchParams.set('code_challenge', challenge);
+    authorizeUrl.searchParams.set('state', state);
+
+    window.location.href = authorizeUrl.toString();
+  } catch (err) {
+    isRedirecting = false;
+    console.error('Failed to start login flow:', err);
+    throw err;
+  }
 }
 
 // A code is single-use. React StrictMode (dev) runs the callback effect twice, and a second

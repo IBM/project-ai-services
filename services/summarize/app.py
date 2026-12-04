@@ -6,9 +6,8 @@ from contextlib import asynccontextmanager
 from typing import Optional
 
 import uvicorn
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, UploadFile, File, Form, BackgroundTasks
-from fastapi.openapi.docs import get_swagger_ui_html
-from fastapi.responses import JSONResponse, StreamingResponse, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, UploadFile, File, Form, BackgroundTasks, status
+from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse, Response
 from starlette.concurrency import iterate_in_threadpool
 
 from common.misc_utils import set_log_level, get_logger
@@ -193,13 +192,10 @@ app.add_middleware(AuthMiddleware)
 add_bearer_auth_to_openapi(app, service="summarize")
 
 
-@app.get("/", include_in_schema=False, dependencies=[Depends(require_role("admin"))])
+@app.get("/", include_in_schema=False)
 def swagger_root():
-    """Expose Swagger UI at the root path (/)."""
-    return get_swagger_ui_html(
-        openapi_url="/openapi.json",
-        title="AI-Services Summarization API - Swagger UI",
-    )
+    """Redirect root path to Swagger documentation."""
+    return RedirectResponse(url="/docs", status_code=status.HTTP_307_TEMPORARY_REDIRECT)
 
 ALLOWED_FILE_EXTENSIONS = {".txt", ".pdf"}
 

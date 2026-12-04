@@ -59,16 +59,7 @@ export const AuthorizePage = () => {
         if (!isMounted) return;
         setLoading(false);
         const errorMsg =
-          err &&
-          typeof err === "object" &&
-          "response" in err &&
-          (err as { response?: { data?: { error?: string } } }).response?.data
-            ?.error
-            ? (err as { response?: { data?: { error?: string } } }).response
-                ?.data?.error
-            : err instanceof Error
-              ? err.message
-              : "Authorization failed";
+          err instanceof Error ? err.message : "Authorization failed";
         setAsyncError(errorMsg || "Authorization failed");
       }
     };

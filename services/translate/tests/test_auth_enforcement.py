@@ -17,13 +17,12 @@ from common.tests.auth.helpers import CountingFetcher, Signer, jwks_body
 pytestmark = pytest.mark.real_auth
 
 SERVICE = "translate"
-PUBLIC = {("GET", "/health"), ("GET", "/openapi.json"), ("GET", "/ready")}
+PUBLIC = {("GET", "/"), ("GET", "/health"), ("GET", "/openapi.json"), ("GET", "/ready")}
 RANK = {"read": 1, "write": 2, "admin": 3}
 
 # This is the single source of truth for the tests below. A route added without a decision
 # here fails test_matrix_covers_every_route_and_nothing_else (deny by default).
 ROLE = {
-    ("GET", "/"): "admin",
     ("POST", "/v1/translate"): "write",
     ("POST", "/v1/translate/jobs"): "write",
     ("GET", "/v1/translate/jobs"): "read",
@@ -153,8 +152,10 @@ def test_role_of_another_service_in_the_scope_does_not_help(client, signer, meth
     assert _call(client, method, path, signer.token(scope="similarity:admin")).status_code == 403
 
 
-def test_swagger_root_is_not_public(client, signer):
-    assert client.get("/").status_code == 401
+def test_swagger_root_redirects_to_docs(client):
+    r = client.get("/", follow_redirects=False)
+    assert r.status_code == 307
+    assert r.headers["location"] == "/docs"
 
 
 # ---- public routes ----

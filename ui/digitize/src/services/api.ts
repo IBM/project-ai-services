@@ -4,6 +4,7 @@ import {
   isTokenExpiringSoon,
   startLoginFlow,
   clearServiceToken,
+  signedInJustNow,
 } from "./auth";
 
 // Use relative URL to leverage Vite's proxy configuration
@@ -32,8 +33,11 @@ api.interceptors.response.use(
   (response) => response,
   async (error) => {
     if (error.response?.status === 401) {
-      clearServiceToken();
-      startLoginFlow();
+      // Do not restart sign-in if we signed in moments ago: the token is rejected for another reason.
+      if (!signedInJustNow()) {
+        clearServiceToken();
+        startLoginFlow();
+      }
     }
     return Promise.reject(error);
   },

@@ -18,7 +18,7 @@ from contextlib import asynccontextmanager
 
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request, status
-from fastapi.openapi.docs import get_swagger_ui_html
+from fastapi.responses import RedirectResponse
 from lingua import Language
 
 from common.auth import AuthConfigError, AuthMiddleware, get_verifier, require_role
@@ -228,13 +228,10 @@ add_bearer_auth_to_openapi(app, service="translate")
 # Built-in routes                                                     #
 # ------------------------------------------------------------------ #
 
-@app.get("/", include_in_schema=False, dependencies=[Depends(require_role("admin"))])
+@app.get("/", include_in_schema=False)
 def swagger_root():
-    """Expose Swagger UI at the root path (/)."""
-    return get_swagger_ui_html(
-        openapi_url="/openapi.json",
-        title="AI-Services Translation API — Swagger UI",
-    )
+    """Redirect root path to Swagger documentation."""
+    return RedirectResponse(url="/docs", status_code=status.HTTP_307_TEMPORARY_REDIRECT)
 
 
 @app.get(

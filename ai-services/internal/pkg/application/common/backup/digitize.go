@@ -18,6 +18,7 @@ import (
 	"github.com/go-resty/resty/v2"
 	catalogclient "github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/config"
+	"github.com/project-ai-services/ai-services/internal/pkg/constants"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 	runtimeTypes "github.com/project-ai-services/ai-services/internal/pkg/runtime/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/vars"
@@ -35,8 +36,6 @@ const (
 
 	operationDigitization = "digitization"
 	statusCompleted       = "completed"
-	// digitizeServiceName is the token audience of the digitize service.
-	digitizeServiceName = "digitize"
 )
 
 // serviceTokenFn obtains the token sent to the digitize service; overridden in tests.
@@ -135,7 +134,7 @@ func (c *DigitizeBackupClient) CallExportAPI(ctx context.Context) (*DigitizeExpo
 	logger.Infoln("Calling digitize Export API...")
 
 	// The service enforces authentication: send a token issued to the logged-in catalog user.
-	token, err := serviceTokenFn(ctx, digitizeServiceName)
+	token, err := serviceTokenFn(ctx, constants.ServiceDigitize)
 	if err != nil {
 		return nil, err
 	}

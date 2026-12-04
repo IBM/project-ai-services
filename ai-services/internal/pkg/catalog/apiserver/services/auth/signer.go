@@ -11,7 +11,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 
@@ -20,26 +19,6 @@ import (
 	catalogutils "github.com/project-ai-services/ai-services/internal/pkg/catalog/utils"
 )
 
-const (
-	// ServiceTokenIssuer is the `iss` claim of service tokens. It matches the catalog's own tokens.
-	ServiceTokenIssuer = "ai-services-catalog-server"
-	// DefaultServiceTokenTTL is the default lifetime of a service token. It equals the ceiling because the chat UI
-	// cannot renew a token without a full-page redirect that loses the conversation (DA5).
-	DefaultServiceTokenTTL = time.Hour
-	// MaxServiceTokenTTL is the ceiling for --service-token-ttl.
-	MaxServiceTokenTTL = time.Hour
-
-	// jwksRetiredGrace keeps a retired key in the JWKS long enough for tokens signed with it to expire.
-	jwksRetiredGrace = time.Hour
-	kidBytes         = 16
-	jtiBytes         = 16
-	coordinateBytes  = 32 // P-256
-	jwtTypeUser      = "user"
-	jwtTypeService   = "service"
-
-	// InternalSubject is the `sub` of tokens the catalog issues to itself.
-	InternalSubject = "catalog"
-)
 
 // ServiceClaims are the claims of a service token (design doc section 5.4).
 type ServiceClaims struct {

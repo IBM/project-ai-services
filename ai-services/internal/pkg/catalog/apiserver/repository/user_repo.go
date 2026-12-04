@@ -16,9 +16,6 @@ var ErrUserNotFound = errors.New("user not found")
 // protected (bootstrap) user.
 var ErrReservedIdentity = errors.New("identity is reserved")
 
-// idpLocal is the identity provider of locally authenticated users. It is duplicated here
-// (and not imported from the auth package) because auth imports this package.
-const idpLocal = "local"
 
 type UserRepository interface {
 	GetByUserName(ctx context.Context, username string) (*models.User, error)
@@ -55,7 +52,7 @@ func NewInMemoryUserRepoWithAdminHash(id, username, name, passwordHash string) *
 		UserName:     username,
 		PasswordHash: passwordHash,
 		Name:         name,
-		IDP:          idpLocal,
+		IDP:          models.IDPLocal,
 	}
 	r.users[u.ID] = u
 	r.byUserName[u.UserName] = u

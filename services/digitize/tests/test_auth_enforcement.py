@@ -11,7 +11,7 @@ from common.tests.auth.helpers import CountingFetcher, Signer, jwks_body
 
 pytestmark = pytest.mark.real_auth
 
-PUBLIC = {("GET", "/health"), ("GET", "/openapi.json"), ("GET", "/ready")}
+PUBLIC = {("GET", "/"), ("GET", "/health"), ("GET", "/openapi.json"), ("GET", "/ready")}
 
 
 @pytest.fixture
@@ -58,8 +58,8 @@ def test_every_route_requires_a_token(client, method, path):
     assert client.request(method, _fill(path)).status_code == 401
 
 
-def _is_connector_route(path):
-    return path.startswith("/v1/connectors")
+def _is_admin_only_route(path):
+    return path.startswith("/v1/import") or path.startswith("/v1/export") or path == "/v1/conversion-tasks"
 
 
 @pytest.mark.parametrize("method,path", _routes())
@@ -72,16 +72,16 @@ def test_every_route_requires_write_or_admin(client, signer, method, path):
 
 
 @pytest.mark.parametrize("method,path", _routes())
-def test_write_role_reaches_only_connector_routes(client, signer, method, path):
-    """The catalog's internal token (digitize:write) must not reach any non-connector route."""
+def test_write_role_reaches_jobs_documents_and_connectors_not_admin_routes(client, signer, method, path):
+    """The write role reaches jobs, documents, and connectors; admin-only routes (/import, /export) require admin."""
     if (method, path) in PUBLIC:
         pytest.skip("public by design")
     tok = signer.token(scope="digitize:write")
     r = client.request(method, _fill(path), headers={"Authorization": f"Bearer {tok}"})
-    if _is_connector_route(path):
-        assert r.status_code != 403
-    else:
+    if _is_admin_only_route(path):
         assert r.status_code == 403
+    else:
+        assert r.status_code != 403
 
 
 @pytest.mark.parametrize("method,path", _routes())
@@ -103,13 +103,16 @@ def test_ready_is_public_and_performs_jwks_check(client):
     assert r.json() == {"status": "ready"}
 
 
-def test_swagger_root_needs_admin_docs_are_public_and_redoc_is_gone(client, signer):
-    assert client.get("/").status_code == 401
+def test_swagger_root_redirects_to_docs(client):
+    r = client.get("/", follow_redirects=False)
+    assert r.status_code == 307
+    assert r.headers["location"] == "/docs"
+
+
+def test_swagger_docs_are_public_and_redoc_is_gone(client, signer):
     assert client.get("/docs").status_code == 200  # public so users can browse the API
     assert client.post("/docs").status_code == 401  # only GET/HEAD are public
     assert client.get("/redoc").status_code == 401  # unknown paths are denied, not 404
-    ok = client.get("/", headers={"Authorization": f"Bearer {signer.token()}"})
-    assert ok.status_code == 200
 
 
 def test_unknown_path_is_denied_before_routing(client):
