@@ -315,16 +315,7 @@ const WorkerResourcesTable = ({
         deleteErrorMessage={state.deleteErrorMessage}
         entityLabel="worker resource"
         onDeleteErrorClose={() => dispatch({ type: "SHARED_HIDE_ERROR" })}
-        onDeleteErrorRetry={async () => {
-          const currentRowId = state.selectedRowId;
-          dispatch({ type: "SHARED_HIDE_ERROR" });
-          if (currentRowId) {
-            dispatch({
-              type: "SHARED_OPEN_DELETE_DIALOG",
-              payload: currentRowId,
-            });
-          }
-        }}
+        onDeleteErrorRetry={() => dispatch({ type: "SHARED_RETRY_DELETE" })}
         exportToastOpen={state.exportToastOpen}
         exportToastKind={state.exportToastKind}
         exportToastMessage={state.exportToastMessage}

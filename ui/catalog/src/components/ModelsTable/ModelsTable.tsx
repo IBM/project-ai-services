@@ -514,7 +514,10 @@ const ModelsTable = ({
   const showSkeleton = state.isLoading && !hasEverLoadedRef.current;
 
   const selectedRow = state.rowsData.find((r) => r.id === state.selectedRowId);
-  const selectedItemName = selectedRow?.name ?? "";
+  // Keep the last selected name so the modal label doesn't blank out while it closes
+  const selectedNameSnapshot = useRef("");
+  if (selectedRow) selectedNameSnapshot.current = selectedRow.name;
+  const selectedItemName = selectedRow?.name ?? selectedNameSnapshot.current;
   const deleteWarningText =
     selectedRow?.deploymentType === "remote"
       ? "Deleting this model deployment removes its registration from the catalog and cannot be undone. The remote model itself is not affected."
@@ -530,11 +533,15 @@ const ModelsTable = ({
         deleteErrorMessage={state.deleteErrorMessage}
         entityLabel="model deployment"
         onDeleteErrorClose={() => dispatch({ type: "SHARED_HIDE_ERROR" })}
-        onDeleteErrorRetry={async () => {
+        onDeleteErrorRetry={() => {
           const currentRowId = state.selectedRowId;
           dispatch({ type: "SHARED_HIDE_ERROR" });
-          if (currentRowId) {
-            await handleDeleteClick(currentRowId);
+          // Skip if the row no longer exists; the dialog could never be confirmed
+          if (
+            currentRowId &&
+            state.rowsData.some((r) => r.id === currentRowId)
+          ) {
+            void handleDeleteClick(currentRowId);
           }
         }}
         exportToastOpen={state.exportToastOpen}

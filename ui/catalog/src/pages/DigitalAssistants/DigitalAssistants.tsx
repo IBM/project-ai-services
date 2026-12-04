@@ -364,8 +364,11 @@ const DigitalAssistantsPage = () => {
   // Visible headers for the DataTable (shared utility)
   const visibleHeaders = getVisibleHeaders(HEADERS, state.visibleColumns);
 
-  const selectedItemName =
-    state.rowsData.find((r) => r.id === state.selectedRowId)?.name ?? "";
+  const selectedRow = state.rowsData.find((r) => r.id === state.selectedRowId);
+  // Keep the last selected name so the modal label doesn't blank out while it closes
+  const selectedNameSnapshot = useRef("");
+  if (selectedRow) selectedNameSnapshot.current = selectedRow.name;
+  const selectedItemName = selectedRow?.name ?? selectedNameSnapshot.current;
   // Show the full skeleton only on the very first load
   const showSkeleton = state.isLoading && !hasEverLoadedRef.current;
 
@@ -459,16 +462,7 @@ const DigitalAssistantsPage = () => {
         deleteErrorMessage={state.deleteErrorMessage}
         entityLabel="digital assistant"
         onDeleteErrorClose={() => dispatch({ type: "SHARED_HIDE_ERROR" })}
-        onDeleteErrorRetry={async () => {
-          const currentRowId = state.selectedRowId;
-          dispatch({ type: "SHARED_HIDE_ERROR" });
-          if (currentRowId) {
-            dispatch({
-              type: "SHARED_OPEN_DELETE_DIALOG",
-              payload: currentRowId,
-            });
-          }
-        }}
+        onDeleteErrorRetry={() => dispatch({ type: "SHARED_RETRY_DELETE" })}
         // Export toast
         exportToastOpen={state.exportToastOpen}
         exportToastKind={state.exportToastKind}

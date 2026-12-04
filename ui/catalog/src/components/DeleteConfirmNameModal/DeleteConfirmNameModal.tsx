@@ -35,10 +35,6 @@ export interface DeleteConfirmNameModalProps {
   infoNotificationTitle?: string;
   /** Subtitle of the info inline notification. */
   infoNotificationSubtitle?: string;
-  /** Error message from a failed delete attempt — shown as an error banner inside the modal. */
-  errorMessage?: string;
-  /** Title of the error inline notification. @default "Deletion failed:" */
-  errorNotificationTitle?: string;
   /** Called on every keystroke in the confirmation input. */
   onConfirmValueChange: (value: string) => void;
   /** Called when the primary button is clicked. */
@@ -61,8 +57,6 @@ const DeleteConfirmNameModal = ({
   showInfoNotification = false,
   infoNotificationTitle = "This may take a while.",
   infoNotificationSubtitle = "Data will be removed from each connected vector store. You can continue working while this process completes.",
-  errorMessage,
-  errorNotificationTitle = "Deletion failed:",
   onConfirmValueChange,
   onConfirm,
   onClose,
@@ -106,17 +100,6 @@ const DeleteConfirmNameModal = ({
           </>
         ) : (
           <>
-            {errorMessage && (
-              <InlineNotification
-                kind="error"
-                title={errorNotificationTitle}
-                subtitle={errorMessage}
-                lowContrast
-                hideCloseButton
-                className={styles.errorNotification}
-              />
-            )}
-
             {showInfoNotification && (
               <InlineNotification
                 kind="info"
