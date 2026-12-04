@@ -49,12 +49,16 @@ export const initializeFormData = (
     });
   }
 
-  // Seed service-level params from schema defaults (Scenarios B / C)
+  // Seed service-level params from schema defaults (Scenarios B / C).
+  // Fields loaded from the connected data source (x-datasource-data) start empty
+  // and are filled on the data-source step.
   if (serviceSchema) {
     const fields = parseSchema(serviceSchema);
     const defaultParams: Record<string, unknown> = {};
     fields.forEach((field) => {
-      if (!field.uiOnly) {
+      const filledFromDatasource =
+        deployOptions.accepts_datasource && field.datasourceData;
+      if (!field.uiOnly && !filledFromDatasource) {
         defaultParams[field.key] = getFieldDefault(field);
       }
     });

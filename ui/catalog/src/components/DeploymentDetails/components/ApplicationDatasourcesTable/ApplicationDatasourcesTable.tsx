@@ -1,4 +1,11 @@
-import { useReducer, useCallback, useRef, useState, useEffect } from "react";
+import {
+  useReducer,
+  useCallback,
+  useRef,
+  useState,
+  useEffect,
+  useMemo,
+} from "react";
 import axios from "axios";
 import {
   DataTable,
@@ -14,17 +21,21 @@ import {
   Column,
   DataTableSkeleton,
   Button,
+  ActionableNotification,
+  InlineNotification,
 } from "@carbon/react";
 import { Add } from "@carbon/icons-react";
 import type { Dispatch } from "react";
 import type { AppAction, ApplicationDatasourceRow } from "./types";
 import {
   ACTION_TYPES,
-  DEFAULT_VISIBLE_COLUMNS,
-  HEADERS,
+  DEFAULT_COLUMNS,
   INITIAL_STATE,
   appReducer,
+  buildDefaultVisibleColumns,
+  buildHeaders,
 } from "./types";
+import type { DatasourceSettings } from "@/types/api.types";
 import { CELL_RENDERERS } from "./CellRenderers";
 import ConnectDatasourceModal from "./ConnectDatasourceModal";
 import type { SharedTableAction } from "@/components/Table/types";
@@ -55,6 +66,12 @@ interface RenderCellProps {
   rowData?: ApplicationDatasourceRow;
 }
 
+// Neutral notice copy used when the service's metadata provides none
+const DEFAULT_FIXED_SOURCE_TITLE =
+  "This service uses the data source chosen at deploy time";
+const DEFAULT_FIXED_SOURCE_ACTION_LABEL = "Deploy service";
+
+// Renders one table cell using the column's renderer, or plain text
 const renderCell = ({
   header,
   value,
@@ -86,12 +103,35 @@ export interface ApplicationDatasourcesTableProps {
   applicationId: string;
   /** Called after each successful load with the total number of connected datasources */
   onDatasourceCountChange?: (count: number) => void;
+  /**
+   * The service's datasource policy. `allow_connect` / `allow_disconnect`
+   * set to `false` hide the Connect and Remove actions; absent means allowed.
+   */
+  datasource?: DatasourceSettings;
+  /** Opens the deploy flow for this service (offered when connecting is not allowed) */
+  onDeployService?: () => void;
+  /** Catalog service id; limits the Connect dialog to connectors the service supports */
+  serviceType?: string;
+  /** Card title; defaults to "Data sources" */
+  title?: string;
 }
 
 const ApplicationDatasourcesTable = ({
   applicationId,
   onDatasourceCountChange,
+  datasource,
+  onDeployService,
+  serviceType,
+  title = "Data sources",
 }: ApplicationDatasourcesTableProps) => {
+  const allowConnect = datasource?.allow_connect !== false;
+  const allowDisconnect = datasource?.allow_disconnect !== false;
+  // The service fixes its data source at deploy time: the table lists what it
+  // built from that source rather than connections the user manages.
+  const fixedSource = !allowConnect;
+  const copy = datasource?.ui?.texts;
+  const columns = datasource?.ui?.columns ?? DEFAULT_COLUMNS;
+  const noticeTitle = copy?.details_notice_title ?? DEFAULT_FIXED_SOURCE_TITLE;
   const [state, dispatch] = useReducer(appReducer, INITIAL_STATE);
   const [isConnectModalOpen, setIsConnectModalOpen] = useState(false);
 
@@ -225,7 +265,6 @@ const ApplicationDatasourcesTable = ({
     }
 
     dispatch({ type: "SHARED_SET_DELETING", payload: true });
-    dispatch({ type: ACTION_TYPES.SET_MODAL_DELETE_ERROR, payload: "" });
 
     try {
       await removeApplicationDatasource(applicationId, state.selectedRowId);
@@ -235,7 +274,12 @@ const ApplicationDatasourcesTable = ({
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : "Failed to remove data source";
-      dispatch({ type: ACTION_TYPES.SET_MODAL_DELETE_ERROR, payload: msg });
+      const name =
+        state.rowsData.find((r) => r.id === state.selectedRowId)?.name ?? "";
+      dispatch({
+        type: "SHARED_SHOW_ERROR",
+        payload: { message: msg, rowName: name },
+      });
     } finally {
       dispatch({ type: "SHARED_SET_DELETING", payload: false });
     }
@@ -255,12 +299,26 @@ const ApplicationDatasourcesTable = ({
     onDismiss: () => dispatch({ type: "SHARED_HIDE_EXPORT_TOAST" }),
   });
 
+  // Columns come from the service's metadata
+  const headers = useMemo(
+    () => buildHeaders(columns, allowDisconnect),
+    [columns, allowDisconnect],
+  );
+
+  // Show every column again whenever the service's column set changes
+  useEffect(() => {
+    dispatch({
+      type: "SHARED_RESET_COLUMN_VISIBILITY",
+      payload: buildDefaultVisibleColumns(columns),
+    });
+  }, [columns]);
+
   const { downloadCSV } = useCSVExport<Record<string, unknown>>({
     csvFileName: state.csvFileName,
     totalItems: state.totalItems,
     search: state.search,
     visibleColumns: state.visibleColumns,
-    headers: HEADERS,
+    headers,
     serverSideSearch: true,
     fetchAllRows: async () => {
       // Use state.search.trim() (the immediate input value) so the export
@@ -285,7 +343,13 @@ const ApplicationDatasourcesTable = ({
     !state.fetchError &&
     !!debouncedSearch;
 
-  const visibleHeaders = getVisibleHeaders(HEADERS, state.visibleColumns);
+  const visibleHeaders = getVisibleHeaders(headers, state.visibleColumns);
+
+  const selectedRow = state.rowsData.find((r) => r.id === state.selectedRowId);
+  // Keep the last selected name so the modal text doesn't blank out while it closes
+  const selectedNameSnapshot = useRef("");
+  if (selectedRow) selectedNameSnapshot.current = selectedRow.name;
+  const selectedItemName = selectedRow?.name ?? selectedNameSnapshot.current;
 
   // Show the full skeleton only on the very first load
   const showSkeleton = state.isLoading && !hasEverLoadedRef.current;
@@ -299,7 +363,7 @@ const ApplicationDatasourcesTable = ({
         deleteErrorMessage={state.deleteErrorMessage}
         entityLabel="data source"
         onDeleteErrorClose={() => dispatch({ type: "SHARED_HIDE_ERROR" })}
-        onDeleteErrorRetry={handleRemove}
+        onDeleteErrorRetry={() => dispatch({ type: "SHARED_RETRY_DELETE" })}
         exportToastOpen={state.exportToastOpen}
         exportToastKind={state.exportToastKind}
         exportToastMessage={state.exportToastMessage}
@@ -308,14 +372,16 @@ const ApplicationDatasourcesTable = ({
         }
       />
 
-      <div className={styles.tableContent}>
+      <div
+        className={`${styles.tableContent} ${allowDisconnect ? styles.withActions : ""}`}
+      >
         <Grid fullWidth>
           <Column lg={16} md={8} sm={4} className={styles.tableColumn}>
             {showSkeleton ? (
               <DataTableSkeleton
-                headers={HEADERS}
+                headers={headers}
                 rowCount={state.pageSize}
-                columnCount={HEADERS.length}
+                columnCount={headers.length}
               />
             ) : (
               <DataTable
@@ -325,17 +391,46 @@ const ApplicationDatasourcesTable = ({
               >
                 {({
                   rows,
-                  headers,
+                  headers: tableHeaders,
                   getHeaderProps,
                   getRowProps,
                   getCellProps,
                   getTableProps,
                 }) => (
                   <>
-                    <TableContainer title="Data sources">
+                    <TableContainer title={title}>
+                      {/* The service fixes its data source at deploy time */}
+                      {fixedSource &&
+                        (onDeployService ? (
+                          <ActionableNotification
+                            inline
+                            role="status"
+                            kind="info"
+                            lowContrast
+                            hideCloseButton
+                            title={noticeTitle}
+                            subtitle={copy?.details_notice_subtitle}
+                            actionButtonLabel={
+                              copy?.details_notice_action_label ??
+                              DEFAULT_FIXED_SOURCE_ACTION_LABEL
+                            }
+                            onActionButtonClick={onDeployService}
+                            className={styles.fixedSourceNotice}
+                          />
+                        ) : (
+                          <InlineNotification
+                            kind="info"
+                            lowContrast
+                            hideCloseButton
+                            title={noticeTitle}
+                            subtitle={copy?.details_notice_subtitle}
+                            className={styles.fixedSourceNotice}
+                          />
+                        ))}
+
                       <TableToolbarActions
                         search={state.search}
-                        headers={HEADERS}
+                        headers={headers}
                         visibleColumns={state.visibleColumns}
                         onSearchChange={(value) =>
                           dispatch({
@@ -356,18 +451,20 @@ const ApplicationDatasourcesTable = ({
                         onResetColumns={() =>
                           dispatch({
                             type: "SHARED_RESET_COLUMN_VISIBILITY",
-                            payload: DEFAULT_VISIBLE_COLUMNS,
+                            payload: buildDefaultVisibleColumns(columns),
                           })
                         }
                       >
-                        <Button
-                          kind="primary"
-                          size="lg"
-                          renderIcon={Add}
-                          onClick={() => setIsConnectModalOpen(true)}
-                        >
-                          Connect
-                        </Button>
+                        {allowConnect && (
+                          <Button
+                            kind="primary"
+                            size="lg"
+                            renderIcon={Add}
+                            onClick={() => setIsConnectModalOpen(true)}
+                          >
+                            Connect
+                          </Button>
+                        )}
                       </TableToolbarActions>
 
                       <Table
@@ -378,7 +475,7 @@ const ApplicationDatasourcesTable = ({
                       >
                         <TableHead>
                           <TableRow>
-                            {headers.map((header) => {
+                            {tableHeaders.map((header) => {
                               const { key, ...rest } = getHeaderProps({
                                 header,
                               });
@@ -430,19 +527,23 @@ const ApplicationDatasourcesTable = ({
                         noSearchResults={noSearchResults}
                         entityName="data source"
                         noDataTitle="No data sources connected"
-                        noDataSubtitle="Connect a data source to start ingesting files into the assistant."
+                        noDataSubtitle={
+                          allowConnect
+                            ? "Connect a data source to start ingesting files into the assistant."
+                            : "No data source is connected to this service."
+                        }
                         className={styles.noDataContent}
                       />
                     </TableContainer>
 
-                    {/* Show pagination only when there is more than one page */}
+                    {/* Pagination shows when there is more than one page, or always for a fixed-source list */}
                     {!state.isLoading &&
-                      state.totalItems > state.pageSize &&
+                      (state.totalItems > state.pageSize || fixedSource) &&
                       state.rowsData.length > 0 && (
                         <Pagination
                           page={state.page}
                           pageSize={state.pageSize}
-                          pageSizes={[20, 30, 50]}
+                          pageSizes={[10, 20, 30, 50]}
                           totalItems={state.totalItems}
                           onChange={({ page, pageSize }) => {
                             pageRef.current = page;
@@ -465,33 +566,32 @@ const ApplicationDatasourcesTable = ({
             )}
 
             {/* Connect datasource modal */}
-            <ConnectDatasourceModal
-              open={isConnectModalOpen}
-              applicationId={applicationId}
-              onClose={() => setIsConnectModalOpen(false)}
-              onConnected={() => {
-                setIsConnectModalOpen(false);
-                void loadDatasources();
-                void refreshUnfilteredCount();
-              }}
-              onPartialConnect={() => {
-                void loadDatasources();
-                void refreshUnfilteredCount();
-              }}
-            />
+            {allowConnect && (
+              <ConnectDatasourceModal
+                open={isConnectModalOpen}
+                applicationId={applicationId}
+                serviceType={serviceType}
+                onClose={() => setIsConnectModalOpen(false)}
+                onConnected={() => {
+                  setIsConnectModalOpen(false);
+                  void loadDatasources();
+                  void refreshUnfilteredCount();
+                }}
+                onPartialConnect={() => {
+                  void loadDatasources();
+                  void refreshUnfilteredCount();
+                }}
+              />
+            )}
 
             {/* Remove data source modal */}
             <DeleteConfirmNameModal
               isOpen={state.isDeleteDialogOpen}
               isDeleting={state.isDeleting}
-              itemName={
-                state.rowsData.find((r) => r.id === state.selectedRowId)
-                  ?.name ?? ""
-              }
+              itemName={selectedItemName}
               modalHeading="Remove data source"
               primaryButtonLabel="Remove"
               primaryButtonLoadingLabel="Removing..."
-              errorNotificationTitle="Removal failed:"
               showInfoNotification
               warningText="Disconnecting this data source will remove it from this service and permanently delete its indexed data from this service's vector store. Syncing and ingestion will continue for any other services still connected to this data source."
               confirmValue={state.confirmValue}
@@ -501,15 +601,8 @@ const ApplicationDatasourcesTable = ({
                   payload: value,
                 })
               }
-              errorMessage={state.modalDeleteError}
               onConfirm={() => void handleRemove()}
-              onClose={() => {
-                dispatch({ type: "SHARED_CLOSE_DELETE_DIALOG" });
-                dispatch({
-                  type: ACTION_TYPES.SET_MODAL_DELETE_ERROR,
-                  payload: "",
-                });
-              }}
+              onClose={() => dispatch({ type: "SHARED_CLOSE_DELETE_DIALOG" })}
             />
 
             {/* Export modal */}

@@ -15,7 +15,7 @@ interface TableToastsProps {
   /** Called when the close button on the delete-error toast is clicked. */
   onDeleteErrorClose: () => void;
   /** Called when the "Try again" action button is clicked. */
-  onDeleteErrorRetry: () => Promise<void>;
+  onDeleteErrorRetry: () => void;
 
   /** Whether the export toast is visible. */
   exportToastOpen: boolean;

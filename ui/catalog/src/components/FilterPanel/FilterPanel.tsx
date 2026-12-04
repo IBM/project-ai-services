@@ -4,7 +4,9 @@ import {
   Checkbox,
   CheckboxGroup,
   Button,
+  IconButton,
 } from "@carbon/react";
+import { Close } from "@carbon/icons-react";
 import styles from "./FilterPanel.module.scss";
 
 export interface FilterOption {
@@ -23,10 +25,13 @@ export interface FilterGroupConfig {
 }
 
 export interface FilterPanelProps {
-  title: string;
+  title?: string;
   ariaLabel?: string;
   groups: FilterGroupConfig[];
   onReset: () => void;
+  onClose?: () => void;
+  closeButtonLabel?: string;
+  closeIconDescription?: string;
 }
 
 const FilterGroup = ({
@@ -60,17 +65,34 @@ const FilterGroup = ({
 
 // Created Custom panel on purpose as @carbon/ibm-products FilterPanel is deprecated .
 const FilterPanel = ({
-  title,
+  title = "Filters",
   ariaLabel = title,
   groups,
   onReset,
+  onClose,
+  closeButtonLabel,
+  closeIconDescription,
 }: FilterPanelProps) => {
   const hasActiveFilters = groups.some((group) => group.selected.length > 0);
+  const closeLabel =
+    closeButtonLabel ?? closeIconDescription ?? `Close ${title.toLowerCase()}`;
 
   return (
     <aside className={styles.panel} aria-label={ariaLabel}>
       <div className={styles.heading}>
         <h2 className={styles.title}>{title}</h2>
+        {onClose && (
+          <IconButton
+            label={closeLabel}
+            kind="ghost"
+            size="md"
+            align="bottom-right"
+            onClick={onClose}
+            className={styles.closeButton}
+          >
+            <Close size={20} />
+          </IconButton>
+        )}
       </div>
       <div className={styles.content}>
         <Accordion size="lg" isFlush align="start" className={styles.accordion}>

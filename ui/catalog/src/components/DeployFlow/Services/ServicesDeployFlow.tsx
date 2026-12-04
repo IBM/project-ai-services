@@ -18,6 +18,10 @@ import {
   useDeployFlowReducer,
 } from "../Shared/hooks/useDeployFlowReducer";
 import { getRequiredFieldKeys } from "../Shared/utils/paramFilter";
+import {
+  getDatasourceFields,
+  omitDatasourceParams,
+} from "@/utils/schemaParser";
 import { usesExistingInstance } from "../Shared/utils/modelComponent";
 import { deployApplication } from "@/api/applications.api";
 import { transformToDeploymentPayload } from "./utils/serviceDeploymentTransform";
@@ -27,6 +31,7 @@ import { StepOne } from "./steps/ServicesStepOne";
 import { ServicesStepTwo as StepTwo } from "./steps/ServicesStepTwo";
 import { StepZero } from "./steps/StepZero";
 import { SharedDatasourceStep } from "../Shared/steps/SharedDatasourceStep";
+import { ServiceDatasourceStep } from "../Shared/steps/ServiceDatasourceStep";
 import { useServiceDeployOptions } from "./hooks/useServiceDeployOptions";
 import { useServiceDeployStore } from "@/store/serviceDeploy.store";
 import { initializeFormData } from "./utils/formDataInitializer";
@@ -53,6 +58,12 @@ const BASE_STEPS = [
 const DATASOURCE_STEP = {
   label: "Select data sources",
   description: "Connect data sources to your service",
+};
+
+// Used when the service marks its data source mandatory (datasource.required)
+const REQUIRED_DATASOURCE_STEP = {
+  label: "Connect data sources",
+  description: "Connect the data source your service needs",
 };
 
 const STEP_ONE = 1;
@@ -134,10 +145,30 @@ export const ServicesDeployFlow = ({
     [deployOptions],
   );
 
-  const steps = useMemo(
-    () => (hasDatasourceStep ? [...BASE_STEPS, DATASOURCE_STEP] : BASE_STEPS),
-    [hasDatasourceStep],
+  const datasourceRequired = deployOptions?.datasource?.required === true;
+
+  // Schema fields flagged x-ui-datasource-param move to the data-source step
+  // (only for services that declare a datasource block).
+  const hasDatasourceFields = useMemo(
+    () => hasDatasourceStep && getDatasourceFields(serviceSchema).length > 0,
+    [hasDatasourceStep, serviceSchema],
   );
+  // A mandatory data source, or schema-driven data-source fields, replace the optional upload toggle step
+  const usesServiceDatasourceStep =
+    hasDatasourceStep && (datasourceRequired || hasDatasourceFields);
+  const configureSchema = useMemo(
+    () =>
+      hasDatasourceStep ? omitDatasourceParams(serviceSchema) : serviceSchema,
+    [hasDatasourceStep, serviceSchema],
+  );
+
+  const steps = useMemo(() => {
+    if (!hasDatasourceStep) return BASE_STEPS;
+    return [
+      ...BASE_STEPS,
+      datasourceRequired ? REQUIRED_DATASOURCE_STEP : DATASOURCE_STEP,
+    ];
+  }, [hasDatasourceStep, datasourceRequired]);
 
   const LAST_STEP = steps.length - 1;
 
@@ -249,14 +280,18 @@ export const ServicesDeployFlow = ({
     }
 
     // --- 2. Service-level schema required fields ---
-    if (serviceSchema) {
-      const requiredFields = getRequiredFieldKeys(serviceSchema);
+    if (configureSchema) {
+      const requiredFields = getRequiredFieldKeys(configureSchema);
       if (requiredFields.length > 0) {
         const params = serviceConfig.params || {};
         const allFilled = requiredFields.every((fieldKey) => {
           const value = params[fieldKey];
+          // A required checkbox (e.g. accepting terms) must be ticked
           return (
-            value !== undefined && value !== null && String(value).trim() !== ""
+            value !== undefined &&
+            value !== null &&
+            value !== false &&
+            String(value).trim() !== ""
           );
         });
         if (!allFilled) return false;
@@ -268,7 +303,7 @@ export const ServicesDeployFlow = ({
     state.selectedServiceId,
     state.formData.services,
     providerSchemas,
-    serviceSchema,
+    configureSchema,
     deployOptions,
     runtime,
   ]);
@@ -445,10 +480,21 @@ export const ServicesDeployFlow = ({
           isLoadingOptions={!!isLoading}
           onComponentError={setHasStep2SchemaError}
           runtime={runtime}
+          serviceSchema={configureSchema}
+        />
+      )}
+      {isLastStep && usesServiceDatasourceStep && deployOptions && (
+        <ServiceDatasourceStep
+          title={steps[LAST_STEP].label}
+          formData={state.formData}
+          onChange={handleFormDataChange}
+          onComponentError={handleDatasourceStepError}
+          deployOptions={deployOptions}
+          serviceId={state.selectedServiceId ?? ""}
           serviceSchema={serviceSchema}
         />
       )}
-      {isLastStep && hasDatasourceStep && (
+      {isLastStep && hasDatasourceStep && !usesServiceDatasourceStep && (
         <SharedDatasourceStep
           title="Select data sources"
           formData={state.formData}
@@ -468,6 +514,7 @@ export const ServicesDeployFlow = ({
           }}
           onComponentError={handleDatasourceStepError}
           showSelectionError={state.showDatasourceSelectionError}
+          serviceType={state.selectedServiceId ?? undefined}
         />
       )}
     </DeployTearsheetShell>

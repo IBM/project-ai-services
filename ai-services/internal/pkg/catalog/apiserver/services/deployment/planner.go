@@ -478,14 +478,6 @@ func (p *DeploymentPlanner) resolveComponent(
 		return resolvedComponent{}, err
 	}
 
-	// TODO(litellm): the services reach the model through the gateway, which LiteLLM routes to any
-	// worker, but a service on a remote worker cannot reach the gateway yet (see
-	// litellm.GatewayAddress). Until it can, the model must be on the application's worker.
-	if workerID, ok := p.workers.ID(plan.WorkerName); ok && (instance.WorkerID == nil || *instance.WorkerID != workerID) {
-		return resolvedComponent{}, validators.BadRequest(
-			"model instance %q does not run on worker %q; an application can only use models on its own worker", id, plan.WorkerName)
-	}
-
 	model, _ := instance.Metadata[catalogconstants.MetadataKeyModel].(string)
 
 	comp.ProviderID = instance.Provider

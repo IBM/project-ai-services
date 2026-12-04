@@ -205,8 +205,14 @@ name: Forecast
 type: service
 datasource:
   ui:
-    source_card_title: "Train model"
-    details_tab_label: "Forecast model"
+    texts:
+      source_card_title: "Train model"
+      details_tab_label: "Forecast model"
+    columns:
+      - key: status
+        label: "Status"
+      - key: service_details.table
+        label: "Table"
 `
 	var uiSvc Service
 	if err := yaml.Unmarshal([]byte(yamlWithUI), &uiSvc); err != nil {
@@ -214,11 +220,15 @@ datasource:
 	}
 
 	ui := uiSvc.Datasource.UI
-	if len(ui) != 2 || ui["source_card_title"] != "Train model" || ui["details_tab_label"] != "Forecast model" {
-		t.Errorf("Unexpected datasource ui: %v", ui)
+	if ui == nil || len(ui.Texts) != 2 || ui.Texts["source_card_title"] != "Train model" || ui.Texts["details_tab_label"] != "Forecast model" {
+		t.Errorf("Unexpected datasource ui texts: %+v", ui)
 	}
-	if got := uiSvc.Datasource.ResolveDefaults().UI; len(got) != 2 {
-		t.Errorf("Expected ResolveDefaults to preserve UI, got %v", got)
+	if len(ui.Columns) != 2 || ui.Columns[0] != (DatasourceUIColumn{Key: "status", Label: "Status"}) ||
+		ui.Columns[1] != (DatasourceUIColumn{Key: "service_details.table", Label: "Table"}) {
+		t.Errorf("Unexpected datasource ui columns: %+v", ui.Columns)
+	}
+	if got := uiSvc.Datasource.ResolveDefaults().UI; got == nil || len(got.Texts) != 2 || len(got.Columns) != 2 {
+		t.Errorf("Expected ResolveDefaults to preserve UI, got %+v", got)
 	}
 
 	yamlWithoutDatasource := `

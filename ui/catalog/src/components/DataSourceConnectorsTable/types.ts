@@ -26,8 +26,6 @@ export interface AppState extends BaseTableState<DataSourceConnectorRow> {
   selectedConnectorId: string | null;
   detailsPanelMode: DetailsPanelMode;
   isDetailsPanelOpen: boolean;
-  // Error message shown inside the Remove modal
-  modalDeleteError: string;
 }
 
 export type DetailsPanelMode = "view" | "update-key";
@@ -36,7 +34,6 @@ export const ACTION_TYPES = {
   FETCH_CONNECTORS_SUCCESS: "FETCH_CONNECTORS_SUCCESS",
   OPEN_DETAILS_PANEL: "OPEN_DETAILS_PANEL",
   CLOSE_DETAILS_PANEL: "CLOSE_DETAILS_PANEL",
-  SET_MODAL_DELETE_ERROR: "SET_MODAL_DELETE_ERROR",
 } as const;
 
 export type AppAction =
@@ -51,8 +48,7 @@ export type AppAction =
       type: typeof ACTION_TYPES.OPEN_DETAILS_PANEL;
       payload: { id: string; mode: DetailsPanelMode };
     }
-  | { type: typeof ACTION_TYPES.CLOSE_DETAILS_PANEL }
-  | { type: typeof ACTION_TYPES.SET_MODAL_DELETE_ERROR; payload: string };
+  | { type: typeof ACTION_TYPES.CLOSE_DETAILS_PANEL };
 
 export const HEADERS: DataTableHeader[] = [
   { header: "Name", key: "name" },
@@ -72,7 +68,6 @@ export const DEFAULT_VISIBLE_COLUMNS: Record<string, boolean> = {
 };
 
 export const INITIAL_STATE: AppState = {
-  modalDeleteError: "",
   search: "",
   page: 1,
   pageSize: 20,
@@ -123,8 +118,6 @@ function ownCases(state: AppState, action: AppAction): AppState {
         ...state,
         isDetailsPanelOpen: false,
       };
-    case ACTION_TYPES.SET_MODAL_DELETE_ERROR:
-      return { ...state, modalDeleteError: action.payload };
     default:
       return state;
   }

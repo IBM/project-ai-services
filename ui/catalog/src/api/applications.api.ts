@@ -410,30 +410,58 @@ export async function fetchAllDeployedServices(
   return allData;
 }
 
-// Transforms an ApplicationDatasourceApiItem into an ApplicationDatasourceRow for display
+// Matches an ISO 8601 date-time string, e.g. 2025-01-15T10:30:00Z
+const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+
+// Formats one service_details value for display in a table cell.
+// Only null/undefined/"" are treated as empty; 0 is a real count and is shown as-is.
+function formatServiceDetail(value: unknown): string {
+  if (value === null || value === undefined || value === "") return "—";
+  if (typeof value === "string") {
+    // Timestamps are shown as elapsed time, matching the other status tables
+    return ISO_TIMESTAMP.test(value) && !Number.isNaN(Date.parse(value))
+      ? calculateUptime(value)
+      : value;
+  }
+  if (Array.isArray(value)) return value.map(formatServiceDetail).join(", ");
+  if (typeof value === "object") {
+    return Object.entries(value)
+      .map(([key, entry]) => `${key}: ${formatServiceDetail(entry)}`)
+      .join(", ");
+  }
+  return String(value);
+}
+
+// Flattens nested objects into dot-path keys, e.g. { provider: { name } } -> "provider.name"
+function flattenToRow(
+  value: Record<string, unknown>,
+  prefix: string,
+  row: Record<string, string>,
+): void {
+  Object.entries(value).forEach(([key, entry]) => {
+    const path = prefix ? `${prefix}.${key}` : key;
+    if (entry && typeof entry === "object" && !Array.isArray(entry)) {
+      flattenToRow(entry as Record<string, unknown>, path, row);
+    } else {
+      row[path] = formatServiceDetail(entry);
+    }
+  });
+}
+
+// Transforms an ApplicationDatasourceApiItem into a row keyed by dot path, so a column's key finds its value
+// TODO: the list endpoint does not return `service_details` yet (it has top-level `files` and `last_sync`),
+// so service columns such as `service_details.total_files` show "—" until the backend adds it.
 export function transformDatasourceToRow(
   item: ApplicationDatasourceApiItem,
 ): ApplicationDatasourceRow {
-  const raw = item.last_sync ?? "";
+  const flat: Record<string, string> = {};
+  flattenToRow(item as unknown as Record<string, unknown>, "", flat);
   return {
+    ...flat,
     id: item.id,
     name: item.name,
-    source_type: item.provider.name,
     status: item.status,
-    files:
-      item.files === null || item.files === undefined || item.files === 0
-        ? "-"
-        : String(item.files),
-    // Show "In progress" whenever a sync is active, regardless of whether a
-    // previous sync timestamp exists. Only fall back to calculateUptime once
-    // the sync has completed (status is no longer "syncing").
-    last_sync:
-      item.status === "syncing"
-        ? "In progress"
-        : raw
-          ? calculateUptime(raw)
-          : "—",
-    messages: item.message ?? "",
+    message: item.message ?? "",
     actions: "",
   };
 }

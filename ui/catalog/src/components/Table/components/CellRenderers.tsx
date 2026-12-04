@@ -1,13 +1,25 @@
 import React from "react";
 import { Link, OverflowMenu, OverflowMenuItem } from "@carbon/react";
 import { ErrorFilled, InProgress, Delete } from "@carbon/icons-react";
-import StatusTag from "@/components/StatusTag";
+import StatusTag, {
+  type StatusTone,
+  type StatusTagConfig,
+  getStatusTone,
+} from "@/components/StatusTag";
 import sharedStyles from "@/components/Table/table.shared.module.scss";
 
 export interface SharedCellRendererProps {
   value: unknown;
   rowId: string;
-  rowData?: { status?: string };
+  rowData?: {
+    status?: string;
+    [key: string]: unknown;
+  };
+}
+
+export interface StatusCellProps extends SharedCellRendererProps {
+  statusMap?: Record<string, StatusTone | StatusTagConfig>;
+  tone?: StatusTone;
 }
 
 export interface ActionCellProps {
@@ -38,44 +50,52 @@ export interface NameCellProps {
   isLinkEnabled?: boolean;
 }
 
-export const StatusCell = ({ value }: SharedCellRendererProps) => (
-  <StatusTag status={String(value)} />
+export const StatusCell = ({ value, statusMap, tone }: StatusCellProps) => (
+  <StatusTag status={String(value)} tone={tone} statusMap={statusMap} />
 );
 
 export interface MessageCellProps extends SharedCellRendererProps {
   /**
    * Statuses that indicate a clean/healthy state — message is suppressed when
-   * the row's status is in this list (or when the message is empty).
-   * Defaults to ["Running", "connected", "up to date"] — covers the deployments table
-   * (Running) and the connectors table (connected) and the application datasources table (up to date).
+   * the row's status is in this list, when its tone is "success", or when the message is empty.
+   * Defaults to generic healthy statuses: ["Running", "connected"].
    */
   hideStatuses?: string[];
   /**
    * Statuses that warrant the error icon instead of the in-progress icon.
-   * Defaults to ["Error", "offline"] to preserve existing behaviour for the deployments table.
+   * Defaults to generic error statuses: ["Error", "offline"].
    */
   errorStatuses?: string[];
 }
 
+// Case-insensitive status lookup, matching StatusTag (services may forward any case)
+const matchesStatus = (statuses: string[], status: string): boolean => {
+  const lower = status.toLowerCase();
+  return statuses.some((candidate) => candidate.toLowerCase() === lower);
+};
+
+// Renders the messages column with an appropriate icon (or hides it when healthy)
 export const MessageCell = ({
   value,
   rowData,
-  hideStatuses = ["Running", "connected", "up to date"],
-  errorStatuses = ["Error", "offline", "out of sync"],
+  hideStatuses = ["Running", "connected"],
+  errorStatuses = ["Error", "offline"],
 }: MessageCellProps) => {
   const message = String(value || "");
   const status = rowData?.status || "";
+  // TODO(backend): optional per-row tone, e.g. read a flattened `service_details.status_tone` here
+  const tone = getStatusTone(status);
 
-  // Hide message when the row is in a clean/healthy state or there is no message
-  if (hideStatuses.includes(status) || !message) {
+  // Hide message when the row is in a clean/healthy state (success tone or matched status) or message is empty
+  if (tone === "success" || matchesStatus(hideStatuses, status) || !message) {
     return <span></span>;
   }
 
   let MessageIcon;
   let iconClassName: string;
 
-  // Hard-failure statuses get the error icon; everything else gets the in-progress icon
-  if (errorStatuses.includes(status)) {
+  // Hard-failure statuses (or error tone) get the error icon; everything else gets the in-progress icon
+  if (tone === "error" || matchesStatus(errorStatuses, status)) {
     MessageIcon = ErrorFilled;
     iconClassName = sharedStyles.messageIconError;
   } else {

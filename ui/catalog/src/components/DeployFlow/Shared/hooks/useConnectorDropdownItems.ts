@@ -53,9 +53,12 @@ export interface UseConnectorDropdownItemsResult {
  * Re-fetches every time `enabled` transitions from false → true, giving the
  * caller fresh data on each toggle-on. Cancels any in-flight request and
  * resets state when `enabled` flips back to false.
+ * When `serviceType` is set the backend limits the list to connectors the
+ * catalog service supports.
  */
 export function useConnectorDropdownItems(
   enabled: boolean,
+  serviceType?: string,
 ): UseConnectorDropdownItemsResult {
   const [state, dispatch] = useReducer(reducer, initialState);
 
@@ -68,7 +71,7 @@ export function useConnectorDropdownItems(
     let cancelled = false;
     dispatch({ type: "FETCH_START" });
 
-    fetchAllDataSourceConnectors()
+    fetchAllDataSourceConnectors({ serviceType })
       .then((connectors) => {
         if (!cancelled) {
           dispatch({
@@ -92,7 +95,7 @@ export function useConnectorDropdownItems(
     return () => {
       cancelled = true;
     };
-  }, [enabled]);
+  }, [enabled, serviceType]);
 
   return {
     items: enabled ? state.items : [],

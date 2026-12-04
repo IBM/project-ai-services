@@ -26,6 +26,20 @@ datasource:
   supported_providers:
     - object_storage
     - file_system
+  ui:
+    columns:
+      - key: name
+        label: "Name"
+      - key: status
+        label: "Status"
+      - key: provider.name
+        label: "Source type"
+      - key: service_details.total_files
+        label: "Files"
+      - key: service_details.last_sync_at
+        label: "Last sync"
+      - key: message
+        label: "Messages"
 
 # About field containing detailed service information
 about:

@@ -217,28 +217,17 @@ func TestResolveComponent(t *testing.T) {
 		assert.Same(t, forbidden, err)
 	})
 
-	t.Run("an instance on another worker is rejected", func(t *testing.T) {
+	t.Run("an instance on another worker is accepted", func(t *testing.T) {
 		other := uuid.New()
 		inst := running()
 		inst.WorkerID = &other
 		planner := newTestPlanner(t, &fakeModelManager{instance: inst}, workers)
 
-		_, err := planner.resolveComponent(t.Context(),
+		rc, err := planner.resolveComponent(t.Context(),
 			apimodels.Component{ComponentType: "llm", InstanceID: instanceID.String()}, newTestPlan("alice"))
 
-		assertValidationCode(t, err, http.StatusBadRequest)
-		assert.ErrorContains(t, err, "own worker")
-	})
-
-	t.Run("an instance without a worker is rejected", func(t *testing.T) {
-		inst := running()
-		inst.WorkerID = nil
-		planner := newTestPlanner(t, &fakeModelManager{instance: inst}, workers)
-
-		_, err := planner.resolveComponent(t.Context(),
-			apimodels.Component{ComponentType: "llm", InstanceID: instanceID.String()}, newTestPlan("alice"))
-
-		assertValidationCode(t, err, http.StatusBadRequest)
+		require.NoError(t, err)
+		assert.Same(t, inst, rc.instance)
 	})
 }
 

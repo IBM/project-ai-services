@@ -354,18 +354,20 @@ The `model` query parameter is the `model_name` registered in the previous step 
 
 ### Status Sync Service
 
-The one-time probe at creation only confirms the model was healthy at registration time. The **status sync service** is a background goroutine inside `modelmanager` that continuously re-checks all registered models and connectors and keeps their status in sync with reality — detecting pods that have crashed, remote credentials that have expired, or network connectivity that has been lost since creation.
+The one-time probe at creation only confirms the model was healthy at registration time. The **status sync service** continuously re-checks all registered models and connectors and keeps their status in sync with reality — detecting pods that have crashed, remote credentials that have expired, or network connectivity that has been lost since creation.
 
-**Trigger:** runs on a configurable interval (default: **60 seconds**) using a `time.Ticker` started when the Catalog API server boots. It is not a separate process or sidecar — it runs inside the same `modelmanager` package as the rest of the lifecycle logic.
+**Trigger:** model sync runs inside the existing application `SyncService` loop. Each tick of that single loop (same interval as application sync) first runs the model syncer and then reconciles applications, so applications see the model status of the same cycle. There is no separate goroutine or interval for models.
+
+**Ownership:** every component whose provider declares `category: models` in its `metadata.yaml` is checked only by the model syncer. The application sync does not check model pods, but it reads the stored status: a model in `Error` adds `Component <type>/<provider>: <message>` to the application's error messages, so an application is not shown as healthy while a model it uses is down.
 
 **What it checks:**
 
 | Target | Source | Health call |
 |---|---|---|
-| Local models (`components`) | All rows with `type IN ('llm','embedding','reranker')` and `status != 'Error'` and `created_by IS NOT NULL` | `GET /health?model=<model_name>` on LiteLLM |
-| Remote connectors (`connectors`) | All rows with `type = 'models'` and `status IN ('connected','offline')` | `GET /health?model=<metadata.model_name>` on LiteLLM |
+| Local models (`components`) | All rows of a `category: models` component type, `status IN ('Running','Error')` and `created_by IS NOT NULL` | `GET /health?model_id=<litellm_model_id>` on LiteLLM |
+| Remote connectors (`connectors`) | All rows with `type = 'models'` and `status IN ('connected','offline')` | `GET /health?model_id=<litellm_model_id>` on LiteLLM |
 
-The `model` query parameter is the model name stored in `components.metadata->>'model'` (local) or `connectors.metadata->>'model_name'` (remote).
+The `model_id` query parameter is the LiteLLM model ID stored in the row's metadata, for both local models and remote connectors. A local model with no LiteLLM model ID has nothing to probe and is left as is.
 
 **Status transitions:**
 
@@ -375,30 +377,25 @@ The `model` query parameter is the model name stored in `components.metadata->>'
 | `Running` / `connected` | unhealthy | `Error` / `offline` | Update status + write error message |
 | `Error` / `offline` | healthy | `Running` / `connected` | Update status + clear message |
 | `Error` / `offline` | unhealthy | unchanged | Update message if error text changed |
-| `Deploying` | — | skipped | Pods still starting are not probed |
+| `Deploying` / `Downloading` / `Initializing` / `Deleting` | — | skipped | Transitional states are not probed |
 
 **Implementation sketch:**
 
 ```go
-// inside modelmanager package, started from catalog server boot
-func (s *SyncService) Start(ctx context.Context) {
-    ticker := time.NewTicker(s.interval) // default 60s, configurable
-    defer ticker.Stop()
-    for {
-        select {
-        case <-ticker.C:
-            s.syncLocalModels(ctx)
-            s.syncRemoteConnectors(ctx)
-        case <-ctx.Done():
-            return
-        }
+// SyncService.performSync
+func (s *SyncService) performSync(ctx context.Context) {
+    if s.modelSyncer != nil {
+        s.modelSyncer.Sync(ctx) // syncLocalModels + syncRemoteConnectors
     }
+    s.syncApplications(ctx)
 }
 ```
 
-`syncLocalModels` queries `components` for all managed model rows not in `Deploying`, probes each via LiteLLM `/health`, and writes back any status change. `syncRemoteConnectors` does the same for `connectors` rows with `type = 'models'`.
+`syncLocalModels` queries `components` for model rows it owns, probes each via LiteLLM `/health`, and writes back any status change. `syncRemoteConnectors` does the same for `connectors` rows with `type = 'models'`.
 
-**Back-off on repeated failures:** if a model has been `Error`/`offline` for more than a configurable threshold (default: **5 consecutive failed probes**), the sync service stops probing it and sets `message = "Health checks suspended after N consecutive failures — manual intervention required"`. It resumes on the next explicit action (e.g. credential update via `PUT /api/v1/models/:id`).
+**Error messages:** probe failures are reduced to short, UI-readable text (`validators.SanitizeProbeError`), e.g. "Pod does not exist or connection refused", "Connection to model endpoint timed out", "Authentication failed: invalid API credentials", otherwise "Health probe failed: <first line>".
+
+**No back-off:** every model is probed on every cycle, like applications and datasources. A model in `Error`/`offline` recovers automatically on the first successful probe.
 
 **No probe storms:** all probes in a single tick run sequentially (not concurrently) to avoid flooding the LiteLLM gateway.
 
@@ -1460,7 +1457,7 @@ Content-Type: application/json
 | `name` | string | Yes | Human-readable label (3–100 chars, slug-safe, unique case-insensitively) |
 | `provider_id` | string | Yes | Provider identifier — local: `vllm-cpu`, `vllm-spyre`; remote: `watsonx`, `hosted_vllm` |
 | `model` | string | Yes | Model identifier from catalog (e.g. `ibm-granite/granite-3.3-8b-instruct`). Top-level field — must not be placed inside `params` |
-| `profile` | string | Yes for `deployment_type=local`; not applicable to `remote` | Hardware profile ID (e.g. `compact-4k`, `standard`) — must be valid for the model per `profiles.yaml` (see `GET /api/v1/components/:component_type/providers/:provider_id/profiles?model=`). **Mandatory** for local models: there is no server-side default on this endpoint, and a missing or invalid `profile` returns `400`. Rejected for `remote`. Top-level field — must not be placed inside `params` |
+| `profile` | string | No for `deployment_type=local`; not applicable to `remote` | Hardware profile ID (e.g. `compact-4k`, `standard`) — must be valid for the model per `profiles.yaml` (see `GET /api/v1/components/:component_type/providers/:provider_id/profiles?model=`). **Optional** for local models: when omitted, the server resolves it as the model's `default_profile` from `models.yaml`, else the provider's profile flagged `default` in `profiles.yaml`; a provider with no profiles deploys without one. An invalid `profile` (not defined, or not listed for the model) returns `400`. Rejected for `remote`. Top-level field — must not be placed inside `params` |
 | `params` | object | No | Provider-specific configuration only (e.g. API keys, URLs, credentials). Must not contain `model` or `profile` — those are top-level fields. Validated against the provider's parameter schema (`values.schema.json`) |
 
 > **`connectors.type` is always `"models"` for remote models — it is set server-side and is not a request field.** The client does not send it. It is the fixed discriminator that separates model connectors from datasource connectors in the shared `connectors` table, and is the value `ConnectorRef.type` must match when an application references the connector (`{ "type": "models", "id": "<uuid>" }`).
@@ -1929,7 +1926,7 @@ POST /api/v1/models
   Read assets/components/llm/vllm-spyre/metadata.yaml → deployment_strategy: pod
   worker_name absent → look up Local worker UUID → use LocalRuntime (control-plane Podman)
 
-  1. Validate request fields; validate model against models.yaml; validate profile against profiles.yaml
+  1. Validate request fields; validate model against models.yaml; resolve profile (requested, else the model's default_profile, else the provider default) and validate it against profiles.yaml
   2. INSERT into components (type=llm, provider=vllm-spyre,
                              status='Deploying', name='granite-llm', created_by=<user>,
                              worker_id=<local-worker-uuid>,
@@ -1970,7 +1967,7 @@ POST /api/v1/models
   worker_name = "lpar-1" → workerRepo.GetByName("lpar-1") → worker.ID (UUID) → use RemoteRuntime
   Registry.WorkerInfoByID(worker.ID) → name="lpar-1", address="https://worker-caddy-lpar-1:443"
 
-  1. Validate request fields; validate model against models.yaml; validate profile against profiles.yaml;
+  1. Validate request fields; validate model against models.yaml; resolve profile (requested, else the model's default_profile, else the provider default) and validate it against profiles.yaml;
      verify lpar-1 exists in workers table and status='ready'
   2. INSERT into components (type=llm, provider=vllm-spyre,
                              status='Deploying', name='granite-llm', created_by=<user>,
@@ -2723,7 +2720,7 @@ ai-services model register [name] --type <type> --provider <provider> --runtime 
 | `--type` | `-t` | Yes | Component type: `llm`, `embedding`, `reranker` |
 | `--provider` | `-p` | Yes | Backend provider: `vllm-cpu`, `vllm-spyre` |
 | `--model` | | Yes | Model identifier from catalog (e.g. `ibm-granite/granite-3.3-8b-instruct`) |
-| `--profile` | | Yes | Hardware profile ID (e.g. `compact-4k`) — must be valid for the model |
+| `--profile` | | No | Hardware profile ID (e.g. `compact-4k`) — must be valid for the model. When omitted, the server picks the model's default profile |
 | `--params` | | No | Inline key=value pairs for provider-specific config only (e.g. `apiKey=sk-xxx`) |
 
 ```bash
@@ -2741,6 +2738,13 @@ ai-services model register granite-embed \
   --provider vllm-cpu \
   --model ibm-granite/granite-embedding-125m-english \
   --profile standard \
+  --runtime podman
+
+# Register a local model with the default profile (--profile omitted)
+ai-services model register granite-llm-default \
+  --type llm \
+  --provider vllm-spyre \
+  --model ibm-granite/granite-3.3-8b-instruct \
   --runtime podman
 ```
 

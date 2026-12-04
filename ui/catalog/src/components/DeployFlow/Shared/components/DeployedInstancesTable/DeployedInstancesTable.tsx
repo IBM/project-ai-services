@@ -115,6 +115,7 @@ export const DeployedInstancesTable: FC<DeployedInstancesTableProps> = ({
         <FilterPanel
           title="Filters"
           ariaLabel="Model instance filters"
+          onClose={() => setIsFilterPanelOpen(false)}
           groups={[
             {
               id: `${componentType}-instance-model`,
