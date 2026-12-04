@@ -18,18 +18,6 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 )
 
-const (
-	// DefaultServiceCredentialTTL is the default lifetime of a per-deployment service credential.
-	DefaultServiceCredentialTTL = 365 * 24 * time.Hour
-
-	credentialSecretBytes = 32
-	// credentialRetention is how long expired credential rows are kept before cleanup.
-	credentialRetention = 24 * time.Hour
-)
-
-// ErrInvalidCredential is the single error for every failed credential exchange. It does
-// not say why (malformed, unknown, expired, revoked, wrong secret, service not granted).
-var ErrInvalidCredential = errors.New("invalid credential")
 
 // ValidateServiceCredentialTTL rejects a non-positive credential lifetime.
 func ValidateServiceCredentialTTL(ttl time.Duration) error {

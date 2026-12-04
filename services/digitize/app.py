@@ -22,7 +22,7 @@ os.environ.setdefault("TZ", "UTC")
 
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request, status
-from fastapi.openapi.docs import get_swagger_ui_html
+from fastapi.responses import RedirectResponse
 from lingua import Language
 
 from common.diagnostic_logger import setup_comprehensive_crash_handler
@@ -357,13 +357,10 @@ add_bearer_auth_to_openapi(app, service="digitize")
 # Built-in routes                                                     #
 # ------------------------------------------------------------------ #
 
-@app.get("/", include_in_schema=False, dependencies=[Depends(require_role("admin"))])
+@app.get("/", include_in_schema=False)
 def swagger_root():
-    """Expose Swagger UI at the root path (/)."""
-    return get_swagger_ui_html(
-        openapi_url="/openapi.json",
-        title="Digitize Documents Service — Swagger UI",
-    )
+    """Redirect root path to Swagger documentation."""
+    return RedirectResponse(url="/docs", status_code=status.HTTP_307_TEMPORARY_REDIRECT)
 
 
 @app.get(
@@ -418,9 +415,9 @@ _admin_only = [Depends(require_role("admin"))]
 # (DA2). `admin` still passes, because the role hierarchy implies `write` (DA1).
 _write_only = [Depends(require_role("write"))]
 
-app.include_router(jobs_router, prefix="/v1/jobs", tags=["jobs"], dependencies=_admin_only)
+app.include_router(jobs_router, prefix="/v1/jobs", tags=["jobs"], dependencies=_write_only)
 app.include_router(admin_router, prefix="/v1", tags=["jobs"], dependencies=_admin_only)
-app.include_router(documents_router, prefix="/v1/documents", tags=["documents"], dependencies=_admin_only)
+app.include_router(documents_router, prefix="/v1/documents", tags=["documents"], dependencies=_write_only)
 app.include_router(
     connectors_router, prefix="/v1/connectors", tags=["connectors"], include_in_schema=False,
     dependencies=_write_only,

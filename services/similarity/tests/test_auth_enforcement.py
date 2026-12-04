@@ -17,7 +17,7 @@ from common.tests.auth.helpers import CountingFetcher, Signer, jwks_body
 
 pytestmark = pytest.mark.real_auth
 
-PUBLIC = {("GET", "/health"), ("GET", "/openapi.json"), ("GET", "/ready")}
+PUBLIC = {("GET", "/"), ("GET", "/health"), ("GET", "/openapi.json"), ("GET", "/ready")}
 SEARCH = ("POST", "/v1/similarity-search")
 BODY = {"query": "q", "mode": "dense"}
 
@@ -87,13 +87,10 @@ def test_chat_token_for_chat_audience_is_refused_everywhere(client, signer, meth
     assert client.request(method, path, headers=_bearer(tok)).status_code == 401
 
 
-def test_swagger_root_needs_admin(client, signer):
-    assert client.get("/").status_code == 401
-    for scope in ("similarity:read", "similarity:write"):
-        r = client.get("/", headers=_bearer(signer.token(scope=scope)))
-        assert r.status_code == 403, scope
-    ok = client.get("/", headers=_bearer(signer.token(scope="similarity:admin")))
-    assert ok.status_code == 200
+def test_swagger_root_redirects_to_docs(client):
+    r = client.get("/", follow_redirects=False)
+    assert r.status_code == 307
+    assert r.headers["location"] == "/docs"
 
 
 def test_swagger_docs_are_public_and_redoc_is_gone(client, signer):

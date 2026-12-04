@@ -14,6 +14,7 @@ import (
 	catalogclient "github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/config"
 	catalogTypes "github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
+	"github.com/project-ai-services/ai-services/internal/pkg/constants"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 	runtimeTypes "github.com/project-ai-services/ai-services/internal/pkg/runtime/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/utils"
@@ -24,8 +25,6 @@ const (
 	contentDir = "digitized"
 )
 
-// digitizeServiceName is the token audience of the digitize service.
-const digitizeServiceName = "digitize"
 
 // ConstructMetadataFromCache reads cache files and constructs the Import API payload.
 func constructMetadataFromCache(backupDir string) (map[string]interface{}, error) {
@@ -197,7 +196,7 @@ func (c *DigitizeRestoreClient) CallImportAPI(ctx context.Context, payload map[s
 	logger.Infoln("Calling digitize Import API...")
 
 	// The service enforces authentication: send a token issued to the logged-in catalog user.
-	token, err := catalogclient.ServiceTokenForLoggedInUser(ctx, digitizeServiceName)
+	token, err := catalogclient.ServiceTokenForLoggedInUser(ctx, constants.ServiceDigitize)
 	if err != nil {
 		return err
 	}

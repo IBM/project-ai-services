@@ -24,7 +24,7 @@ from common.tests.auth.helpers import CountingFetcher, Signer, jwks_body
 
 pytestmark = pytest.mark.real_auth
 
-PUBLIC = {("GET", "/health"), ("GET", "/openapi.json"), ("GET", "/ready")}
+PUBLIC = {("GET", "/"), ("GET", "/health"), ("GET", "/openapi.json"), ("GET", "/ready")}
 CHAT = ("POST", "/v1/chat/completions")
 BODY = {"messages": [{"content": "What is AI?"}], "stream": False, "max_tokens": 64}
 VLLM_KEY = "vllm-deployment-secret"
@@ -137,11 +137,10 @@ def test_body_is_not_validated_before_authentication(client):
 
 # ---- roles ----
 
-def test_swagger_root_needs_admin(client, signer):
-    assert client.get("/").status_code == 401
-    for scope in ("chat:read", "chat:write"):
-        assert client.get("/", headers=_bearer(_token(signer, scope))).status_code == 403, scope
-    assert client.get("/", headers=_bearer(_token(signer, "chat:admin"))).status_code == 200
+def test_swagger_root_redirects_to_docs(client):
+    r = client.get("/", follow_redirects=False)
+    assert r.status_code == 307
+    assert r.headers["location"] == "/docs"
 
 
 def test_perf_metrics_needs_admin(client, signer):

@@ -19,11 +19,10 @@ from common.tests.auth.helpers import CountingFetcher, Signer, jwks_body
 
 pytestmark = pytest.mark.real_auth
 
-PUBLIC = {("GET", "/health"), ("GET", "/openapi.json"), ("GET", "/ready")}
+PUBLIC = {("GET", "/"), ("GET", "/health"), ("GET", "/openapi.json"), ("GET", "/ready")}
 
 # Plan section 7. This is the single source of truth for the tests below.
 ROLE = {
-    ("GET", "/"): "admin",
     ("POST", "/v1/summarize"): "write",
     ("POST", "/v1/summarize/jobs"): "write",
     ("DELETE", "/v1/summarize/jobs/{job_id}"): "write",
@@ -201,11 +200,10 @@ def test_read_token_can_call_read_routes(client, signer, method, path):
     assert r.status_code not in (401, 403)
 
 
-def test_swagger_root_needs_admin(client, signer):
-    assert client.get("/").status_code == 401
-    for scope in ("summarize:read", "summarize:write"):
-        assert client.get("/", headers=_bearer(signer.token(scope=scope))).status_code == 403, scope
-    assert client.get("/", headers=_bearer(signer.token(scope="summarize:admin"))).status_code == 200
+def test_swagger_root_redirects_to_docs(client):
+    r = client.get("/", follow_redirects=False)
+    assert r.status_code == 307
+    assert r.headers["location"] == "/docs"
 
 
 # ---- public routes ----

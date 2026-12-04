@@ -51,8 +51,6 @@ func NewAuthServiceWithMIQ(users repository.UserRepository, tokens *TokenManager
 	return &service{users: users, tokens: tokens, blacklist: blacklist, miqClient: miqClient}
 }
 
-var ErrInvalidCredentials = errors.New("invalid credentials")
-
 func (s *service) Login(ctx context.Context, username, password string) (string, string, error) {
 	u, err := s.users.GetByUserName(ctx, username)
 	if err != nil {

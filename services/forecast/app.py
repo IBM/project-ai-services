@@ -17,6 +17,7 @@ from contextlib import asynccontextmanager
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request, status
+from fastapi.responses import RedirectResponse
 
 from common.auth import AuthConfigError, AuthMiddleware, get_verifier
 from common.auth.openapi import add_bearer_auth_to_openapi
@@ -194,6 +195,12 @@ add_bearer_auth_to_openapi(app, service="forecast")
 # ------------------------------------------------------------------ #
 # Health                                                              #
 # ------------------------------------------------------------------ #
+
+@app.get("/", include_in_schema=False)
+def swagger_root():
+    """Redirect root path to Swagger documentation."""
+    return RedirectResponse(url="/docs", status_code=status.HTTP_307_TEMPORARY_REDIRECT)
+
 
 @app.get(
     "/health",

@@ -5,8 +5,7 @@ import uuid
 from typing import Optional
 from urllib.parse import quote
 from fastapi import FastAPI, Request, HTTPException, Header, Depends, status
-from fastapi.openapi.docs import get_swagger_ui_html
-from fastapi.responses import StreamingResponse, Response
+from fastapi.responses import RedirectResponse, StreamingResponse, Response
 import json
 import requests
 from contextlib import asynccontextmanager
@@ -195,13 +194,10 @@ def _vllm_api_key() -> str | None:
     return settings.common.llm.api_key.get_secret_value() or None
 
 
-@app.get("/", include_in_schema=False, dependencies=[Depends(require_role("admin"))])
+@app.get("/", include_in_schema=False)
 def swagger_root():
-    """Expose Swagger UI at the root path (/)."""
-    return get_swagger_ui_html(
-        openapi_url="/openapi.json",
-        title="AI-Services Chatbot API - Swagger UI",
-    )
+    """Redirect root path to Swagger documentation."""
+    return RedirectResponse(url="/docs", status_code=status.HTTP_307_TEMPORARY_REDIRECT)
 
 def limit_concurrency(f):
     """Decorator to enforce max batch size concurrency limits.

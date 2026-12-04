@@ -18,6 +18,9 @@ func NewServiceTokenCmd() *cobra.Command {
 		Long: `Exchange the stored catalog session (see 'catalog login') for a short-lived token
 that a service API, such as Digitize, accepts.
 
+The token is audience-scoped for the requested service (e.g. aud: digitize) and is valid across
+all running instances of that service that trust the catalog's public keys.
+
 The token is printed to stdout only, so it can be used as $(...). It is never written to disk.
 Tokens expire after at most an hour (the catalog's --service-token-ttl, 1 hour by default);
 request a new one when needed.`,

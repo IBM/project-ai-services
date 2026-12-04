@@ -746,7 +746,7 @@ postgres:
 
 > The `summarize` service uses `@generate:password` on its postgres `password` field. See [`assets/services/summarize/podman/values.yaml`](../../../ai-services/assets/services/summarize/podman/values.yaml).
 
-> **`# @credential:service` is not available in bundles.** Built-in assets use it to have the catalog mint a service-to-service credential. Bundle validation rejects the marker anywhere in `values.yaml` (HTTP 422), because it would let a bundle obtain credentials for other services. See [`service-api-authentication-secret-annotation-design.md`](../../service-api-authentication-secret-annotation-design.md).
+> **`# @credential:service` is not available in bundles.** Built-in assets use it to have the catalog mint a service-to-service credential. Bundle validation rejects the marker anywhere in `values.yaml` (HTTP 422), because it would let a bundle obtain credentials for other services. See [`service-api-authentication-proposal.md`](../../proposals/service-api-authentication-proposal.md).
 
 ### 2.7 `values.schema.json` — User-Configurable Parameters
 

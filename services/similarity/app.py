@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
-from fastapi.openapi.docs import get_swagger_ui_html
+from fastapi.responses import RedirectResponse
 
 from common.misc_utils import set_log_level
 
@@ -126,13 +126,10 @@ app.add_middleware(AuthMiddleware)
 add_bearer_auth_to_openapi(app, service="similarity")
 
 
-@app.get("/", include_in_schema=False, dependencies=[Depends(require_role("admin"))])
+@app.get("/", include_in_schema=False)
 def swagger_root():
-    """Expose Swagger UI at the root path (/)."""
-    return get_swagger_ui_html(
-        openapi_url="/openapi.json",
-        title="AI-Services Similarity Search API - Swagger UI",
-    )
+    """Redirect root path to Swagger documentation."""
+    return RedirectResponse(url="/docs", status_code=status.HTTP_307_TEMPORARY_REDIRECT)
 
 
 @app.post(

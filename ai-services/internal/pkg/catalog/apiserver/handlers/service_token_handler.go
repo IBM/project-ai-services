@@ -139,6 +139,7 @@ func (h *ServiceTokenHandler) Authorize(c *gin.Context) {
 
 		return
 	}
+	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, gin.H{"redirect_to": to})
 }
 
@@ -163,7 +164,7 @@ type exchangeReq struct {
 func (h *ServiceTokenHandler) Exchange(c *gin.Context) {
 	var req exchangeReq
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid grant"})
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_grant"})
 
 		return
 	}
@@ -173,7 +174,7 @@ func (h *ServiceTokenHandler) Exchange(c *gin.Context) {
 	})
 	if err != nil {
 		if errors.Is(err, auth.ErrInvalidGrant) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid grant"})
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_grant"})
 
 			return
 		}

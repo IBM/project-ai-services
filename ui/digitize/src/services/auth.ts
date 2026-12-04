@@ -8,6 +8,8 @@ let isRedirecting = false;
 const PKCE_VERIFIER_KEY = "digitize_pkce_verifier";
 const OAUTH_STATE_KEY = "digitize_oauth_state";
 const SAVED_ROUTE_KEY = "digitize_saved_route";
+const LAST_LOGIN_KEY = "digitize_last_login_ms";
+const LOOP_GUARD_MS = 30 * 1000;
 
 function base64UrlEncode(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
@@ -54,6 +56,11 @@ export function isTokenExpiringSoon(): boolean {
   return Date.now() >= tokenExpiresAt - 60 * 1000;
 }
 
+export function signedInJustNow(): boolean {
+  const at = Number(sessionStorage.getItem(LAST_LOGIN_KEY));
+  return at > 0 && Date.now() - at < LOOP_GUARD_MS;
+}
+
 export function getCatalogUiBaseUrl(): string {
   const envUrl = import.meta.env.VITE_CATALOG_UI_URL;
   if (envUrl) {
@@ -64,7 +71,7 @@ export function getCatalogUiBaseUrl(): string {
   if (currentOrigin.includes("digitize-ui-")) {
     return currentOrigin.replace(/digitize-ui-[^.:]+/, "catalog-ui");
   }
-  return currentOrigin;
+  return "";
 }
 
 // The catalog UI address set at deploy time (served by the UI's Nginx as /config.json). It is
@@ -84,26 +91,46 @@ export async function startLoginFlow(): Promise<void> {
   if (isRedirecting) return;
   if (window.location.pathname === "/auth/callback") return;
 
-  isRedirecting = true;
-  const verifier = generateRandomString(64);
-  const challenge = await generateCodeChallenge(verifier);
-  const state = generateRandomString(32);
+  try {
+    if (!window.crypto || !window.crypto.subtle) {
+      throw new Error("PKCE authentication requires a secure context (HTTPS or localhost).");
+    }
 
-  const currentRoute = window.location.pathname + window.location.search;
-  sessionStorage.setItem(PKCE_VERIFIER_KEY, verifier);
-  sessionStorage.setItem(OAUTH_STATE_KEY, state);
-  sessionStorage.setItem(SAVED_ROUTE_KEY, currentRoute);
+    isRedirecting = true;
+    const verifier = generateRandomString(64);
+    const challenge = await generateCodeChallenge(verifier);
+    const state = generateRandomString(32);
 
-  const redirectUri = `${window.location.origin}/auth/callback`;
-  const catalogBase =
-    (await fetchConfiguredCatalogUiUrl()) || getCatalogUiBaseUrl();
-  const authorizeUrl = new URL("/authorize", catalogBase);
-  authorizeUrl.searchParams.set("service", "digitize");
-  authorizeUrl.searchParams.set("redirect_uri", redirectUri);
-  authorizeUrl.searchParams.set("code_challenge", challenge);
-  authorizeUrl.searchParams.set("state", state);
+    const currentRoute = window.location.pathname + window.location.search;
+    sessionStorage.setItem(PKCE_VERIFIER_KEY, verifier);
+    sessionStorage.setItem(OAUTH_STATE_KEY, state);
+    sessionStorage.setItem(SAVED_ROUTE_KEY, currentRoute);
 
-  window.location.href = authorizeUrl.toString();
+    const redirectUri = `${window.location.origin}/auth/callback`;
+    const catalogBase =
+      (await fetchConfiguredCatalogUiUrl()) || getCatalogUiBaseUrl();
+    if (!catalogBase) {
+      throw new Error("Catalog UI URL is not configured. Please set VITE_CATALOG_UI_URL.");
+    }
+    const authorizeUrl = new URL("/authorize", catalogBase);
+    authorizeUrl.searchParams.set("service", "digitize");
+    authorizeUrl.searchParams.set("redirect_uri", redirectUri);
+    authorizeUrl.searchParams.set("code_challenge", challenge);
+    authorizeUrl.searchParams.set("state", state);
+
+    window.location.href = authorizeUrl.toString();
+  } catch (err) {
+    isRedirecting = false;
+    console.error("Failed to start login flow:", err);
+    throw err;
+  }
+}
+
+// Only a same-origin path is accepted as the place to return to ("//host" would be another origin).
+function safeRoute(route: string | null): string {
+  return route && /^\/(?!\/)/.test(route) && route !== "/auth/callback"
+    ? route
+    : "/jobs";
 }
 
 // A code is single-use. React StrictMode (dev) runs the callback effect twice, and a second
@@ -156,8 +183,9 @@ async function doExchangeAuthCode(
 
   sessionStorage.removeItem(OAUTH_STATE_KEY);
   sessionStorage.removeItem(PKCE_VERIFIER_KEY);
+  sessionStorage.setItem(LAST_LOGIN_KEY, String(Date.now()));
 
-  const savedRoute = sessionStorage.getItem(SAVED_ROUTE_KEY) || "/jobs";
+  const savedRoute = safeRoute(sessionStorage.getItem(SAVED_ROUTE_KEY));
   sessionStorage.removeItem(SAVED_ROUTE_KEY);
 
   isRedirecting = false;

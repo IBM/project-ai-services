@@ -218,6 +218,7 @@ func TestAuthorizeAndExchange_HTTP(t *testing.T) {
 
 	w := e.do(http.MethodPost, "/api/v1/auth/authorize", e.access, authz)
 	require.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
 	var az struct {
 		RedirectTo string `json:"redirect_to"`
 	}
@@ -237,5 +238,5 @@ func TestAuthorizeAndExchange_HTTP(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, w2.Code)
 	assert.Equal(t, w2.Body.String(), w3.Body.String())
 	assert.Equal(t, http.StatusBadRequest, e.do(http.MethodPost, "/api/v1/auth/code/exchange", "", map[string]string{}).Code)
-	assert.Contains(t, w2.Body.String(), "invalid grant")
+	assert.Contains(t, w2.Body.String(), "invalid_grant")
 }

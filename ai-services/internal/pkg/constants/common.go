@@ -28,6 +28,15 @@ const (
 	ErrSecretNotFound      = "no secret with name or id"
 	CaddyServerName        = "ai_services" // Caddy server name used for route registration
 	SpyreOperatorPackage   = "spyre-operator"
+
+	// Service names for service token audiences.
+	ServiceDigitize   = "digitize"
+	ServiceForecast   = "forecast"
+	ServiceChat       = "chat"
+	ServiceSimilarity = "similarity"
+	ServiceSummarize  = "summarize"
+	ServiceExtract    = "extract"
+	ServiceTranslate  = "translate"
 	SpyreClusterPolicyName = "spyreclusterpolicy"
 	SpyreGroup             = "spyre.ibm.com"
 	SpyreVersion           = "v1alpha1"

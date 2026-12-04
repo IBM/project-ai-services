@@ -3,12 +3,14 @@ package auth
 import (
 	"context"
 	"sort"
+
+	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/models"
 )
 
 // Identity providers recorded on models.User.
 const (
-	IDPLocal = "local"
-	IDPMIQ   = "miq"
+	IDPLocal = models.IDPLocal
+	IDPMIQ   = models.IDPMIQ
 	// IDPInternal is the `idp` claim of tokens the catalog issues to itself. No user has it.
 	IDPInternal = "internal"
 )
