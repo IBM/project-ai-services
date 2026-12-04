@@ -274,6 +274,8 @@ func pollApplicationStatus(ctx context.Context, appClient *catalogClient.Applica
 	return cliutils.PollUntil(ctx, opts, func(ctx context.Context) (bool, error) {
 		app, err := appClient.GetApplicationWithRefresh(ctx, id)
 		if err != nil {
+			// TODO: handle transient errors (e.g. network blips, 5xx responses) by retrying
+			// instead of aborting the poll on the first failure.
 			return false, fmt.Errorf("failed to get application status: %w", err)
 		}
 

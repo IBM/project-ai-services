@@ -193,31 +193,26 @@ func resolveDeploymentType(opts registerOptions) (string, error) {
 // A local model needs a local provider and cannot take --api-key.
 // A remote model needs a remote provider and cannot take --profile or --worker.
 func validateDeploymentFlags(depType string, opts registerOptions) error {
-	if depType == catalogClient.ModelDeploymentLocal {
-		if !isLocalProvider(opts.provider) {
+	switch depType {
+	case catalogClient.ModelDeploymentLocal:
+		switch {
+		case !isLocalProvider(opts.provider):
 			return fmt.Errorf("provider '%s' is not supported for local deployment: must be one of %s, %s",
 				opts.provider, catalogConstants.ComponentProviderVLLMCPU, catalogConstants.ComponentProviderVLLMSpyre)
-		}
-		if opts.apiKey {
+		case opts.apiKey:
 			return errors.New("flag \"--api-key\" is not applicable for local models")
 		}
-
-		return nil
-	}
-
-	// Remote deployment: the provider must be a remote one, and local-only flags are not allowed.
-	if depType == catalogClient.ModelDeploymentRemote {
-		if !isRemoteProvider(opts.provider) {
+	case catalogClient.ModelDeploymentRemote:
+		// The provider must be a remote one, and local-only flags are not allowed.
+		switch {
+		case !isRemoteProvider(opts.provider):
 			return fmt.Errorf("provider '%s' is not supported for remote deployment: must be one of %s, %s",
 				opts.provider, catalogConstants.ConnectorProviderWatsonx, catalogConstants.ConnectorProviderHostedVLLM)
+		case opts.profile != "":
+			return errors.New("flag \"--profile\" is not applicable for remote models")
+		case opts.worker != "":
+			return errors.New("flag \"--worker\" is not applicable for remote models")
 		}
-	}
-
-	if opts.profile != "" {
-		return errors.New("flag \"--profile\" is not applicable for remote models")
-	}
-	if opts.worker != "" {
-		return errors.New("flag \"--worker\" is not applicable for remote models")
 	}
 
 	return nil
@@ -280,6 +275,8 @@ func waitForModelReady(ctx context.Context, modelClient *catalogClient.ModelClie
 	err := cliUtils.PollUntil(ctx, opts, func(ctx context.Context) (bool, error) {
 		m, err := modelClient.GetModelWithRefresh(ctx, id)
 		if err != nil {
+			// TODO: handle transient errors (e.g. network blips, 5xx responses) by retrying
+			// instead of aborting the poll on the first failure.
 			return false, fmt.Errorf("failed to get status of model '%s': %w", name, err)
 		}
 
