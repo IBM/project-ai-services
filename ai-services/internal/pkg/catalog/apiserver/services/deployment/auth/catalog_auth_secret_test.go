@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -95,14 +96,31 @@ func openShiftCatalogAuth(t *testing.T, workerCaddyHost string) map[string]strin
 	return out
 }
 
-// A service in the catalog's cluster reaches the catalog on its Service DNS name.
+// A service in the catalog's cluster reaches the catalog on its Service DNS name, and sends the
+// browser to the catalog UI's public address to sign in.
 func TestEnsureOpenShiftCatalogAuthSecret_CoLocated(t *testing.T) {
+	t.Setenv("CATALOG_PUBLIC_UI_URL", "https://catalog-ui-ai-services.apps.cluster.example.com")
+
 	assert.Equal(t, map[string]string{
 		"AUTH_JWKS_URL":             "http://catalog-api.ai-services.svc.cluster.local:8080/.well-known/jwks.json",
 		"AUTH_CATALOG_API_URL":      "http://catalog-api.ai-services.svc.cluster.local:8080",
 		"CATALOG_API_URL":           "http://catalog-api.ai-services.svc.cluster.local:8080",
 		"AUTH_JWKS_PLAINTEXT_HOSTS": "catalog-api.ai-services.svc.cluster.local",
+		"CATALOG_UI_URL":            "https://catalog-ui-ai-services.apps.cluster.example.com",
 	}, openShiftCatalogAuth(t, ""))
+}
+
+// When the catalog UI address cannot be resolved, the secret is still written, without the key, so
+// the service UI keeps inferring the address from its own host name.
+func TestEnsureOpenShiftCatalogAuthSecret_CoLocatedUIAddressUnknown(t *testing.T) {
+	t.Setenv("CATALOG_PUBLIC_UI_URL", "")
+	t.Setenv("DOMAIN_SUFFIX", "")
+	// No cluster to look the Route up in.
+	t.Setenv("KUBECONFIG", filepath.Join(t.TempDir(), "missing"))
+
+	data := openShiftCatalogAuth(t, "")
+	assert.NotContains(t, data, "CATALOG_UI_URL")
+	assert.Contains(t, data, "AUTH_JWKS_URL")
 }
 
 // A remote cluster reaches the catalog through its worker's Caddy (plain HTTP in, mTLS out), so it
@@ -130,6 +148,8 @@ func TestWorkerCaddyHost(t *testing.T) {
 }
 
 func TestEnsureOpenShiftCatalogAuthSecret_StoreError(t *testing.T) {
+	t.Setenv("CATALOG_PUBLIC_UI_URL", "https://catalog-ui.apps.cluster.example.com")
+
 	store := newFakeStore()
 	store.createErr = errors.New("boom")
 
