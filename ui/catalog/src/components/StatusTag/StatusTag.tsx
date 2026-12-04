@@ -8,7 +8,7 @@ import {
 import styles from "./StatusTag.module.scss";
 
 export type StatusTone =
-  "success" | "error" | "info" | "in_progress" | "inProgress" | "secondary";
+  "success" | "error" | "info" | "in_progress" | "secondary";
 
 export type TagType =
   | "red"
@@ -48,11 +48,6 @@ export const TONE_CONFIG: Record<StatusTone, StatusTagConfig> = {
     className: styles.statusTagInfo,
   },
   in_progress: {
-    tagType: "blue",
-    icon: InProgress,
-    className: styles.statusTagInfo,
-  },
-  inProgress: {
     tagType: "blue",
     icon: InProgress,
     className: styles.statusTagInfo,
@@ -114,84 +109,54 @@ export interface StatusTagProps {
   className?: string;
 }
 
+// The single lookup order for a status: tone prop, caller's statusMap, status named like a tone, DEFAULT_STATUS_MAP.
+// Returns a tone name or a custom config; undefined when nothing maps.
+const resolveEntry = (
+  status: string,
+  tone?: StatusTone,
+  statusMap?: Record<string, StatusTone | StatusTagConfig>,
+): StatusTone | StatusTagConfig | undefined => {
+  if (tone && TONE_CONFIG[tone]) {
+    return tone;
+  }
+
+  const normalized = status.toLowerCase();
+  const candidates: Array<StatusTone | StatusTagConfig | undefined> = [
+    statusMap?.[status] ?? statusMap?.[normalized],
+    TONE_CONFIG[normalized as StatusTone]
+      ? (normalized as StatusTone)
+      : undefined,
+    DEFAULT_STATUS_MAP[status] ?? DEFAULT_STATUS_MAP[normalized],
+  ];
+
+  return candidates.find(
+    (entry) =>
+      typeof entry === "object" ||
+      (typeof entry === "string" && TONE_CONFIG[entry]),
+  );
+};
+
 // Resolves the tone ("success", "error", "info", "in_progress", "secondary") for a status
 export const getStatusTone = (
   status: string,
   tone?: StatusTone,
   statusMap?: Record<string, StatusTone | StatusTagConfig>,
 ): StatusTone | undefined => {
-  if (tone && TONE_CONFIG[tone]) {
-    return tone;
-  }
-
-  const normalized = status.toLowerCase();
-
-  if (statusMap) {
-    const override = statusMap[status] ?? statusMap[normalized];
-    if (typeof override === "string" && TONE_CONFIG[override as StatusTone]) {
-      return override as StatusTone;
-    }
-  }
-
-  if (TONE_CONFIG[normalized as StatusTone]) {
-    return normalized as StatusTone;
-  }
-
-  const defaultEntry =
-    DEFAULT_STATUS_MAP[status] ?? DEFAULT_STATUS_MAP[normalized];
-  if (
-    typeof defaultEntry === "string" &&
-    TONE_CONFIG[defaultEntry as StatusTone]
-  ) {
-    return defaultEntry as StatusTone;
-  }
-
-  return undefined;
+  const entry = resolveEntry(status, tone, statusMap);
+  return typeof entry === "string" ? entry : undefined;
 };
 
-// Resolves tagType, icon, and className based on tone, override statusMap, and default mappings
+// Resolves tagType, icon, and className for a status from the same lookup as getStatusTone
 const resolveStatusConfig = (
   status: string,
   tone?: StatusTone,
   statusMap?: Record<string, StatusTone | StatusTagConfig>,
 ): StatusTagConfig => {
-  if (tone && TONE_CONFIG[tone]) {
-    return TONE_CONFIG[tone];
+  const entry = resolveEntry(status, tone, statusMap);
+  if (!entry) {
+    return DEFAULT_STATUS_CONFIG;
   }
-
-  const normalized = status.toLowerCase();
-
-  if (statusMap) {
-    const override = statusMap[status] ?? statusMap[normalized];
-    if (override) {
-      if (typeof override === "string" && TONE_CONFIG[override as StatusTone]) {
-        return TONE_CONFIG[override as StatusTone];
-      }
-      if (typeof override === "object") {
-        return override;
-      }
-    }
-  }
-
-  if (TONE_CONFIG[normalized as StatusTone]) {
-    return TONE_CONFIG[normalized as StatusTone];
-  }
-
-  const defaultEntry =
-    DEFAULT_STATUS_MAP[status] ?? DEFAULT_STATUS_MAP[normalized];
-  if (defaultEntry) {
-    if (
-      typeof defaultEntry === "string" &&
-      TONE_CONFIG[defaultEntry as StatusTone]
-    ) {
-      return TONE_CONFIG[defaultEntry as StatusTone];
-    }
-    if (typeof defaultEntry === "object") {
-      return defaultEntry;
-    }
-  }
-
-  return DEFAULT_STATUS_CONFIG;
+  return typeof entry === "string" ? TONE_CONFIG[entry] : entry;
 };
 
 // Formats an all-uppercase status string to title case (e.g. "TRAINED" -> "Trained")
