@@ -129,6 +129,7 @@ export interface DatasourceUiCopy {
   source_card_dataset_description?: string;
   preferences_card_title?: string;
   preferences_card_description?: string;
+  // TODO: remove summary_label_* once the backend provides x-ui-summary-label on the schema fields
   summary_label_retrain_on_new_data?: string;
   summary_label_schedule?: string;
   details_tab_label?: string;

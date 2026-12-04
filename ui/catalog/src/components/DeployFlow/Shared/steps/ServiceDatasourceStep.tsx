@@ -49,6 +49,8 @@ const DEFAULT_SOURCE_CARD_TITLE = "Data source";
 const DEFAULT_PREFS_CARD_TITLE = "Preferences";
 
 // Label for a field in the read-only view: the service's short label, else the schema title without "(optional)"
+// TODO(backend): x-ui-summary-label - a short per-field label, parsed into ParsedField in schemaParser.ts.
+// Once the backend provides it, remove the summary_label_* keys and the key map below.
 function summaryLabel(field: ParsedField, copy?: DatasourceUiCopy): string {
   const labels: Record<string, string | undefined> = {
     retrainOnNewData: copy?.summary_label_retrain_on_new_data,
