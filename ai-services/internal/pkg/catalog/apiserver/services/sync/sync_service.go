@@ -426,19 +426,19 @@ func (s *SyncService) syncAllComponents(ctx context.Context, runtimeSync Runtime
 				continue
 			}
 
-			// Model-category components are checked by the model syncer; the application only
-			// reports the status it stored.
-			if s.modelSyncer != nil && s.modelSyncer.OwnsComponent(component) {
-				errorMessages = append(errorMessages, storedModelError(component)...)
-				processedComponents[dep.DependencyID] = true
-
-				continue
-			}
-
 			if component.Status != models.ComponentStatusRunning && component.Status != models.ComponentStatusError {
 				logger.InfofCtx(ctx, "Skipping component %s sync: status is %s", dep.DependencyID, component.Status)
 				processedComponents[dep.DependencyID] = true
 				pending = true
+
+				continue
+			}
+
+			// Model-category components are checked by the model syncer; the application only
+			// reports the status it stored. Transitional models are already held back as pending above.
+			if s.modelSyncer != nil && s.modelSyncer.OwnsComponent(component) {
+				errorMessages = append(errorMessages, storedModelError(component)...)
+				processedComponents[dep.DependencyID] = true
 
 				continue
 			}
