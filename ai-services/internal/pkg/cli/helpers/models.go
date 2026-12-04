@@ -9,6 +9,8 @@ import (
 
 	spec "github.com/opencontainers/runtime-spec/specs-go"
 	"github.com/project-ai-services/ai-services/assets"
+	catalogConstants "github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
+	"github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/cli/templates"
 	"github.com/project-ai-services/ai-services/internal/pkg/constants"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
@@ -174,6 +176,26 @@ func WaitForModelDownload(ctx context.Context, containerID string) error {
 	logger.InfolnCtx(ctx, "Model downloaded successfully")
 
 	return nil
+}
+
+// FindDownloadableModel returns the catalog entry whose ID matches modelID (case-insensitive).
+// Only models served by a local provider have weights to download.
+func FindDownloadableModel(entries []types.ModelCatalogEntry, modelID string) (*types.ModelCatalogEntry, error) {
+	for i := range entries {
+		if !strings.EqualFold(entries[i].ID, modelID) {
+			continue
+		}
+
+		for _, p := range entries[i].Providers {
+			if p.DeploymentType == catalogConstants.DeploymentTypeLocal {
+				return &entries[i], nil
+			}
+		}
+
+		return nil, fmt.Errorf("model '%s' is not served by a local provider and cannot be downloaded", modelID)
+	}
+
+	return nil, fmt.Errorf("model '%s' not found in the catalog", modelID)
 }
 
 // DownloadModelContainer is a convenience wrapper that starts the download

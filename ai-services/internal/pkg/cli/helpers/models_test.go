@@ -1,4 +1,4 @@
-package model
+package helpers
 
 import (
 	"testing"
@@ -23,18 +23,18 @@ func TestFindDownloadableModel(t *testing.T) {
 	}
 
 	t.Run("local model, case-insensitive", func(t *testing.T) {
-		got, err := findDownloadableModel(entries, "IBM-Granite/granite-3.3-8B-instruct")
+		got, err := FindDownloadableModel(entries, "IBM-Granite/granite-3.3-8B-instruct")
 		require.NoError(t, err)
 		assert.Equal(t, "ibm-granite/granite-3.3-8b-instruct", got.ID)
 	})
 
 	t.Run("remote-only model", func(t *testing.T) {
-		_, err := findDownloadableModel(entries, "ibm/remote-only")
+		_, err := FindDownloadableModel(entries, "ibm/remote-only")
 		assert.ErrorContains(t, err, "cannot be downloaded")
 	})
 
 	t.Run("unknown model", func(t *testing.T) {
-		_, err := findDownloadableModel(entries, "nope")
+		_, err := FindDownloadableModel(entries, "nope")
 		assert.ErrorContains(t, err, "not found in the catalog")
 	})
 }

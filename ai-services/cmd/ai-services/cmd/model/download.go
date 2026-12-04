@@ -3,13 +3,10 @@ package model
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/spf13/cobra"
 
 	catalogClient "github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
-	"github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
-	"github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/cli/helpers"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 	"github.com/project-ai-services/ai-services/internal/pkg/utils"
@@ -52,12 +49,19 @@ Note:
 }
 
 func runDownload(ctx context.Context, modelID, dir string) error {
-	entries, err := listCatalogModels(ctx)
+	// NewCatalogSource uses the catalog API and falls back to the embedded
+	// local catalog when the user is not logged in.
+	source, err := catalogClient.NewCatalogSource(ctx)
 	if err != nil {
 		return err
 	}
 
-	entry, err := findDownloadableModel(entries, modelID)
+	entries, err := source.ListCatalogModels(ctx, "")
+	if err != nil {
+		return fmt.Errorf("failed to list catalog models: %w", err)
+	}
+
+	entry, err := helpers.FindDownloadableModel(entries, modelID)
 	if err != nil {
 		return err
 	}
@@ -69,40 +73,4 @@ func runDownload(ctx context.Context, modelID, dir string) error {
 	logger.Infof("Successfully downloaded model '%s' to '%s'\n", entry.ID, dir)
 
 	return nil
-}
-
-// listCatalogModels lists the catalog models via the shared CatalogSource, which uses the
-// catalog API and falls back to the embedded local catalog when the user is not logged in.
-func listCatalogModels(ctx context.Context) ([]types.ModelCatalogEntry, error) {
-	source, err := catalogClient.NewCatalogSource(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	entries, err := source.ListCatalogModels(ctx, "")
-	if err != nil {
-		return nil, fmt.Errorf("failed to list catalog models: %w", err)
-	}
-
-	return entries, nil
-}
-
-// findDownloadableModel returns the catalog entry whose ID matches modelID (case-insensitive).
-// Only models served by a local provider have weights to download.
-func findDownloadableModel(entries []types.ModelCatalogEntry, modelID string) (*types.ModelCatalogEntry, error) {
-	for i := range entries {
-		if !strings.EqualFold(entries[i].ID, modelID) {
-			continue
-		}
-
-		for _, p := range entries[i].Providers {
-			if p.DeploymentType == constants.DeploymentTypeLocal {
-				return &entries[i], nil
-			}
-		}
-
-		return nil, fmt.Errorf("model '%s' is not served by a local provider and cannot be downloaded", modelID)
-	}
-
-	return nil, fmt.Errorf("model '%s' not found in the catalog", modelID)
 }
