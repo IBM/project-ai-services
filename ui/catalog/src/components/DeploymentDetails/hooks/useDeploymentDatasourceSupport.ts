@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import type { DatasourceSettings } from "@/types/api.types";
 import { api } from "@/api/axios";
 import {
   SERVICE_ENDPOINTS,
@@ -15,6 +16,8 @@ import { useServiceDeployStore } from "@/store/serviceDeploy.store";
  */
 export interface DeploymentDatasourceSupportResult {
   acceptsDatasource: boolean | undefined;
+  // The service's datasource policy (services only; undefined for digital assistants).
+  datasource: DatasourceSettings | undefined;
   error: string | null;
   clearError: () => void;
 }
@@ -37,6 +40,9 @@ export function useDeploymentDatasourceSupport(
   const [acceptsDatasource, setAcceptsDatasource] = useState<
     boolean | undefined
   >(undefined);
+  const [datasource, setDatasource] = useState<DatasourceSettings | undefined>(
+    undefined,
+  );
   const [error, setError] = useState<string | null>(null);
 
   // Prevents re-firing the API call on re-renders that change only function
@@ -44,8 +50,10 @@ export function useDeploymentDatasourceSupport(
 
   useEffect(() => {
     let cancelled = false;
-    const set = (v: boolean) => {
-      if (!cancelled) setAcceptsDatasource(v);
+    const set = (v: boolean, settings?: DatasourceSettings) => {
+      if (cancelled) return;
+      setAcceptsDatasource(v);
+      setDatasource(settings);
     };
     const setErr = (msg: string) => {
       if (!cancelled) setError(msg);
@@ -103,7 +111,7 @@ export function useDeploymentDatasourceSupport(
         DEFAULT_RUNTIME,
       );
       if (cached) {
-        set(cached.accepts_datasource === true);
+        set(cached.accepts_datasource === true, cached.datasource);
         return;
       }
 
@@ -114,7 +122,7 @@ export function useDeploymentDatasourceSupport(
 
       api
         .get(SERVICE_ENDPOINTS.GET_SERVICE_DEPLOY_OPTIONS(catalogId))
-        .then((r) => set(r.data.accepts_datasource === true))
+        .then((r) => set(r.data.accepts_datasource === true, r.data.datasource))
         .catch((err) => {
           set(false);
           setErr(
@@ -134,6 +142,7 @@ export function useDeploymentDatasourceSupport(
 
   return {
     acceptsDatasource,
+    datasource,
     error,
     clearError: () => setError(null),
   };

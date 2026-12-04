@@ -19,14 +19,6 @@ interface CellRendererProps {
 
 type RendererFn = (props: CellRendererProps) => ReactElement | null;
 
-export const FilesCell = ({ value }: Pick<CellRendererProps, "value">) => (
-  <span>{String(value ?? "")}</span>
-);
-
-export const LastSyncCell = ({ value }: Pick<CellRendererProps, "value">) => (
-  <span>{String(value ?? "")}</span>
-);
-
 export const DeleteCell = ({ rowId, dispatch }: CellRendererProps) => (
   <Button
     hasIconOnly
@@ -40,10 +32,10 @@ export const DeleteCell = ({ rowId, dispatch }: CellRendererProps) => (
   />
 );
 
+// TODO(backend): datasource.ui.status_tones - let each service declare its status vocabulary
+// and pass it to StatusCell / MessageCell through their statusMap prop.
 export const CELL_RENDERERS: Record<string, RendererFn> = {
   status: StatusCell as RendererFn,
-  files: FilesCell as RendererFn,
-  last_sync: LastSyncCell as RendererFn,
-  messages: MessageCell as RendererFn,
+  message: MessageCell as RendererFn,
   actions: DeleteCell as RendererFn,
 };

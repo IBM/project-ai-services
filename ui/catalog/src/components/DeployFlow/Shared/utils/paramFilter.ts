@@ -1,3 +1,14 @@
+// Returns true when the value is non-empty (boolean false and number 0 count as values)
+function hasParamValue(value: unknown): boolean {
+  return (
+    value !== undefined &&
+    value !== null &&
+    (Array.isArray(value)
+      ? value.length > 0
+      : typeof value === "boolean" || typeof value === "number" || value !== "")
+  );
+}
+
 /**
  * Filters out empty values and values matching schema defaults
  * Handles boolean false and number 0 as valid values
@@ -6,12 +17,7 @@ export function shouldIncludeParam(
   value: unknown,
   schemaProperty: { default?: unknown } | undefined,
 ): boolean {
-  const hasValue =
-    value !== undefined &&
-    value !== null &&
-    (typeof value === "boolean" || typeof value === "number" || value !== "");
-
-  if (!hasValue) {
+  if (!hasParamValue(value)) {
     return false;
   }
 
@@ -88,6 +94,8 @@ function getServiceSchemaProperty(
  * Splits allParams into service-backend params and inference credential params.
  * Keys in providerSchema are credentials; everything else is a service param.
  * Falls back to serviceSchema when no providerSchema is supplied.
+ * Values of x-ui-datasource-param fields are sent even when they equal the schema default,
+ * because the backend consumes them (empty values are still dropped).
  */
 export function splitServiceParams(
   allParams: Record<string, unknown>,
@@ -117,7 +125,16 @@ export function splitServiceParams(
       ? (providerSchema?.properties?.[key] as { default?: unknown } | undefined)
       : getServiceSchemaProperty(key, serviceSchema);
 
-    if (!shouldIncludeParam(value, schemaProperty)) {
+    const sentEvenAtDefault =
+      !isCredential &&
+      (schemaProperty as { "x-ui-datasource-param"?: boolean } | undefined)?.[
+        "x-ui-datasource-param"
+      ] === true;
+    const include = sentEvenAtDefault
+      ? hasParamValue(value)
+      : shouldIncludeParam(value, schemaProperty);
+
+    if (!include) {
       continue;
     }
 

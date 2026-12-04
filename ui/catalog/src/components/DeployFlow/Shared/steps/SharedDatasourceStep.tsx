@@ -22,6 +22,8 @@ type SharedDatasourceStepProps = Pick<
   // Set to true by the parent when Deploy is clicked and nothing is selected.
   // Drives the invalid state on the dropdown without disabling the button upfront.
   showSelectionError?: boolean;
+  // Catalog service id; limits the list to connectors the service supports.
+  serviceType?: string;
 };
 
 export const SharedDatasourceStep: FC<SharedDatasourceStepProps> = ({
@@ -30,10 +32,13 @@ export const SharedDatasourceStep: FC<SharedDatasourceStepProps> = ({
   onChange,
   onComponentError,
   showSelectionError = false,
+  serviceType,
 }) => {
   const uploadEnabled = formData.uploadFromSourceEnabled ?? false;
-  const { items, loading, fetchError } =
-    useConnectorDropdownItems(uploadEnabled);
+  const { items, loading, fetchError } = useConnectorDropdownItems(
+    uploadEnabled,
+    serviceType,
+  );
   const selectedIds = formData.dataSources ?? [];
   const selectedCount = selectedIds.length;
 

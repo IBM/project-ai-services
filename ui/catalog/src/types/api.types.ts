@@ -120,6 +120,46 @@ export interface DeployOptionsComponent {
   providers: Provider[];
 }
 
+/** Display copy for a service's data source screens, declared in its metadata.yaml. All fields are optional. */
+export interface DatasourceUiCopy {
+  source_card_title?: string;
+  source_card_description?: string;
+  source_card_connector_tooltip?: string;
+  source_card_dataset_heading?: string;
+  source_card_dataset_description?: string;
+  preferences_card_title?: string;
+  preferences_card_description?: string;
+  // TODO: remove summary_label_* once the backend provides x-ui-summary-label on the schema fields
+  summary_label_retrain_on_new_data?: string;
+  summary_label_schedule?: string;
+  details_tab_label?: string;
+  details_notice_title?: string;
+  details_notice_subtitle?: string;
+  details_notice_action_label?: string;
+}
+
+/** One column of the data sources table; `key` is a dot path into a row of the list response, e.g. `service_details.total_files` */
+export interface DatasourceColumn {
+  key: string;
+  label: string;
+}
+
+/** A service's data source screens: display copy and the columns of its data sources table. */
+export interface DatasourceUi {
+  texts?: DatasourceUiCopy;
+  columns?: DatasourceColumn[];
+}
+
+/** Datasource policy of a service (deploy options `datasource`), declared in its metadata.yaml. */
+export interface DatasourceSettings {
+  required: boolean;
+  allow_connect?: boolean;
+  allow_disconnect?: boolean;
+  supported_providers?: string[];
+  max_connections?: number;
+  ui?: DatasourceUi;
+}
+
 export interface DeployOptionsService {
   id: string;
   name: string;
@@ -133,6 +173,7 @@ export interface DeployOptionsService {
     accelerators?: Record<string, number>;
   };
   accepts_datasource?: boolean;
+  datasource?: DatasourceSettings;
 }
 
 export interface DeployOptionsResponse {
@@ -381,6 +422,16 @@ export interface ServiceDeployOptions {
     accelerators?: Record<string, number>;
   };
   accepts_datasource?: boolean;
+  datasource?: DatasourceSettings;
+}
+
+/** Schema extension that tells the UI where to load a field's options from. */
+export interface DatasourceDataSpec {
+  /** Backend URL; may contain {datasource_id} and {<param>} placeholders. */
+  url: string;
+  /** Maps a URL placeholder to the sibling field whose value it needs. */
+  depends_on?: Record<string, string>;
+  multiple?: boolean;
 }
 
 export interface SchemaProperty {
@@ -399,6 +450,9 @@ export interface SchemaProperty {
   "x-ui-only"?: boolean;
   "x-ui-controls"?: string;
   "x-ui-controlled-by"?: string;
+  "x-ui-datasource-param"?: boolean;
+  "x-datasource-data"?: DatasourceDataSpec;
+  items?: SchemaProperty;
   properties?: Record<string, SchemaProperty | undefined>;
   required?: string[];
 }
@@ -595,10 +649,13 @@ export interface CreateDatasourceResponse {
   id: string;
 }
 
-// Sync-state status values produced by the Digitize service pod.
-// "unknown" is set by the Go catalog when the pod is unreachable.
-export type DatasourceSyncStatus =
-  "up to date" | "syncing" | "out of sync" | "delete pending" | "unknown";
+// Status is forwarded verbatim from the owning service (open vocabulary, e.g.
+// Digitize "up to date" or Forecast "TRAINED"); the catalog sets "unknown" when
+// the service is unreachable.
+export type DatasourceSyncStatus = string;
+
+// Free-form per-service fields forwarded by the catalog; omitted when the service is unreachable.
+export type ServiceDetails = Record<string, unknown>;
 
 // Matches backend ApplicationDatasourceItem (GET /applications/:id/datasources).
 export interface ApplicationDatasourceApiItem {
@@ -609,10 +666,7 @@ export interface ApplicationDatasourceApiItem {
     name: string;
   };
   status: DatasourceSyncStatus;
-  // Always a number — defaults to 0 before any sync has run, never null.
-  files: number;
-  // ISO-8601 timestamp of the last completed sync, or null when no sync has run yet.
-  last_sync: string | null;
+  service_details?: ServiceDetails;
   // Status/phase message from the Digitize pod (omitempty — absent when empty).
   message?: string;
   // Populated when the catalog could not reach the Digitize pod (omitempty — absent on success).
@@ -638,7 +692,17 @@ export interface ConnectorApplication {
   catalog_id: string;
   type: string;
   sync_status?: string | null;
-  last_sync_at?: string | null;
+  service_details?: ServiceDetails;
+  err_msg?: string;
+}
+
+/** GET /datasources/:id/data — option list for a datasource-backed schema field */
+export interface DatasourceDataResponse {
+  datasource_id: string;
+  provider: string;
+  type: string;
+  metadata?: Record<string, unknown>;
+  data: string[];
 }
 
 /** GET /datasources/:id — full detail response */

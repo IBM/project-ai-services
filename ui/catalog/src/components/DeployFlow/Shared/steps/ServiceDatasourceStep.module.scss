@@ -1,0 +1,53 @@
+@use "carbonTokens" as *;
+
+:global(.c4p--card).datasourceCard :global(.c4p--card__description) {
+  max-inline-size: 40rem;
+  margin-block-start: $spacing-02;
+}
+
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-06;
+  max-width: 40rem;
+}
+
+// Two columns so required fields sit side by side; fullRow items span both
+.sourceFields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: $spacing-06;
+  max-width: 40rem;
+
+  @include breakpoint-down(md) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.fullRow {
+  grid-column: 1 / -1;
+}
+
+.fieldSkeleton {
+  // Match the Carbon dropdown field height (40px)
+  block-size: $spacing-08 !important;
+  inline-size: 100% !important;
+}
+
+.groupHeading {
+  @include type-style("heading-compact-01");
+  color: $text-primary;
+  margin-block-end: $spacing-04;
+}
+
+.groupDescription {
+  @include type-style("helper-text-01");
+  color: $text-secondary;
+}
+
+.selectedTags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $spacing-02;
+  margin-top: $spacing-03;
+}

@@ -1,4 +1,5 @@
 import type { DataTableHeader } from "@carbon/react";
+import type { DatasourceColumn } from "@/types/api.types";
 import type {
   BaseTableState,
   SharedTableAction,
@@ -14,13 +15,11 @@ export type { DatasourceSyncStatus as ApplicationDatasourceStatus } from "@/type
 export interface ApplicationDatasourceRow {
   id: string;
   name: string;
-  source_type: string;
   status: string;
-  files: string;
-  last_sync: string;
-  messages: string;
   /** Required by Carbon DataTable — kept as empty string for the actions column */
   actions: string;
+  /** One entry per dot path of the list item, e.g. `provider.name`, `service_details.total_files` */
+  [path: string]: string;
 }
 
 export type AppState = BaseTableState<ApplicationDatasourceRow>;
@@ -37,24 +36,33 @@ export type AppAction = {
   };
 };
 
-export const HEADERS: DataTableHeader[] = [
-  { header: "Name", key: "name" },
-  { header: "Status", key: "status" },
-  { header: "Source type", key: "source_type" },
-  { header: "Files", key: "files" },
-  { header: "Last sync", key: "last_sync" },
-  { header: "Messages", key: "messages" },
-  { header: "", key: "actions" },
+const ACTIONS_HEADER: DataTableHeader = { header: "", key: "actions" };
+
+// Columns shown when the service's metadata declares none
+export const DEFAULT_COLUMNS: DatasourceColumn[] = [
+  { key: "name", label: "Name" },
+  { key: "status", label: "Status" },
+  { key: "provider.name", label: "Source type" },
+  { key: "message", label: "Messages" },
 ];
 
-export const DEFAULT_VISIBLE_COLUMNS: Record<string, boolean> = {
-  name: true,
-  status: true,
-  source_type: true,
-  files: true,
-  last_sync: true,
-  messages: true,
-};
+/** Builds the table headers in the order the service declares, plus the Remove column when allowed */
+export function buildHeaders(
+  columns: DatasourceColumn[],
+  showActions: boolean,
+): DataTableHeader[] {
+  return [
+    ...columns.map(({ key, label }) => ({ header: label, key })),
+    ...(showActions ? [ACTIONS_HEADER] : []),
+  ];
+}
+
+/** Builds the column visibility with every given column shown */
+export function buildDefaultVisibleColumns(
+  columns: DatasourceColumn[],
+): Record<string, boolean> {
+  return Object.fromEntries(columns.map(({ key }) => [key, true]));
+}
 
 export const INITIAL_STATE: AppState = {
   search: "",
@@ -74,7 +82,7 @@ export const INITIAL_STATE: AppState = {
   isExporting: false,
   csvFileName: "",
   exportErrorMessage: "",
-  visibleColumns: { ...DEFAULT_VISIBLE_COLUMNS },
+  visibleColumns: {},
   exportToastOpen: false,
   exportToastMessage: "",
   exportToastKind: "success",
