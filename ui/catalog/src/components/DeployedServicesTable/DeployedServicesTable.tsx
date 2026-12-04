@@ -385,8 +385,11 @@ const DeployedServicesTable = ({
   // Visible headers for the DataTable (shared utility)
   const visibleHeaders = getVisibleHeaders(HEADERS, state.visibleColumns);
 
-  const selectedItemName =
-    state.rowsData.find((r) => r.id === state.selectedRowId)?.name ?? "";
+  const selectedRow = state.rowsData.find((r) => r.id === state.selectedRowId);
+  // Keep the last selected name so the modal label doesn't blank out while it closes
+  const selectedNameSnapshot = useRef("");
+  if (selectedRow) selectedNameSnapshot.current = selectedRow.name;
+  const selectedItemName = selectedRow?.name ?? selectedNameSnapshot.current;
   // Show the full skeleton only on the very first load
   const showSkeleton = state.isLoading && !hasEverLoadedRef.current;
 
@@ -446,15 +449,7 @@ const DeployedServicesTable = ({
         deleteErrorMessage={state.deleteErrorMessage}
         entityLabel="service deployment"
         onDeleteErrorClose={() => dispatch({ type: "SHARED_HIDE_ERROR" })}
-        onDeleteErrorRetry={async () => {
-          const currentRowId = state.selectedRowId;
-          dispatch({ type: "SHARED_HIDE_ERROR" });
-          dispatch({
-            type: "SHARED_SET_SELECTED_ROW_ID",
-            payload: currentRowId,
-          });
-          await handleDelete();
-        }}
+        onDeleteErrorRetry={() => dispatch({ type: "SHARED_RETRY_DELETE" })}
         // Export toast
         exportToastOpen={state.exportToastOpen}
         exportToastKind={state.exportToastKind}

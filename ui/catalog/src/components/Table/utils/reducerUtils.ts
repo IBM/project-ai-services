@@ -15,6 +15,7 @@ const SHARED_ACTION_TYPES = new Set<SharedTableAction["type"]>([
   "SHARED_SET_LOADING",
   "SHARED_SHOW_ERROR",
   "SHARED_HIDE_ERROR",
+  "SHARED_RETRY_DELETE",
   "SHARED_OPEN_EXPORT_DIALOG",
   "SHARED_CLOSE_EXPORT_DIALOG",
   "SHARED_SET_CSV_FILENAME",
@@ -61,6 +62,15 @@ export function handleSharedTableAction<
       return { ...state, ...showError(action.payload) };
     case "SHARED_HIDE_ERROR":
       return { ...state, ...hideError() };
+    case "SHARED_RETRY_DELETE": {
+      const id = state.selectedRowId;
+      // If the row no longer exists, just dismiss the toast instead of opening
+      // a dialog with an empty name that can never be confirmed.
+      if (!id || !state.rowsData.some((r) => r.id === id)) {
+        return { ...state, ...hideError() };
+      }
+      return { ...state, ...hideError(), ...openDeleteDialog(id) };
+    }
     case "SHARED_OPEN_EXPORT_DIALOG":
       return { ...state, ...openExportDialog() };
     case "SHARED_CLOSE_EXPORT_DIALOG":
@@ -174,6 +184,8 @@ export function showError(payload: {
   | "toastOpen"
   | "isDeleting"
   | "hasError"
+  | "isDeleteDialogOpen"
+  | "confirmValue"
 > {
   return {
     deleteErrorMessage: payload.message,
@@ -181,6 +193,8 @@ export function showError(payload: {
     toastOpen: true,
     isDeleting: false,
     hasError: true,
+    isDeleteDialogOpen: false,
+    confirmValue: "",
   };
 }
 
