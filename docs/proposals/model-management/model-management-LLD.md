@@ -354,18 +354,20 @@ The `model` query parameter is the `model_name` registered in the previous step 
 
 ### Status Sync Service
 
-The one-time probe at creation only confirms the model was healthy at registration time. The **status sync service** is a background goroutine inside `modelmanager` that continuously re-checks all registered models and connectors and keeps their status in sync with reality — detecting pods that have crashed, remote credentials that have expired, or network connectivity that has been lost since creation.
+The one-time probe at creation only confirms the model was healthy at registration time. The **status sync service** continuously re-checks all registered models and connectors and keeps their status in sync with reality — detecting pods that have crashed, remote credentials that have expired, or network connectivity that has been lost since creation.
 
-**Trigger:** runs on a configurable interval (default: **60 seconds**) using a `time.Ticker` started when the Catalog API server boots. It is not a separate process or sidecar — it runs inside the same `modelmanager` package as the rest of the lifecycle logic.
+**Trigger:** model sync runs inside the existing application `SyncService` loop. Each tick of that single loop (same interval as application sync) first runs the model syncer and then reconciles applications, so applications see the model status of the same cycle. There is no separate goroutine or interval for models.
+
+**Ownership:** every component whose provider declares `category: models` in its `metadata.yaml` is checked only by the model syncer. The application sync does not check model pods, but it reads the stored status: a model in `Error` adds `Component <type>/<provider>: <message>` to the application's error messages, so an application is not shown as healthy while a model it uses is down.
 
 **What it checks:**
 
 | Target | Source | Health call |
 |---|---|---|
-| Local models (`components`) | All rows with `type IN ('llm','embedding','reranker')` and `status != 'Error'` and `created_by IS NOT NULL` | `GET /health?model=<model_name>` on LiteLLM |
-| Remote connectors (`connectors`) | All rows with `type = 'models'` and `status IN ('connected','offline')` | `GET /health?model=<metadata.model_name>` on LiteLLM |
+| Local models (`components`) | All rows of a `category: models` component type, `status IN ('Running','Error')` and `created_by IS NOT NULL` | `GET /health?model_id=<litellm_model_id>` on LiteLLM |
+| Remote connectors (`connectors`) | All rows with `type = 'models'` and `status IN ('connected','offline')` | `GET /health?model_id=<litellm_model_id>` on LiteLLM |
 
-The `model` query parameter is the model name stored in `components.metadata->>'model'` (local) or `connectors.metadata->>'model_name'` (remote).
+The `model_id` query parameter is the LiteLLM model ID stored in the row's metadata, for both local models and remote connectors. A local model with no LiteLLM model ID has nothing to probe and is left as is.
 
 **Status transitions:**
 
@@ -375,30 +377,25 @@ The `model` query parameter is the model name stored in `components.metadata->>'
 | `Running` / `connected` | unhealthy | `Error` / `offline` | Update status + write error message |
 | `Error` / `offline` | healthy | `Running` / `connected` | Update status + clear message |
 | `Error` / `offline` | unhealthy | unchanged | Update message if error text changed |
-| `Deploying` | — | skipped | Pods still starting are not probed |
+| `Deploying` / `Downloading` / `Initializing` / `Deleting` | — | skipped | Transitional states are not probed |
 
 **Implementation sketch:**
 
 ```go
-// inside modelmanager package, started from catalog server boot
-func (s *SyncService) Start(ctx context.Context) {
-    ticker := time.NewTicker(s.interval) // default 60s, configurable
-    defer ticker.Stop()
-    for {
-        select {
-        case <-ticker.C:
-            s.syncLocalModels(ctx)
-            s.syncRemoteConnectors(ctx)
-        case <-ctx.Done():
-            return
-        }
+// SyncService.performSync
+func (s *SyncService) performSync(ctx context.Context) {
+    if s.modelSyncer != nil {
+        s.modelSyncer.Sync(ctx) // syncLocalModels + syncRemoteConnectors
     }
+    s.syncApplications(ctx)
 }
 ```
 
-`syncLocalModels` queries `components` for all managed model rows not in `Deploying`, probes each via LiteLLM `/health`, and writes back any status change. `syncRemoteConnectors` does the same for `connectors` rows with `type = 'models'`.
+`syncLocalModels` queries `components` for model rows it owns, probes each via LiteLLM `/health`, and writes back any status change. `syncRemoteConnectors` does the same for `connectors` rows with `type = 'models'`.
 
-**Back-off on repeated failures:** if a model has been `Error`/`offline` for more than a configurable threshold (default: **5 consecutive failed probes**), the sync service stops probing it and sets `message = "Health checks suspended after N consecutive failures — manual intervention required"`. It resumes on the next explicit action (e.g. credential update via `PUT /api/v1/models/:id`).
+**Error messages:** probe failures are reduced to short, UI-readable text (`validators.SanitizeProbeError`), e.g. "Pod does not exist or connection refused", "Connection to model endpoint timed out", "Authentication failed: invalid API credentials", otherwise "Health probe failed: <first line>".
+
+**No back-off:** every model is probed on every cycle, like applications and datasources. A model in `Error`/`offline` recovers automatically on the first successful probe.
 
 **No probe storms:** all probes in a single tick run sequentially (not concurrently) to avoid flooding the LiteLLM gateway.
 

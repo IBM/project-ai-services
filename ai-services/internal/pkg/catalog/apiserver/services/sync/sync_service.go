@@ -24,7 +24,7 @@ import (
 
 const (
 	// DefaultSyncInterval is the default interval for syncing DB with pod status.
-	DefaultSyncInterval = 30 * time.Second
+	DefaultSyncInterval = 2 * time.Minute
 
 	// Resource item types.
 	resourceItemTypeService   = "service"
@@ -51,6 +51,15 @@ type ResourceCounts struct {
 	VolumeNames []string // Names of volumes referenced in pod labels
 }
 
+// ModelSyncer syncs model components and model connectors on every cycle of the SyncService,
+// so models and applications are reconciled together at the same interval.
+type ModelSyncer interface {
+	// Sync runs one model synchronization cycle.
+	Sync(ctx context.Context)
+	// OwnsComponent reports whether the model syncer, not the application sync, tracks the component's status.
+	OwnsComponent(component *models.Component) bool
+}
+
 // SyncService handles periodic synchronization of DB records with actual pod status.
 type SyncService struct {
 	appRepo         dbrepo.ApplicationRepository
@@ -66,6 +75,7 @@ type SyncService struct {
 	isSyncing       bool       // Tracks if a sync is currently running
 	runtimeSyncs    map[runtimeTypes.RuntimeType]RuntimeSync
 	workerRegistry  stream.WorkerRegistry // nil on servers with no remote workers
+	modelSyncer     ModelSyncer           // nil disables model sync
 }
 
 // newRuntimeSync constructs the appropriate RuntimeSync for the configured runtime type.
@@ -89,6 +99,7 @@ func NewSyncService(
 	syncInterval time.Duration,
 	catalogProvider *catalogpkg.CatalogProvider,
 	reg stream.WorkerRegistry,
+	modelSyncer ModelSyncer,
 ) (*SyncService, error) {
 	if syncInterval == 0 {
 		syncInterval = DefaultSyncInterval
@@ -114,6 +125,7 @@ func NewSyncService(
 		stopChan:        make(chan struct{}),
 		runtimeSyncs:    runtimeSyncs,
 		workerRegistry:  reg,
+		modelSyncer:     modelSyncer,
 	}, nil
 }
 
@@ -194,6 +206,18 @@ func (s *SyncService) performSync(ctx context.Context) {
 
 	logger.DebuglnCtx(ctx, "Starting DB-Pod sync cycle")
 
+	// Models first, so applications report the model status of this cycle, not the previous one.
+	if s.modelSyncer != nil {
+		s.modelSyncer.Sync(ctx)
+	}
+
+	s.syncApplications(ctx)
+
+	logger.DebuglnCtx(ctx, "Completed DB-Pod sync cycle")
+}
+
+// syncApplications syncs every application that is in a stable (Running or Error) state.
+func (s *SyncService) syncApplications(ctx context.Context) {
 	// Get all applications with Running or Error status
 	filters := &dbrepo.ApplicationFilters{}
 	applications, err := s.appRepo.GetAll(ctx, filters)
@@ -211,8 +235,6 @@ func (s *SyncService) performSync(ctx context.Context) {
 			}
 		}
 	}
-
-	logger.DebuglnCtx(ctx, "Completed DB-Pod sync cycle")
 }
 
 // syncApplication syncs a single application using bottom-up approach:
@@ -358,10 +380,47 @@ func (s *SyncService) getRuntimeSync(rt runtimeTypes.RuntimeType) (RuntimeSync, 
 	return runtimeSync, nil
 }
 
+// syncComponent syncs a single component of an application. It returns the error message to
+// report on the application, if any, and whether the component is still pending, i.e. has not
+// yet reached a stable (Running/Error) state.
+func (s *SyncService) syncComponent(ctx context.Context, runtimeSync RuntimeSync, app *models.Application, component *models.Component) (string, bool) {
+	// Only sync components that are in a stable, observable state
+	if component.Status != models.ComponentStatusRunning && component.Status != models.ComponentStatusError {
+		logger.InfofCtx(ctx, "Skipping component %s sync: status is %s", component.ID, component.Status)
+
+		return "", true
+	}
+
+	// Model-category components are checked by the model syncer; the application only
+	// reports the status it stored. Transitional models are already held back as pending above.
+	if s.modelSyncer != nil && s.modelSyncer.OwnsComponent(component) {
+		if component.Status == models.ComponentStatusError {
+			return fmt.Sprintf("Component %s/%s: %s", component.Type, component.Provider, component.Message), false
+		}
+
+		return "", false
+	}
+
+	// Sync component pod status, passing the already-fetched component to avoid a second DB call
+	status, componentMsg, err := s.syncComponentPod(ctx, runtimeSync, app.ID.String(), component)
+	if err != nil {
+		logger.ErrorfCtx(ctx, "Failed to sync component %s: %v", component.ID, err)
+
+		return "", false
+	}
+
+	if status == models.ComponentStatusError {
+		// Collected into the application status message
+		return componentMsg, false
+	}
+
+	return "", false
+}
+
 // syncAllComponents syncs all components for an application.
 // Returns error messages and a pending flag — pending is true if any component was
 // skipped because it has not yet reached a stable (Running/Error) state.
-func (s *SyncService) syncAllComponents(ctx context.Context, runtimeSync RuntimeSync, app *models.Application) ([]string, bool) { //nolint:cyclop
+func (s *SyncService) syncAllComponents(ctx context.Context, runtimeSync RuntimeSync, app *models.Application) ([]string, bool) {
 	processedComponents := make(map[uuid.UUID]bool)
 	errorMessages := []string{}
 	pending := false
@@ -376,16 +435,11 @@ func (s *SyncService) syncAllComponents(ctx context.Context, runtimeSync Runtime
 		}
 
 		for _, dep := range dependencies {
-			if dep.DependencyType != models.DependencyTypeComponent {
+			// Skip non-component dependencies and components that were already processed
+			if dep.DependencyType != models.DependencyTypeComponent || processedComponents[dep.DependencyID] {
 				continue
 			}
 
-			// Skip if already processed
-			if processedComponents[dep.DependencyID] {
-				continue
-			}
-
-			// Only sync components that are in a stable, observable state
 			component, err := s.componentRepo.GetByID(ctx, dep.DependencyID)
 			if err != nil || component == nil {
 				logger.ErrorfCtx(ctx, "Failed to get component %s for sync check: %v", dep.DependencyID, err)
@@ -394,21 +448,10 @@ func (s *SyncService) syncAllComponents(ctx context.Context, runtimeSync Runtime
 				continue
 			}
 
-			if component.Status != models.ComponentStatusRunning && component.Status != models.ComponentStatusError {
-				logger.InfofCtx(ctx, "Skipping component %s sync: status is %s", dep.DependencyID, component.Status)
-				processedComponents[dep.DependencyID] = true
-				pending = true
-
-				continue
-			}
-
-			// Sync component pod status, passing the already-fetched component to avoid a second DB call
-			status, componentMsg, err := s.syncComponentPod(ctx, runtimeSync, app.ID.String(), component)
-			if err != nil {
-				logger.ErrorfCtx(ctx, "Failed to sync component %s: %v", dep.DependencyID, err)
-			} else if status == models.ComponentStatusError && componentMsg != "" {
-				// Collect error messages for application status
-				errorMessages = append(errorMessages, componentMsg)
+			errMsg, isPending := s.syncComponent(ctx, runtimeSync, app, component)
+			pending = pending || isPending
+			if errMsg != "" {
+				errorMessages = append(errorMessages, errMsg)
 			}
 
 			processedComponents[dep.DependencyID] = true
