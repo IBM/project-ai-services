@@ -58,7 +58,6 @@
     "certificate": {
       "type": "string",
       "title": "Certificate",
-      "format": "password",
       "description": "Optional PEM-encoded certificate for TLS authentication and verification. Required unless insecure connections are allowed.",
       "ui:section": "Authentication",
       "x-ui-controlled-by": "allow_insecure_connection",
