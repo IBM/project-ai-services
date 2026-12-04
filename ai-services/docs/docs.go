@@ -4169,6 +4169,10 @@ const docTemplate = `{
                 },
                 "name": {
                     "type": "string"
+                },
+                "type": {
+                    "description": "Type is the catalog display name of the application.",
+                    "type": "string"
                 }
             }
         },

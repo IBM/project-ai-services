@@ -11,13 +11,13 @@ import { ProductiveCard } from "@carbon/ibm-products";
 import { Badge } from "@carbon/icons-react";
 import DetailsLayout from "@/components/DetailsLayout";
 import StatusTag from "@/components/StatusTag";
-import { WORKER_RUNTIME_LABELS } from "@/constants";
+import { PROVIDER_DEPLOYMENT_TYPES, WORKER_RUNTIME_LABELS } from "@/constants";
 import { useModelDetails } from "@/hooks/useModelDetails";
 import { useGenerateModelKey } from "@/hooks/useGenerateModelKey";
 import GenerateKeyModal from "./GenerateKeyModal";
 import styles from "./ModelDetails.module.scss";
 
-// Shown when a value is absent: either not returned by the backend yet (see the TODOs at each use) or genuinely empty (e.g. no worker for remote models)
+// Shown when a value is absent (e.g. no worker or profile for remote models)
 const PLACEHOLDER = "—";
 
 export interface ModelDetailsProps {
@@ -45,12 +45,17 @@ const ModelDetails = ({ modelId, modelName, onBack }: ModelDetailsProps) => {
   const keyGen = useGenerateModelKey(modelId);
 
   const runtimeType = detail?.worker?.runtime_type;
-  const deploymentType = runtimeType
-    ? (WORKER_RUNTIME_LABELS[runtimeType.toLowerCase()]?.label ?? runtimeType)
-    : PLACEHOLDER;
+  // Remote models have no worker
+  const deploymentType =
+    detail?.deployment_type === PROVIDER_DEPLOYMENT_TYPES.REMOTE
+      ? "Remote"
+      : runtimeType
+        ? (WORKER_RUNTIME_LABELS[runtimeType.toLowerCase()]?.label ??
+          runtimeType)
+        : PLACEHOLDER;
   const modelEndpoint = detail?.endpoints?.[0]?.url;
-  // TODO: PLACEHOLDER is shown because GET /models/{id} does not return profile yet; remove the fallback once it does
-  const hardwareSize = detail?.profile
+  // Null for remote models
+  const resourceProfile = detail?.profile
     ? `${detail.profile.name} (${detail.profile.description})`
     : PLACEHOLDER;
 
@@ -94,15 +99,10 @@ const ModelDetails = ({ modelId, modelName, onBack }: ModelDetailsProps) => {
                 value={detail.worker?.name ?? PLACEHOLDER}
               />
               <DetailRow label="Deployment type" value={deploymentType} />
-              <DetailRow label="Hardware size" value={hardwareSize} />
+              <DetailRow label="Resource profile" value={resourceProfile} />
               <DetailRow
                 label="Inference backend"
                 value={detail.provider.name}
-              />
-              {/* TODO: PLACEHOLDER is shown because the API does not return the sharing status yet; replace it with the real value once it does */}
-              <DetailRow
-                label="Available to other services"
-                value={PLACEHOLDER}
               />
               <DetailRow
                 label="Services using this model-backend"
@@ -154,13 +154,19 @@ const ModelDetails = ({ modelId, modelName, onBack }: ModelDetailsProps) => {
                   No services are using this model.
                 </span>
               ) : (
-                (detail.applications ?? []).map((application) => (
-                  <DetailRow
-                    key={application.id}
-                    label={application.name}
-                    value="Application"
-                  />
-                ))
+                <>
+                  <div className={`${styles.detailRow} ${styles.headerRow}`}>
+                    <span className={styles.detailLabel}>Name</span>
+                    <span className={styles.detailValue}>Type</span>
+                  </div>
+                  {(detail.applications ?? []).map((application) => (
+                    <DetailRow
+                      key={application.id}
+                      label={application.name}
+                      value={application.type}
+                    />
+                  ))}
+                </>
               )}
             </div>
           </ProductiveCard>

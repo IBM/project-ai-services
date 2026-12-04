@@ -395,6 +395,9 @@ definitions:
         type: string
       name:
         type: string
+      type:
+        description: Type is the catalog display name of the application.
+        type: string
     type: object
   github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_models.ModelDetail:
     properties:
