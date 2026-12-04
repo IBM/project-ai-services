@@ -14,7 +14,8 @@ worker:
       memory: "1Gi"
       cpu: "1000m"
   tls:
-    storage: 10Mi
+    # Keep it at or above 300Mi: mkfs.xfs refuses to format smaller volumes.
+    storage: 1Gi
 
 # Caddy pod (its own Deployment, as on Podman) that terminates the private mTLS traffic between this
 # worker and the control plane:
@@ -28,7 +29,8 @@ caddy:
   # assigned by the cluster and read back by the worker at registration.
   enabled: false
   # storage backs Caddy's config autosave so routes registered at runtime survive a restart.
-  storage: 10Mi
+  # Keep it at or above 300Mi: mkfs.xfs refuses to format smaller volumes.
+  storage: 1Gi
   networkPolicy:
     # egressNamespaces are the namespaces, besides the release namespace, whose pods may call the
     # plain-HTTP egress (:8080), for model or service pods that run elsewhere.
