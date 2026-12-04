@@ -8,8 +8,8 @@
     maxModelLen: 512
     maxBatchSize: 256
 
-- id: minilm-l12
-  name: "MiniLM L12"
+- id: compact-128
+  name: "Compact 128"
   description: "5 GiB RAM, 128 context"
   params:
     resources:
@@ -17,8 +17,8 @@
     maxModelLen: 128 # all-MiniLM-L12-v2 max_position_embeddings is 128
     maxBatchSize: 256
 
-- id: siglip-base
-  name: "SigLIP Base"
+- id: compact-64
+  name: "Compact 64"
   description: "8 GiB RAM, 64 context"
   params:
     resources:

@@ -52,9 +52,9 @@
         - title: "Languages"
           values:
             - English
-  default_profile: minilm-l12
+  default_profile: compact-128
   profiles:
-    - minilm-l12
+    - compact-128
 
 - id: google/siglip-base-patch16-224
   name: SigLIP Base Patch16 224
@@ -81,6 +81,6 @@
         - title: "Languages"
           values:
             - English
-  default_profile: siglip-base
+  default_profile: compact-64
   profiles:
-    - siglip-base
+    - compact-64
