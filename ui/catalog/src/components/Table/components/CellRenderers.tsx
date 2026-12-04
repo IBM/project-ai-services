@@ -13,9 +13,6 @@ export interface SharedCellRendererProps {
   rowId: string;
   rowData?: {
     status?: string;
-    tone?: StatusTone;
-    status_tone?: StatusTone;
-    statusMap?: Record<string, StatusTone | StatusTagConfig>;
     [key: string]: unknown;
   };
 }
@@ -53,24 +50,8 @@ export interface NameCellProps {
   isLinkEnabled?: boolean;
 }
 
-export const StatusCell = ({
-  value,
-  rowData,
-  statusMap,
-  tone,
-}: StatusCellProps) => (
-  <StatusTag
-    status={String(value)}
-    tone={
-      tone ??
-      ((rowData?.tone ?? rowData?.status_tone) as StatusTone | undefined)
-    }
-    statusMap={
-      statusMap ??
-      (rowData?.statusMap as
-        Record<string, StatusTone | StatusTagConfig> | undefined)
-    }
-  />
+export const StatusCell = ({ value, statusMap, tone }: StatusCellProps) => (
+  <StatusTag status={String(value)} tone={tone} statusMap={statusMap} />
 );
 
 export interface MessageCellProps extends SharedCellRendererProps {
@@ -102,9 +83,8 @@ export const MessageCell = ({
 }: MessageCellProps) => {
   const message = String(value || "");
   const status = rowData?.status || "";
-  const tone =
-    ((rowData?.tone ?? rowData?.status_tone) as StatusTone | undefined) ??
-    getStatusTone(status, undefined, rowData?.statusMap);
+  // TODO(backend): optional per-row tone, e.g. read a flattened `service_details.status_tone` here
+  const tone = getStatusTone(status);
 
   // Hide message when the row is in a clean/healthy state (success tone or matched status) or message is empty
   if (tone === "success" || matchesStatus(hideStatuses, status) || !message) {
