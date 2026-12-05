@@ -39,8 +39,16 @@ RUN set -eux; \
 
 FROM registry.access.redhat.com/ubi9/ubi-minimal:9.8
 
-ARG DNF_FLAGS="--disablerepo=* --enablerepo=ubi-9-baseos-rpms --enablerepo=ubi-9-appstream-rpms"
+# Image provenance labels (populated via --build-arg, see hack/image-labels.mk)
+ARG GIT_REPO=https://github.com/ibm/project-ai-services
+ARG GIT_COMMIT=unknown
+ARG BUILD_DATE=unknown
 ARG CADDY_VERSION=v2.11.8
+LABEL org.opencontainers.image.title="Caddy" \
+      org.opencontainers.image.version="${CADDY_VERSION}" \
+      org.opencontainers.image.description="A powerful, enterprise-ready, open source web server with automatic HTTPS written in Go"
+
+ARG DNF_FLAGS="--disablerepo=* --enablerepo=ubi-9-baseos-rpms --enablerepo=ubi-9-appstream-rpms"
 
 COPY --from=builder /out/ /
 
@@ -58,11 +66,6 @@ RUN set -eux; \
 
 ENV XDG_CONFIG_HOME=/config
 ENV XDG_DATA_HOME=/data
-
-LABEL org.opencontainers.image.version=${CADDY_VERSION}
-LABEL org.opencontainers.image.title=Caddy
-LABEL org.opencontainers.image.description="a powerful, enterprise-ready, open source web server with automatic HTTPS written in Go"
-LABEL org.opencontainers.image.licenses=Apache-2.0
 
 EXPOSE 80/tcp
 EXPOSE 443/tcp
