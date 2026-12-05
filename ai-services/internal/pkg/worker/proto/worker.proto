@@ -144,4 +144,9 @@ enum CommandType {
   // the command if the exit code was non-zero. With abort set it removes the
   // container instead. The control plane calls this in a loop.
   COMMAND_TYPE_CHECK_MODEL_DOWNLOAD      = 39;
+
+  // Discover free AMD GPU devices on the worker host.
+  // The worker reads /sys/class/drm/card<N>/device/mem_info_vram_used and returns the
+  // ROCm device ordinals (valid ROCR_VISIBLE_DEVICES values) of the GPUs that are idle.
+  COMMAND_TYPE_FIND_FREE_AMD_GPU_DEVICES = 40;
 }

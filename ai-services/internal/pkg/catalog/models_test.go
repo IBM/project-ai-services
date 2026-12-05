@@ -46,3 +46,26 @@ func TestEmbeddedProviderSchemasAreEmpty(t *testing.T) {
 		}
 	}
 }
+
+// TestVLLMROCmProviderSchemaIsEmpty verifies that the Podman-only vllm-rocm provider has no schema
+// properties: its models are chosen from models.yaml, not from the schema.
+func TestVLLMROCmProviderSchemaIsEmpty(t *testing.T) {
+	base, err := NewCatalogProvider(nil)
+	if err != nil {
+		t.Fatalf("failed to create catalog provider: %v", err)
+	}
+
+	provider, err := base.WithRuntime(runtimeTypes.RuntimeTypePodman.String())
+	if err != nil {
+		t.Fatalf("WithRuntime: %v", err)
+	}
+
+	schema, err := provider.GetComponentProviderParams(context.Background(), "llm", "vllm-rocm")
+	if err != nil {
+		t.Fatalf("GetComponentProviderParams: %v", err)
+	}
+
+	if hasNonEmptyProperties(schema) {
+		t.Errorf("schema properties = %v, want none", schema["properties"])
+	}
+}

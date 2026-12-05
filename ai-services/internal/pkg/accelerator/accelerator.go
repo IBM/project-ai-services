@@ -1,5 +1,5 @@
 // Package accelerator holds the vendor-neutral vocabulary used to reason about accelerator cards
-// (IBM Spyre today, others such as AMD later): which kinds exist and how many of them a
+// (IBM Spyre and AMD GPUs, others later): which kinds exist and how many of them a
 // deployment needs or a worker has. Vendor specifics, like discovering the free cards of a kind,
 // live next to the code that talks to the hardware (see the spyre subpackage).
 package accelerator
@@ -16,6 +16,8 @@ type Type string
 const (
 	// Spyre is the IBM Spyre accelerator.
 	Spyre Type = "spyre"
+	// AMD is the AMD GPU accelerator.
+	AMD Type = "amd"
 )
 
 // Counts is a number of cards per accelerator type. It is used both for what a deployment

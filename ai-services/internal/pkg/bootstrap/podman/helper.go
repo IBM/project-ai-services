@@ -19,7 +19,7 @@ import (
 )
 
 // configureSpyre validates and repairs Spyre card configuration.
-func configureSpyre() error {
+func configureSpyre(ctx context.Context) error {
 	logger.Debugln("Running Spyre configuration validation and repair...")
 
 	// Check if Spyre cards are present
@@ -29,6 +29,9 @@ func configureSpyre() error {
 		return nil
 	}
 
+	s := spinner.New("Checking spyre card configuration")
+	s.Start(ctx)
+
 	numCards := spyre.GetNumberOfSpyreCards()
 	logger.Infof("Detected %d Spyre card(s)", numCards)
 
@@ -36,10 +39,13 @@ func configureSpyre() error {
 	allPassed := runValidationAndRepair()
 
 	if !allPassed {
+		s.Fail("failed to configure spyre card")
+
 		return fmt.Errorf("some Spyre configuration checks still failed after repair")
 	}
 
 	logger.Debugln("✓ All Spyre configuration checks passed")
+	s.Stop("Spyre cards configuration validated successfully.")
 
 	return nil
 }
@@ -647,21 +653,6 @@ func configurePodman(ctx context.Context) error {
 		return err
 	}
 	s.Stop("Podman configured successfully")
-
-	return nil
-}
-
-// ensureSpyreConfigured validates and repairs Spyre card configuration.
-func ensureSpyreConfigured(ctx context.Context) error {
-	s := spinner.New("Checking spyre card configuration")
-	s.Start(ctx)
-
-	if err := configureSpyre(); err != nil {
-		s.Fail("failed to configure spyre card")
-
-		return err
-	}
-	s.Stop("Spyre cards configuration validated successfully.")
 
 	return nil
 }

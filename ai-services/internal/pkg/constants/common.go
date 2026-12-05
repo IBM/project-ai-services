@@ -62,6 +62,9 @@ const (
 // Change this constant to update the default directory everywhere in the application.
 const DefaultBaseDir = "/var/lib/ai-services"
 
+// DRMClassPath is the sysfs directory exposing DRM (GPU) devices as card<N> entries.
+const DRMClassPath = "/sys/class/drm"
+
 // OperatorConfig defines configuration for an operator.
 type OperatorConfig struct {
 	Name      string

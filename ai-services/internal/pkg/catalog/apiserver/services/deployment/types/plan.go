@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/google/uuid"
+	"github.com/project-ai-services/ai-services/internal/pkg/accelerator"
 	modeltypes "github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/models/deployment/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/db/models"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/db/repository"
@@ -145,19 +146,21 @@ type ServicePlan struct {
 	InternalEndpoint string            // Internal pod-to-pod endpoint URL (http://podname:port), populated by deployer
 }
 
-// SpyreCardPool manages allocation of PCI addresses to components.
-type SpyreCardPool struct {
+// AcceleratorPool manages allocation of accelerator identifiers of one type to components: PCI
+// addresses for Spyre cards, device ordinals (valid ROCR_VISIBLE_DEVICES values) for AMD GPUs.
+type AcceleratorPool struct {
+	Type      accelerator.Type
 	Addresses []string
 	mutex     sync.Mutex
 }
 
-// Allocate takes n addresses from the pool and returns them.
-func (p *SpyreCardPool) Allocate(n int) ([]string, error) {
+// Allocate takes n identifiers from the pool and returns them.
+func (p *AcceleratorPool) Allocate(n int) ([]string, error) {
 	p.mutex.Lock()
 	defer p.mutex.Unlock()
 
 	if len(p.Addresses) < n {
-		return nil, ErrInsufficientSpyreCards{Need: n, Have: len(p.Addresses)}
+		return nil, ErrInsufficientAccelerators{Type: p.Type, Need: n, Have: len(p.Addresses)}
 	}
 
 	allocated := make([]string, n)
@@ -167,14 +170,15 @@ func (p *SpyreCardPool) Allocate(n int) ([]string, error) {
 	return allocated, nil
 }
 
-// ErrInsufficientSpyreCards is returned when there are not enough Spyre cards available.
-type ErrInsufficientSpyreCards struct {
+// ErrInsufficientAccelerators is returned when there are not enough accelerators of a type available.
+type ErrInsufficientAccelerators struct {
+	Type accelerator.Type
 	Need int
 	Have int
 }
 
-func (e ErrInsufficientSpyreCards) Error() string {
-	return fmt.Sprintf("insufficient Spyre cards in pool: need %d, have %d", e.Need, e.Have)
+func (e ErrInsufficientAccelerators) Error() string {
+	return fmt.Sprintf("insufficient %s accelerators in pool: need %d, have %d", e.Type, e.Need, e.Have)
 }
 
 // Made with Bob

@@ -34,9 +34,9 @@ func NewPodmanDeployer(routes RouteRegistrar) *PodmanDeployer {
 	return &PodmanDeployer{routes: routes}
 }
 
-// Check verifies that the worker has the accelerator cards all of plans need together. It only
-// discovers free cards; Start is what allocates them. Support for another accelerator vendor is
-// added where the cards are counted (below) and discovered (podmanutils.FreeAccelerators).
+// Check verifies that the worker has the accelerator cards and GPUs all of plans need together. It
+// only discovers free devices; Start is what allocates them. Support for another accelerator vendor
+// is added where the devices are counted (below) and discovered (podmanutils.FreeAccelerators).
 func (d *PodmanDeployer) Check(ctx context.Context, rt runtime.Runtime, plans []*types.LocalPlan) error {
 	required := accelerator.Counts{}
 
@@ -51,14 +51,19 @@ func (d *PodmanDeployer) Check(ctx context.Context, rt runtime.Runtime, plans []
 			return err
 		}
 
-		required.Add(accelerator.Counts{accelerator.Spyre: spyre})
+		amd, err := countAMDGPUs(ctx, plan.Catalog, tmpls, plan.Values)
+		if err != nil {
+			return err
+		}
+
+		required.Add(accelerator.Counts{accelerator.Spyre: spyre, accelerator.AMD: amd})
 	}
 
 	if required.IsEmpty() {
 		return nil
 	}
 
-	free, err := podmanutils.FreeAccelerators(ctx, rt)
+	free, err := podmanutils.FreeAccelerators(ctx, rt, required)
 	if err != nil {
 		return err
 	}
@@ -98,7 +103,7 @@ func (d *PodmanDeployer) Prepare(ctx context.Context, plan *types.LocalPlan) err
 	return nil
 }
 
-// Start allocates Spyre cards when the provider needs them, starts the pods and returns the
+// Start allocates Spyre cards and AMD GPUs when the provider needs them, starts the pods and returns the
 // model server's endpoints.
 //
 // A model on the local worker is reached at the pod's own address. For a remote worker the pod is
@@ -120,13 +125,18 @@ func (d *PodmanDeployer) Start(ctx context.Context, plan *types.LocalPlan) (type
 		return types.ModelEndpoints{}, err
 	}
 
+	amdPool, err := allocateAMDGPUs(ctx, plan, tmpls)
+	if err != nil {
+		return types.ModelEndpoints{}, err
+	}
+
 	baseDir, err := podmanutils.FetchBaseDir(ctx, plan.Runtime)
 	if err != nil {
 		return types.ModelEndpoints{}, err
 	}
 
-	// Same code path as application components: it handles ordered PodTemplateExecutions, Spyre
-	// env injection, the ai-services.io/template label used by deletion, and endpoint extraction.
+	// Same code path as application components: it handles ordered PodTemplateExecutions, Spyre and
+	// AMD GPU env injection, the ai-services.io/template label used by deletion, and endpoint extraction.
 	podEndpoints, err := podmanutils.DeployComponentPods(ctx, podmanutils.ComponentPodsParams{
 		Runtime:       plan.Runtime,
 		ComponentID:   plan.ComponentID,
@@ -135,6 +145,7 @@ func (d *PodmanDeployer) Start(ctx context.Context, plan *types.LocalPlan) (type
 		Metadata:      metadata,
 		Templates:     tmpls,
 		SpyrePool:     spyrePool,
+		AMDGPUPool:    amdPool,
 		BaseDir:       baseDir,
 	})
 	if err != nil {
@@ -181,7 +192,7 @@ func allocateSpyreCards(
 	ctx context.Context,
 	plan *types.LocalPlan,
 	tmpls map[string]*texttemplate.Template,
-) (*deploymenttypes.SpyreCardPool, error) {
+) (*deploymenttypes.AcceleratorPool, error) {
 	required, err := countSpyreCards(ctx, plan.Catalog, tmpls, plan.Values)
 	if err != nil {
 		return nil, err
@@ -201,6 +212,32 @@ func allocateSpyreCards(
 	return pool, nil
 }
 
+// allocateAMDGPUs builds an AMD GPU pool when the provider templates declare amd-gpus
+// annotations. It returns a nil pool for providers that need no GPUs.
+func allocateAMDGPUs(
+	ctx context.Context,
+	plan *types.LocalPlan,
+	tmpls map[string]*texttemplate.Template,
+) (*deploymenttypes.AcceleratorPool, error) {
+	required, err := countAMDGPUs(ctx, plan.Catalog, tmpls, plan.Values)
+	if err != nil {
+		return nil, err
+	}
+
+	if required == 0 {
+		return nil, nil //nolint:nilnil // a nil pool means "no GPUs required".
+	}
+
+	logger.InfofCtx(ctx, "Model requires %d AMD GPU(s)", required)
+
+	pool, err := podmanutils.NewAMDGPUPool(ctx, plan.Runtime, required)
+	if err != nil {
+		return nil, fmt.Errorf("AMD GPU allocation failed: %w", err)
+	}
+
+	return pool, nil
+}
+
 func countSpyreCards(
 	ctx context.Context,
 	provider *catalog.CatalogProvider,
@@ -210,6 +247,20 @@ func countSpyreCards(
 	required, err := provider.CollectSpyreCardsFromTemplates(ctx, tmpls, values)
 	if err != nil {
 		return 0, fmt.Errorf("failed to count required Spyre cards: %w", err)
+	}
+
+	return required, nil
+}
+
+func countAMDGPUs(
+	ctx context.Context,
+	provider *catalog.CatalogProvider,
+	tmpls map[string]*texttemplate.Template,
+	values map[string]any,
+) (int, error) {
+	required, err := provider.CollectAMDGPUsFromTemplates(ctx, tmpls, values)
+	if err != nil {
+		return 0, fmt.Errorf("failed to count required AMD GPUs: %w", err)
 	}
 
 	return required, nil

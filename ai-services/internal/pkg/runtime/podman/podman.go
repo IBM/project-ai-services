@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/project-ai-services/ai-services/internal/pkg/accelerator/amdgpu"
 	"github.com/project-ai-services/ai-services/internal/pkg/accelerator/spyre"
 	"github.com/project-ai-services/ai-services/internal/pkg/constants"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
@@ -704,43 +705,67 @@ func (pc *PodmanClient) GetSystemInfo(ctx context.Context) (*models.SystemInfo, 
 }
 
 // getAcceleratorInfo retrieves accelerator availability information for Podman.
+// It reports both Spyre cards and AMD GPUs if present.
 func getAcceleratorInfo(ctx context.Context) map[string]*models.AcceleratorInfo {
 	accelerators := make(map[string]*models.AcceleratorInfo)
 
-	// Get total Spyre cards
-	totalCards, err := spyre.ListCards(ctx)
-	if err != nil {
-		logger.ErrorfCtx(ctx, "Could not list Spyre cards: %v", err)
-		// Return empty map when error occurs
-		return accelerators
+	if info := spyreAccelerators(ctx); info != nil {
+		accelerators[constants.SpyreResourceName] = info
 	}
 
-	totalCount := len(totalCards)
-	if totalCount == 0 {
-		// Return empty map when no Spyre cards found
-		return accelerators
-	}
-
-	// Get available Spyre cards
-	availableCards, err := spyre.FindFreeCards(ctx)
-	if err != nil {
-		logger.ErrorfCtx(ctx, "Could not find available Spyre cards: %v", err)
-		accelerators[constants.SpyreResourceName] = &models.AcceleratorInfo{
-			Total:     totalCount,
-			Available: 0,
-		}
-
-		return accelerators
-	}
-
-	availableCount := len(availableCards)
-
-	accelerators[constants.SpyreResourceName] = &models.AcceleratorInfo{
-		Total:     totalCount,
-		Available: availableCount,
+	if info := amdAccelerators(ctx); info != nil {
+		accelerators[constants.AMDGPUResourceName] = info
 	}
 
 	return accelerators
+}
+
+// spyreAccelerators returns Spyre card availability, or nil when no cards are present.
+func spyreAccelerators(ctx context.Context) *models.AcceleratorInfo {
+	totalCards, err := spyre.ListCards(ctx)
+	if err != nil {
+		logger.ErrorfCtx(ctx, "Could not list Spyre cards: %v", err)
+
+		return nil
+	}
+
+	total := len(totalCards)
+	if total == 0 {
+		return nil
+	}
+
+	availableCards, err := spyre.FindFreeCards(ctx)
+	if err != nil {
+		logger.ErrorfCtx(ctx, "Could not find available Spyre cards: %v", err)
+
+		return &models.AcceleratorInfo{Total: total, Available: 0}
+	}
+
+	return &models.AcceleratorInfo{Total: total, Available: len(availableCards)}
+}
+
+// amdAccelerators returns AMD GPU availability, or nil when no GPUs are present.
+func amdAccelerators(ctx context.Context) *models.AcceleratorInfo {
+	totalDevices, err := amdgpu.ListDevices(ctx)
+	if err != nil {
+		logger.ErrorfCtx(ctx, "Could not list AMD GPU devices: %v", err)
+
+		return nil
+	}
+
+	total := len(totalDevices)
+	if total == 0 {
+		return nil
+	}
+
+	freeDevices, err := amdgpu.FindFreeDevices(ctx)
+	if err != nil {
+		logger.ErrorfCtx(ctx, "Could not find available AMD GPU devices: %v", err)
+
+		return &models.AcceleratorInfo{Total: total, Available: 0}
+	}
+
+	return &models.AcceleratorInfo{Total: total, Available: len(freeDevices)}
 }
 
 // GetPodResources retrieves resource usage and Spyre cards for a pod in a single call.
