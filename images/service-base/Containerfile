@@ -1,6 +1,6 @@
 FROM localhost/prebuilder as prebuilder
 
-FROM registry.access.redhat.com/ubi9/ubi-minimal:9.8
+FROM registry.access.redhat.com/ubi9/ubi-minimal:9.9
 
 LABEL org.opencontainers.image.title="AI Services Service Base" \
       org.opencontainers.image.description="Base image with Python runtime, dependencies and Docling models for AI services"
