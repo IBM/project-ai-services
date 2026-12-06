@@ -8,7 +8,7 @@
 # --- local model server in LLM-only mode (hack/tilt/model_server.py, MODEL_SERVER_MODELS=llm) ---
 # transformers is used only for the LLM tokenizer behind /tokenize; no torch needed for that.
 fastapi
-filelock==4.2.4
+filelock==4.3.0
 uvicorn
 litellm
 transformers
