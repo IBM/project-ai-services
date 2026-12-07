@@ -390,7 +390,7 @@ func TestRegistry_Register_PodmanHostsDerivedFromNameAndSuffix(t *testing.T) {
 		t.Fatalf("Register w2: %v", err)
 	}
 	// A worker that reports w1's derived host as its own is refused.
-	_, err := reg.Register(context.Background(), "w3", "openshift", hostMeta("w1.lab.example.com"))
+	_, err := reg.Register(context.Background(), "w3", "openshift", hostMeta("w1-w.lab.example.com"))
 	if !errors.Is(err, ErrIngressHostInUse) {
 		t.Fatalf("Register claiming a Podman worker's derived host: err = %v, want ErrIngressHostInUse", err)
 	}

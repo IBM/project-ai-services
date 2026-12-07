@@ -75,7 +75,7 @@ func workerCertDNSNames(workerName string, runtimeType types.RuntimeType, meta m
 			return nil
 		}
 
-		return []string{workerName + "." + domainSuffix}
+		return []string{workerName + workerconstants.IngressLabelSuffix + "." + domainSuffix}
 	case types.RuntimeTypeOpenShift:
 		host := meta[workerconstants.MetaKeyClusterHost]
 		if !validateClusterHost(host, reservedHosts) {

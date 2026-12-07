@@ -41,7 +41,7 @@ func TestPrivateIngressHost(t *testing.T) {
 	t.Run("podman worker is dialed at <name>.<suffix>", func(t *testing.T) {
 		got, err := NewResolver(reg).PrivateIngressHost("pw")
 		require.NoError(t, err)
-		assert.Equal(t, "pw.example.com", got)
+		assert.Equal(t, "pw-w.example.com", got)
 	})
 
 	t.Run("openshift worker is dialed at the route host it reported", func(t *testing.T) {
