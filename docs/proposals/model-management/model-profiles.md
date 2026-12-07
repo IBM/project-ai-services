@@ -92,10 +92,6 @@ validated configuration so no naming distinction is needed:
 | `reranker/vllm-cpu` | `standard` | — | 8,192 | 4 | 50 GB | default |
 | `embedding/vllm-cpu` | `standard` | — | 512 | 256 | 50 GB | default |
 
-The `embedding/vllm-cpu` provider supports `ibm-granite/granite-embedding-278m-multilingual`,
-`sentence-transformers/all-MiniLM-L12-v2` (text embeddings) and `google/siglip-base-patch16-224`
-(text and image embeddings), all using the `standard` profile.
-
 **CPU LLM profiles** — no card dimension:
 
 | Profile ID | Max context | Batch | Notes |
