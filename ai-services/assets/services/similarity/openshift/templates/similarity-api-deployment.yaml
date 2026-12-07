@@ -48,7 +48,7 @@ spec:
             - name: EMB_API_KEY
               valueFrom:
                 secretKeyRef:
-                  name: "embedding-secret-key"
+                  name: "similarity-embedding-secret-key"
                   key: key
             - name: EMB_MODEL
               value: {{ .Values.embedding.model | quote }}
@@ -61,7 +61,7 @@ spec:
             - name: RERANKER_API_KEY
               valueFrom:
                 secretKeyRef:
-                  name: "reranker-secret-key"
+                  name: "similarity-reranker-secret-key"
                   key: key
             - name: RERANKER_MODEL
               value: {{ .Values.reranker.model | quote }}

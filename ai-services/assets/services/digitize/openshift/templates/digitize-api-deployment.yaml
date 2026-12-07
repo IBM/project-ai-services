@@ -105,7 +105,7 @@ spec:
             - name: EMB_API_KEY
               valueFrom:
                 secretKeyRef:
-                  name: "embedding-secret-key"
+                  name: "digitize-embedding-secret-key"
                   key: key
             - name: EMB_MODEL
               value: {{ .Values.embedding.model | quote }}
@@ -118,7 +118,7 @@ spec:
             - name: LLM_API_KEY
               valueFrom:
                 secretKeyRef:
-                  name: "llm-secret-key"
+                  name: "digitize-llm-secret-key"
                   key: key
             - name: LLM_MODEL
               value: {{ .Values.llm.model | quote }}

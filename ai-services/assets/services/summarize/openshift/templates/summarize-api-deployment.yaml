@@ -100,7 +100,7 @@ spec:
             - name: LLM_API_KEY
               valueFrom:
                 secretKeyRef:
-                  name: "llm-secret-key"
+                  name: "summarize-llm-secret-key"
                   key: key
             - name: LLM_MODEL
               value: {{ .Values.llm.model | quote }}
