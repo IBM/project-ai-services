@@ -34,6 +34,8 @@ spec:
           env:
             - name: STORE_MODEL_IN_DB
               value: "True"
+            - name: DISABLE_ADMIN_UI
+              value: "True"
             - name: LITELLM_DATABASE_CONNECTION_RETRIES
               value: "{{ .Values.litellm.dbConnectionRetries }}"
             - name: LITELLM_MASTER_KEY
