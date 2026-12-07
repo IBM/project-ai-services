@@ -17,8 +17,8 @@ LITELLM_REPO?=BerriAI/litellm
 LITELLM_REF?=
 PYTHON_VERSION?=3.12
 # Node.js version for baking Prisma CLI — Active LTS version
-NODE_VERSION?=24.21.0
-NODE_SHA256?=51c5d53066ee92920b61783b03b06ecb99f3661160f7b15ca77e8474115a67bc
+NODE_VERSION?=26.12.1
+NODE_SHA256?=9671579d458731feab017f9b199f2150054ab71910a2d6cdf3540042851b3270
 # Rust toolchain version used to build the litellm wheels and the prisma engines
 RUST_VERSION?=1.94.1
 # protoc version from https://github.com/protocolbuffers/protobuf/releases
