@@ -256,6 +256,34 @@ func TestCatalogChartNetworkPolicies(t *testing.T) {
 			"policies are additive: selecting caddy here would reopen :2019 to every pod")
 	})
 
+	t.Run("services in other namespaces reach LiteLLM on its port and nothing else", func(t *testing.T) {
+		allow, ok := byName["allow-services-to-litellm"]
+		require.True(t, ok)
+		assert.Equal(t, "litellm", allow.Spec.PodSelector.MatchLabels["ai-services.io/component"])
+		assert.Equal(t, []string{"Ingress"}, allow.Spec.PolicyTypes)
+
+		require.Len(t, allow.Spec.Ingress, 1)
+		rule := allow.Spec.Ingress[0]
+		require.Len(t, rule.Ports, 1)
+		assert.Equal(t, 4000, rule.Ports[0].Port)
+		require.Len(t, rule.From, 1)
+		require.NotNil(t, rule.From[0].NamespaceSelector)
+		assert.Nil(t, rule.From[0].PodSelector)
+
+		for name, np := range byName {
+			if name == "allow-services-to-litellm" {
+				continue
+			}
+			for _, r := range np.Spec.Ingress {
+				for _, from := range r.From {
+					if from.NamespaceSelector != nil && len(from.NamespaceSelector.MatchLabels) == 0 && len(from.NamespaceSelector.MatchExpressions) == 0 {
+						t.Errorf("policy %q admits every namespace: only allow-services-to-litellm may", name)
+					}
+				}
+			}
+		}
+	})
+
 	t.Run("the Caddy policy gives :2019 to the backend alone and :9443 to the router", func(t *testing.T) {
 		cb, ok := find(out, "catalog-caddy-networkpolicy.yaml")
 		require.True(t, ok)
