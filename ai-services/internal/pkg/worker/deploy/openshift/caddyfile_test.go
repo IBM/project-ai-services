@@ -185,7 +185,20 @@ func TestWorkerChartNetworkPolicy(t *testing.T) {
 		}
 	}
 
-	assert.ElementsMatch(t, []string{"ns", "models"}, byPort[8080], ":8080 is for the release namespace and the configured ones only")
+	var egress bool
+	for _, rule := range np.Spec.Ingress {
+		for _, p := range rule.Ports {
+			if p.Port != 8080 {
+				continue
+			}
+			egress = true
+			require.Len(t, rule.From, 1)
+			require.NotNil(t, rule.From[0].NamespaceSelector, ":8080 is open to every namespace")
+			assert.Empty(t, rule.From[0].NamespaceSelector.MatchLabels)
+			assert.Empty(t, rule.From[0].NamespaceSelector.MatchExpressions)
+		}
+	}
+	assert.True(t, egress, "the policy has an :8080 rule")
 	assert.ElementsMatch(t, []string{
 		"policy-group.network.openshift.io/ingress",
 		"policy-group.network.openshift.io/host-network",
