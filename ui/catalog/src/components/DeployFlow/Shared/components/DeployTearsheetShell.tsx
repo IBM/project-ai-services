@@ -65,6 +65,13 @@ export const DeployTearsheetShell = ({
   errorTitle = "Deployment failed",
   children,
 }: DeployTearsheetShellProps) => {
+  const handleSubmitWithDismiss = () => {
+    if (deployToastOpen) {
+      onDismissToast();
+    }
+    onSubmit();
+  };
+
   const actions = [
     {
       label: "Cancel",
@@ -85,7 +92,7 @@ export const DeployTearsheetShell = ({
           : submitLabel
         : "Next",
       kind: "primary" as const,
-      onClick: isLastStep ? onSubmit : onNext,
+      onClick: isLastStep ? handleSubmitWithDismiss : onNext,
       disabled: isPrimaryDisabled || isDeploying,
     },
   ];
@@ -97,12 +104,16 @@ export const DeployTearsheetShell = ({
           actionButtonLabel="Try again"
           aria-label="close notification"
           kind="error"
+          role="alert"
           closeOnEscape
           title={errorTitle}
           subtitle={deployError}
           onCloseButtonClick={onDismissToast}
           onActionButtonClick={() => {
-            if (!isDeploying) onRetryDeploy();
+            if (!isDeploying) {
+              onDismissToast();
+              onRetryDeploy();
+            }
           }}
           className={styles.deployErrorNotification}
         />
