@@ -1,6 +1,6 @@
 module github.com/project-ai-services/mcp
 
-go 1.26.9
+go 1.26.11
 
 require (
 	github.com/IBM/go-sdk-core/v5 v5.25.4

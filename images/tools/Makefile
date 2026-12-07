@@ -1,6 +1,7 @@
+include ../../hack/image-labels.mk
 REGISTRY?=icr.io/ai-services-private
 IMAGE=tools
-TAG?=0.16
+TAG?=0.17
 SR_COMMIT=2a57a3a4b14d23981b4add77670bcea90cf69d77
 CREDS_ARG := $(if $(and $(REGISTRY_USER),$(REGISTRY_PASSWORD)),--creds="$(REGISTRY_USER):$(REGISTRY_PASSWORD)")
 
@@ -24,7 +25,7 @@ FULL_IMAGE_TAG = $(REGISTRY)/$(IMAGE):$(TAG)-$(PLATFORM)
 
 CONTAINER_BUILDER?=podman
 build:
-	$(CONTAINER_BUILDER) build --platform linux/$(PLATFORM) --build-arg SR_COMMIT=$(SR_COMMIT) -t $(ARCH_TAG) .
+	$(CONTAINER_BUILDER) build $(IMAGE_LABEL_ARGS) --platform linux/$(PLATFORM) --build-arg SR_COMMIT=$(SR_COMMIT) -t $(ARCH_TAG) .
 .PHONY: build
 
 push:

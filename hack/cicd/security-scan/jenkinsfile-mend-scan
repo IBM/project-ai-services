@@ -10,7 +10,7 @@ pipeline {
         WS_USERKEY = credentials('mend-ws-user-key')
         WS_PRODUCTNAME = credentials('mend-ws-product-name')
         WS_PROJECTNAME = 'Project AI Services'
-        GO_VERSION = '1.25.8'
+        GO_VERSION = '1.26.11'
     }
     
     stages {

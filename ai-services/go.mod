@@ -1,6 +1,6 @@
 module github.com/project-ai-services/ai-services
 
-go 1.26.9
+go 1.26.11
 
 require (
 	github.com/Mapepire-IBMi/mapepire-go v0.0.0-20261118005744-bd42bb8a3454

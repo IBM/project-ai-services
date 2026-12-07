@@ -1,3 +1,4 @@
+include ../../hack/image-labels.mk
 REGISTRY?=icr.io/ai-services-private
 IMAGE=litellm
 # When updating LITELLM_VERSION:
@@ -7,7 +8,7 @@ IMAGE=litellm
 # 4. Run update-checksums to regenerate the checksums
 LITELLM_VERSION?=1.108.17
 LITELLM_SHA256?=d54802f019d84c1a9601abfef67c1986fe9ef137bab03a2f10753b432ada4905
-IMAGE_REVISION?=1
+IMAGE_REVISION?=2
 # To build from a custom branch/tag/commit instead of the upstream release, set
 # LITELLM_REF (and optionally LITELLM_REPO), e.g.:
 #   make build LITELLM_REPO=myuser/litellm LITELLM_REF=my-branch LITELLM_VERSION=<version in that ref's pyproject.toml>
@@ -65,6 +66,7 @@ clean:
 
 build:
 	$(CONTAINER_BUILDER) build -t $(REGISTRY)/$(IMAGE):$(TAG) \
+		$(IMAGE_LABEL_ARGS) \
 		--jobs 2 \
 		--build-arg VERSION=$(LITELLM_VERSION) \
 		--build-arg LITELLM_SHA256=$(LITELLM_SHA256) \
