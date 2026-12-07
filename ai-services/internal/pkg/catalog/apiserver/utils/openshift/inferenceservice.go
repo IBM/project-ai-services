@@ -37,7 +37,7 @@ func WaitForInferenceService(ctx context.Context, rt runtime.Runtime, fsys fs.FS
 
 	logger.InfofCtx(ctx, "Waiting for InferenceService '%s' to become ready\n", isvcName)
 
-	waitCtx, cancel := context.WithTimeout(ctx, constants.PredictorWaitTimeout)
+	waitCtx, cancel := context.WithTimeout(ctx, constants.ModelDownloadTimeout)
 	defer cancel()
 
 	if err := pollInferenceServiceReady(waitCtx, rt, isvcName); err != nil {
