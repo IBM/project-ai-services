@@ -173,4 +173,10 @@ VITE_
 
 ESLint 10 does not fix this on its own, because it still depends on `minimatch@10`, and `eslint-plugin-react` does not yet support ESLint 10. **Remove this override once `eslint` and `typescript-eslint` depend on `minimatch@>=11.0.1`.**
 
+### `es-toolkit` override in `package.json`
+
+`es-toolkit` is a transitive dependency of `@carbon/react`, whose declared range (`^1.27.0`) still allows older releases. The `overrides` block enforces `es-toolkit@^1.53.2` so a regenerated lockfile cannot resolve to an older version.
+
+**Remove this override once `@carbon/react` raises its own `es-toolkit` minimum to `^1.53.2` or higher.**
+
 ---
