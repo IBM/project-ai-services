@@ -1,4 +1,4 @@
-image: quay.io/powercloud/tritonserver:2.70.0-0
+image: quay.io/powercloud/tritonserver:2.73.0-0
 storage: 5Gi
 resources:
   requests:
