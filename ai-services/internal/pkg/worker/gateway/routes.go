@@ -51,7 +51,7 @@ var liteLLMIngressAddr = func(ctx context.Context, runtimeType types.RuntimeType
 }
 
 // controlPlaneEgressEnabled reports whether a worker needs the control-plane egress routes
-// (LiteLLM and catalog-auth): every remote worker
+// (LiteLLM and catalog): every remote worker
 // that runs a Caddy, whatever the runtime of the worker or of the control plane. Such a worker
 // holds a private ingress host (see registry.IngressHost). The co-located local worker shares the
 // control plane's network and holds none.
@@ -65,7 +65,7 @@ func (g *Gateway) controlPlaneEgressEnabled(workerName string) bool {
 	return ok && registry.IngressHost(workerName, meta) != ""
 }
 
-// registerControlPlaneEgress registers the LiteLLM and catalog-auth egress routes on the worker's
+// registerControlPlaneEgress registers the LiteLLM and catalog egress routes on the worker's
 // Caddy so services on the worker can reach LiteLLM and the catalog's service-auth endpoints
 // through the control plane. If registration fails, it forwards the error to errCh so
 // CommandStream can terminate and report the failure.

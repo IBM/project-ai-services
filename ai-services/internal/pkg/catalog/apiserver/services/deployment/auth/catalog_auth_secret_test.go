@@ -8,6 +8,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	commonconstants "github.com/project-ai-services/ai-services/internal/pkg/constants"
 )
 
 func catalogAuthData(t *testing.T, isRemote bool) map[string]string {
@@ -15,10 +17,10 @@ func catalogAuthData(t *testing.T, isRemote bool) map[string]string {
 
 	store := newFakeStore()
 	require.NoError(t, EnsurePodmanCatalogAuthSecret(context.Background(), store, isRemote))
-	require.Contains(t, store.secrets, CatalogAuthSecretName)
+	require.Contains(t, store.secrets, commonconstants.CatalogAuthSecret)
 
 	out := map[string]string{}
-	for k, v := range store.secrets[CatalogAuthSecretName] {
+	for k, v := range store.secrets[commonconstants.CatalogAuthSecret] {
 		out[k] = string(v)
 	}
 
@@ -46,9 +48,9 @@ func TestEnsurePodmanCatalogAuthSecret_Remote(t *testing.T) {
 	t.Setenv("CATALOG_PUBLIC_UI_URL", "")
 
 	assert.Equal(t, map[string]string{
-		"AUTH_JWKS_URL":             "http://ai-services--caddy:8080/catalog-auth/.well-known/jwks.json",
-		"AUTH_CATALOG_API_URL":      "http://ai-services--caddy:8080/catalog-auth",
-		"CATALOG_API_URL":           "http://ai-services--caddy:8080/catalog-auth",
+		"AUTH_JWKS_URL":             "http://ai-services--caddy:8080/catalog/.well-known/jwks.json",
+		"AUTH_CATALOG_API_URL":      "http://ai-services--caddy:8080/catalog",
+		"CATALOG_API_URL":           "http://ai-services--caddy:8080/catalog",
 		"AUTH_JWKS_PLAINTEXT_HOSTS": "ai-services--caddy",
 		"CATALOG_UI_URL":            "https://catalog-ui.example.com:8443",
 	}, catalogAuthData(t, true))
@@ -86,10 +88,10 @@ func openShiftCatalogAuth(t *testing.T, workerCaddyHost string) map[string]strin
 
 	store := newFakeStore()
 	require.NoError(t, EnsureOpenShiftCatalogAuthSecret(context.Background(), store, workerCaddyHost))
-	require.Contains(t, store.secrets, CatalogAuthSecretName)
+	require.Contains(t, store.secrets, commonconstants.CatalogAuthSecret)
 
 	out := map[string]string{}
-	for k, v := range store.secrets[CatalogAuthSecretName] {
+	for k, v := range store.secrets[commonconstants.CatalogAuthSecret] {
 		out[k] = string(v)
 	}
 
@@ -129,9 +131,9 @@ func TestEnsureOpenShiftCatalogAuthSecret_Remote(t *testing.T) {
 	t.Setenv("CATALOG_PUBLIC_UI_URL", "https://catalog-ui.apps.cluster.example.com")
 
 	assert.Equal(t, map[string]string{
-		"AUTH_JWKS_URL":             "http://" + testWorkerCaddyHost + ":8080/catalog-auth/.well-known/jwks.json",
-		"AUTH_CATALOG_API_URL":      "http://" + testWorkerCaddyHost + ":8080/catalog-auth",
-		"CATALOG_API_URL":           "http://" + testWorkerCaddyHost + ":8080/catalog-auth",
+		"AUTH_JWKS_URL":             "http://" + testWorkerCaddyHost + ":8080/catalog/.well-known/jwks.json",
+		"AUTH_CATALOG_API_URL":      "http://" + testWorkerCaddyHost + ":8080/catalog",
+		"CATALOG_API_URL":           "http://" + testWorkerCaddyHost + ":8080/catalog",
 		"AUTH_JWKS_PLAINTEXT_HOSTS": testWorkerCaddyHost,
 		"CATALOG_UI_URL":            "https://catalog-ui.apps.cluster.example.com",
 	}, openShiftCatalogAuth(t, testWorkerCaddyHost))

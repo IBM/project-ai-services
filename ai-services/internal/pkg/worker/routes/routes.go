@@ -46,7 +46,7 @@ func LiteLLMEgressRoute(host, port string) proxy.EgressRoute {
 // (JWKS, code exchange, service-credential token) over mTLS to the control-plane private ingress,
 // dialed at host:port.
 func CatalogAuthEgressRoute(host, port string) proxy.EgressRoute {
-	return controlPlaneEgressRoute(workerconstants.CatalogAuthEgressRouteID, workerconstants.CatalogAuthPathPrefix, host, port)
+	return controlPlaneEgressRoute(workerconstants.CatalogEgressRouteID, workerconstants.CatalogPathPrefix, host, port)
 }
 
 // RegisterLiteLLMEgress registers the LiteLLM egress route on the worker's Caddy so services on
@@ -57,11 +57,11 @@ func RegisterLiteLLMEgress(ctx context.Context, pm proxy.ProxyManager, workerNam
 	return registerEgress(ctx, pm, workerName, "LiteLLM", LiteLLMEgressRoute(host, port))
 }
 
-// RegisterCatalogAuthEgress registers the catalog-auth egress route on the worker's Caddy so
+// RegisterCatalogAuthEgress registers the catalog egress route on the worker's Caddy so
 // services on the worker reach the catalog's service-auth endpoints through the control plane.
 // It has the same idempotence and retry behaviour as RegisterLiteLLMEgress.
 func RegisterCatalogAuthEgress(ctx context.Context, pm proxy.ProxyManager, workerName, host, port string) error {
-	return registerEgress(ctx, pm, workerName, "catalog-auth", CatalogAuthEgressRoute(host, port))
+	return registerEgress(ctx, pm, workerName, "catalog", CatalogAuthEgressRoute(host, port))
 }
 
 // RegisterControlPlaneEgress registers every control-plane egress route on the worker's Caddy.

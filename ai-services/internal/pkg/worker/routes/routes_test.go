@@ -45,8 +45,8 @@ func TestLiteLLMEgressRoute(t *testing.T) {
 func TestCatalogAuthEgressRoute(t *testing.T) {
 	r := CatalogAuthEgressRoute("catalog-worker-gateway.example.com", "9444")
 
-	assert.Equal(t, workerconstants.CatalogAuthEgressRouteID, r.ID)
-	assert.Equal(t, workerconstants.CatalogAuthPathPrefix, r.PathPrefix)
+	assert.Equal(t, workerconstants.CatalogEgressRouteID, r.ID)
+	assert.Equal(t, workerconstants.CatalogPathPrefix, r.PathPrefix)
 	assert.Equal(t, "catalog-worker-gateway.example.com:9444", r.DialUpstream)
 	assert.Equal(t, "catalog-worker-gateway.example.com", r.ServerName)
 	assert.Equal(t, "/data/worker-tls/tls.crt", r.ClientCertPath)
@@ -58,7 +58,7 @@ func TestRegisterControlPlaneEgress(t *testing.T) {
 
 	require.Len(t, rp.egress, 2)
 	assert.Equal(t, workerconstants.LiteLLMEgressRouteID, rp.egress[0].ID)
-	assert.Equal(t, workerconstants.CatalogAuthEgressRouteID, rp.egress[1].ID)
+	assert.Equal(t, workerconstants.CatalogEgressRouteID, rp.egress[1].ID)
 	assert.Equal(t, "caddy.apps.example.com:443", rp.egress[1].DialUpstream)
 }
 

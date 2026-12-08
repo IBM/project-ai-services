@@ -111,8 +111,8 @@ func TestRegisterIngressRoute_ExactAllowList(t *testing.T) {
 	f, c := newFakeCaddyAdmin(t)
 
 	err := c.RegisterIngressRoute(context.Background(), IngressRoute{
-		ID:         "catalog-auth-ingress",
-		PathPrefix: "/catalog-auth",
+		ID:         "catalog-ingress",
+		PathPrefix: "/catalog",
 		Upstream:   "catalog-backend:8080",
 		Terminal:   true,
 		AllowedRules: []RouteRule{
@@ -127,7 +127,7 @@ func TestRegisterIngressRoute_ExactAllowList(t *testing.T) {
 	require.Len(t, routes, 1)
 
 	r := routes[0]
-	assert.Equal(t, "catalog-auth-ingress", r["@id"])
+	assert.Equal(t, "catalog-ingress", r["@id"])
 
 	rawMatches, ok := r["match"].([]any)
 	require.True(t, ok)
@@ -137,13 +137,13 @@ func TestRegisterIngressRoute_ExactAllowList(t *testing.T) {
 	m1 := rawMatches[1].(map[string]any)
 	m2 := rawMatches[2].(map[string]any)
 
-	assert.Equal(t, []any{"/catalog-auth/.well-known/jwks.json"}, m0["path"])
+	assert.Equal(t, []any{"/catalog/.well-known/jwks.json"}, m0["path"])
 	assert.Equal(t, []any{"GET"}, m0["method"])
 
-	assert.Equal(t, []any{"/catalog-auth/api/v1/auth/code/exchange"}, m1["path"])
+	assert.Equal(t, []any{"/catalog/api/v1/auth/code/exchange"}, m1["path"])
 	assert.Equal(t, []any{"POST"}, m1["method"])
 
-	assert.Equal(t, []any{"/catalog-auth/api/v1/auth/service-credential/token"}, m2["path"])
+	assert.Equal(t, []any{"/catalog/api/v1/auth/service-credential/token"}, m2["path"])
 	assert.Equal(t, []any{"POST"}, m2["method"])
 
 	// Negative matcher tests: verify that unallowed paths/methods do not match the rule set
@@ -174,20 +174,20 @@ func TestRegisterIngressRoute_ExactAllowList(t *testing.T) {
 	}
 
 	// Positive cases: exactly allowed
-	assert.True(t, isAllowed("GET", "/catalog-auth/.well-known/jwks.json"))
-	assert.True(t, isAllowed("POST", "/catalog-auth/api/v1/auth/code/exchange"))
-	assert.True(t, isAllowed("POST", "/catalog-auth/api/v1/auth/service-credential/token"))
+	assert.True(t, isAllowed("GET", "/catalog/.well-known/jwks.json"))
+	assert.True(t, isAllowed("POST", "/catalog/api/v1/auth/code/exchange"))
+	assert.True(t, isAllowed("POST", "/catalog/api/v1/auth/service-credential/token"))
 
 	// Negative cases: must return false (Caddy 404 / no match)
-	assert.False(t, isAllowed("GET", "/catalog-auth/api/v1/auth/code/exchange"), "GET on exchange must not match")
-	assert.False(t, isAllowed("POST", "/catalog-auth/.well-known/jwks.json"), "POST on jwks must not match")
-	assert.False(t, isAllowed("GET", "/catalog-auth/api/v1/auth/service-credential/token"), "GET on credential token must not match")
-	assert.False(t, isAllowed("POST", "/catalog-auth/api/v1/auth/login"), "login must not match")
-	assert.False(t, isAllowed("POST", "/catalog-auth/api/v1/auth/service-token"), "service-token must not match")
-	assert.False(t, isAllowed("POST", "/catalog-auth/api/v1/auth/authorize"), "authorize must not match")
-	assert.False(t, isAllowed("GET", "/catalog-auth/api/v1/auth/me"), "me must not match")
-	assert.False(t, isAllowed("GET", "/catalog-auth/"), "root must not match")
-	assert.False(t, isAllowed("GET", "/catalog-auth/health"), "health must not match")
+	assert.False(t, isAllowed("GET", "/catalog/api/v1/auth/code/exchange"), "GET on exchange must not match")
+	assert.False(t, isAllowed("POST", "/catalog/.well-known/jwks.json"), "POST on jwks must not match")
+	assert.False(t, isAllowed("GET", "/catalog/api/v1/auth/service-credential/token"), "GET on credential token must not match")
+	assert.False(t, isAllowed("POST", "/catalog/api/v1/auth/login"), "login must not match")
+	assert.False(t, isAllowed("POST", "/catalog/api/v1/auth/service-token"), "service-token must not match")
+	assert.False(t, isAllowed("POST", "/catalog/api/v1/auth/authorize"), "authorize must not match")
+	assert.False(t, isAllowed("GET", "/catalog/api/v1/auth/me"), "me must not match")
+	assert.False(t, isAllowed("GET", "/catalog/"), "root must not match")
+	assert.False(t, isAllowed("GET", "/catalog/health"), "health must not match")
 }
 
 func TestRegisterEgressRoute(t *testing.T) {

@@ -114,7 +114,7 @@ func TestRegisterControlPlaneEgress_UsesControlPlaneAddress(t *testing.T) {
 	assert.Empty(t, errCh)
 	if assert.Len(t, rp.egress, 2) {
 		assert.Equal(t, workerconstants.LiteLLMEgressRouteID, rp.egress[0].ID)
-		assert.Equal(t, workerconstants.CatalogAuthEgressRouteID, rp.egress[1].ID)
+		assert.Equal(t, workerconstants.CatalogEgressRouteID, rp.egress[1].ID)
 
 		for _, route := range rp.egress {
 			assert.Equal(t, "caddy-ns.apps.example.com:443", route.DialUpstream)

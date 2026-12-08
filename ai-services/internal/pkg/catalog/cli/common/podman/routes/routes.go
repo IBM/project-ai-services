@@ -56,13 +56,13 @@ func RegisterCatalogAuthIngress(ctx context.Context, caddyCtx *caddy.Context, ro
 	}
 
 	if err := proxyManager.RegisterIngressRoute(ctx, proxy.IngressRoute{
-		ID:           workerconstants.CatalogAuthIngressRouteID,
-		PathPrefix:   workerconstants.CatalogAuthPathPrefix,
+		ID:           workerconstants.CatalogIngressRouteID,
+		PathPrefix:   workerconstants.CatalogPathPrefix,
 		Upstream:     upstream,
 		Terminal:     true,
 		AllowedRules: proxy.CatalogAuthRules,
 	}); err != nil {
-		return fmt.Errorf("failed to register catalog-auth ingress route: %w", err)
+		return fmt.Errorf("failed to register catalog ingress route: %w", err)
 	}
 
 	return nil

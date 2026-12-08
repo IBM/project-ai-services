@@ -145,7 +145,7 @@ func (a *APIserver) Start(ctx context.Context) error {
 	logger.InfofCtx(ctx, "Worker gateway started on %s", gatewayAddr)
 
 	// On OpenShift the Caddy Admin API is reachable from this pod only, so the LiteLLM and
-	// catalog-auth ingress routes are registered here rather than by the CLI (as they are on Podman).
+	// catalog ingress routes are registered here rather than by the CLI (as they are on Podman).
 	if vars.RuntimeFactory.GetRuntimeType() == types.RuntimeTypeOpenShift {
 		go func() {
 			if err := openshiftroutes.RegisterIngress(ctx); err != nil && ctx.Err() == nil {

@@ -57,9 +57,9 @@ func RegisterLiteLLMIngress(ctx context.Context) error {
 // remote worker reach the catalog without its public Route or a CA bundle. Only the exact
 // (method, path) pairs in proxy.CatalogAuthRules are routed.
 func RegisterCatalogAuthIngress(ctx context.Context) error {
-	return registerIngress(ctx, "catalog-auth", proxy.IngressRoute{
-		ID:           workerconstants.CatalogAuthIngressRouteID,
-		PathPrefix:   workerconstants.CatalogAuthPathPrefix,
+	return registerIngress(ctx, "catalog", proxy.IngressRoute{
+		ID:           workerconstants.CatalogIngressRouteID,
+		PathPrefix:   workerconstants.CatalogPathPrefix,
 		Upstream:     catalogutils.OpenShiftCatalogServiceEndpoint() + ":" + catalogAPIPort,
 		Terminal:     true,
 		AllowedRules: proxy.CatalogAuthRules,

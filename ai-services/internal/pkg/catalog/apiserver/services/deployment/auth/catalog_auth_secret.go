@@ -13,11 +13,6 @@ import (
 	workerconstants "github.com/project-ai-services/ai-services/internal/pkg/worker/constants"
 )
 
-// CatalogAuthSecretName is the secret that holds the catalog auth settings shared by every
-// service on a worker (Podman) or in an application namespace (OpenShift). Service pods read it
-// through envFrom, so each key is an environment variable name.
-const CatalogAuthSecretName = commonconstants.CatalogAuthSecret
-
 // EnsurePodmanCatalogAuthSecret creates, or replaces, the shared catalog auth secret on the worker
 // behind store. Podman has no persistent ConfigMap, and `kube play` can read a secret created
 // beforehand, so the settings that are the same for every service are stored once here instead of
@@ -27,7 +22,7 @@ const CatalogAuthSecretName = commonconstants.CatalogAuthSecret
 // service, stays in the service's own pod template. A pod reads the secret at start, so a changed
 // address reaches a service when it is redeployed.
 func EnsurePodmanCatalogAuthSecret(ctx context.Context, store SecretStore, isRemoteWorker bool) error {
-	if err := store.CreateSecret(ctx, CatalogAuthSecretName, podmanCatalogAuthData(isRemoteWorker), nil); err != nil {
+	if err := store.CreateSecret(ctx, commonconstants.CatalogAuthSecret, podmanCatalogAuthData(isRemoteWorker), nil); err != nil {
 		return fmt.Errorf("failed to store catalog auth secret: %w", err)
 	}
 
@@ -49,7 +44,7 @@ func EnsureOpenShiftCatalogAuthSecret(ctx context.Context, store SecretStore, wo
 		return err
 	}
 
-	if err := store.CreateSecret(ctx, CatalogAuthSecretName, data, nil); err != nil {
+	if err := store.CreateSecret(ctx, commonconstants.CatalogAuthSecret, data, nil); err != nil {
 		return fmt.Errorf("failed to store catalog auth secret: %w", err)
 	}
 
@@ -81,7 +76,7 @@ func openShiftCatalogAuthData(ctx context.Context, workerCaddyHost string) (map[
 		// cluster, so the Caddy host is also a plaintext host. The browser cannot use the internal
 		// route, so the sign-in page keeps the catalog UI's public address.
 		plaintextHost = workerCaddyHost
-		baseURL = fmt.Sprintf("http://%s:%s%s", workerCaddyHost, proxy.PrivateEgressPort, workerconstants.CatalogAuthPathPrefix)
+		baseURL = fmt.Sprintf("http://%s:%s%s", workerCaddyHost, proxy.PrivateEgressPort, workerconstants.CatalogPathPrefix)
 
 		var err error
 
@@ -153,7 +148,7 @@ func podmanCatalogAddresses(isRemoteWorker bool) (baseURL, plaintextHost, uiURL 
 		// host is also a plaintext host. The browser cannot use the internal route, so the sign-in
 		// page keeps its public address.
 		caddyHost := workerconstants.WorkerCaddyPodName
-		baseURL = fmt.Sprintf("http://%s:%s%s", caddyHost, proxy.PrivateEgressPort, workerconstants.CatalogAuthPathPrefix)
+		baseURL = fmt.Sprintf("http://%s:%s%s", caddyHost, proxy.PrivateEgressPort, workerconstants.CatalogPathPrefix)
 
 		uiURL = utils.GetEnv("CATALOG_PUBLIC_UI_URL", "")
 		if uiURL == "" {

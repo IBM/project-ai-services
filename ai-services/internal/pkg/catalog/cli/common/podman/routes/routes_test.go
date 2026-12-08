@@ -46,7 +46,7 @@ func TestRouteUpstream(t *testing.T) {
 	})
 }
 
-// The catalog-auth ingress must expose exactly the three service-auth endpoints, nothing else.
+// The catalog ingress must expose exactly the three service-auth endpoints, nothing else.
 func TestCatalogAuthRules(t *testing.T) {
 	got := map[string]bool{}
 	for _, r := range proxy.CatalogAuthRules {
