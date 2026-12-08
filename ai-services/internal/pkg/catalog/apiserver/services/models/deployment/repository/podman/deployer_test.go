@@ -129,15 +129,17 @@ func TestLockCards(t *testing.T) {
 	})
 }
 
-func TestReserveSpyreCards(t *testing.T) {
+func TestReserveCards(t *testing.T) {
 	plan := newSpyrePlan(t)
 	plan.WorkerName = "w1"
 
 	tmpls, err := loadTemplates(plan)
 	require.NoError(t, err)
 
-	each, err := countSpyreCards(t.Context(), plan.Catalog, tmpls, plan.Values)
+	required, err := requiredCards(t.Context(), plan.Catalog, tmpls, plan.Values)
 	require.NoError(t, err)
+
+	each := required[accelerator.Spyre]
 	require.Positive(t, each)
 
 	// The worker has room for exactly two models; the host never reports a card as taken.
@@ -145,41 +147,51 @@ func TestReserveSpyreCards(t *testing.T) {
 
 	d := NewPodmanDeployer(nil)
 
-	first, releaseFirst, err := d.reserveSpyreCards(t.Context(), plan, each)
+	first, releaseFirst, err := d.reserveCards(t.Context(), plan, required)
 	require.NoError(t, err)
 
-	second, releaseSecond, err := d.reserveSpyreCards(t.Context(), plan, each)
+	second, releaseSecond, err := d.reserveCards(t.Context(), plan, required)
 	require.NoError(t, err)
 
 	t.Run("models starting at the same time are given different cards", func(t *testing.T) {
-		assert.Len(t, first.Addresses, each)
-		assert.Len(t, second.Addresses, each)
-		assert.NotContains(t, second.Addresses, first.Addresses[0])
+		assert.Len(t, first[accelerator.Spyre], each)
+		assert.Len(t, second[accelerator.Spyre], each)
+		assert.NotContains(t, second[accelerator.Spyre], first[accelerator.Spyre][0])
 	})
 
 	t.Run("the reserved cards are not given again", func(t *testing.T) {
 		var insufficient *accelerator.InsufficientError
 
-		_, _, err := d.reserveSpyreCards(t.Context(), plan, each)
+		_, _, err := d.reserveCards(t.Context(), plan, required)
 		require.ErrorAs(t, err, &insufficient)
 	})
 
 	t.Run("the cards are given again once released", func(t *testing.T) {
 		releaseFirst()
 
-		again, releaseAgain, err := d.reserveSpyreCards(t.Context(), plan, each)
+		again, releaseAgain, err := d.reserveCards(t.Context(), plan, required)
 		require.NoError(t, err)
-		assert.ElementsMatch(t, first.Addresses, again.Addresses)
+		assert.ElementsMatch(t, first[accelerator.Spyre], again[accelerator.Spyre])
 
 		releaseAgain()
 		releaseSecond()
 	})
 
 	t.Run("a model that needs no cards reserves nothing", func(t *testing.T) {
-		pool, release, err := d.reserveSpyreCards(t.Context(), plan, 0)
+		picked, release, err := d.reserveCards(t.Context(), plan, accelerator.Counts{accelerator.Spyre: 0})
 		require.NoError(t, err)
-		assert.Nil(t, pool)
+		assert.Empty(t, picked)
 		release()
+	})
+
+	t.Run("an accelerator type without discovery is refused and reserves nothing", func(t *testing.T) {
+		_, _, err := d.reserveCards(t.Context(), plan, accelerator.Counts{accelerator.Spyre: each, "amd": 1})
+		require.Error(t, err)
+
+		again, releaseAgain, err := d.reserveCards(t.Context(), plan, required)
+		require.NoError(t, err)
+		assert.Len(t, again[accelerator.Spyre], each)
+		releaseAgain()
 	})
 }
 
