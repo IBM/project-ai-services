@@ -129,7 +129,6 @@ func TestLockCards(t *testing.T) {
 	})
 }
 
-
 func TestInternalEndpoint(t *testing.T) {
 	plan := &types.LocalPlan{
 		ComponentID: uuid.New(),
