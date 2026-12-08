@@ -89,9 +89,13 @@ def _resolve_columns(
 _BINARY_TYPES = frozenset({"BINARY", "VARBINARY", "VARBIN", "BLOB"})
 
 
+def _is_binary(column: ColumnInfo) -> bool:
+    return column.type.split("(")[0].strip().upper() in _BINARY_TYPES
+
+
 def _reject_binary_columns(columns: Sequence[ColumnInfo], table: str) -> None:
     """Fail before any query runs if a requested column has a binary type."""
-    binary = [f"{col.name} ({col.type})" for col in columns if col.type.split("(")[0].strip().upper() in _BINARY_TYPES]
+    binary = [f"{col.name} ({col.type})" for col in columns if _is_binary(col)]
     if binary:
         raise UnsupportedColumnTypeError(
             f"Column(s) {binary} of table '{table}' have a binary type, which cannot be read through "
@@ -153,7 +157,8 @@ class Db2DataLoader:
 
         Args:
             table: Source table name. It is read from the schema of the connector.
-            columns: List of columns to extract.
+            columns: List of columns to extract. When empty, every column of the table is
+                extracted, except the ones with a binary type, which cannot be read.
             output_path: Destination path for the .parquet file.
             batch_size: Number of rows to fetch per chunk from Db2.
             compression: Parquet compression codec (default from PARQUET_COMPRESSION).
@@ -197,9 +202,6 @@ class Db2DataLoader:
         if self.db2_client is None:
             raise ValueError("Either a Db2Client or encrypted_connection_details must be provided")
 
-        if not columns:
-            raise DBColumnNotFoundError("At least one column must be specified for extraction")
-
         start_time = time.monotonic()
         target_path = Path(output_path).resolve()
         cols_requested = list(columns)
@@ -215,8 +217,13 @@ class Db2DataLoader:
         # 1. Fetch catalogue metadata and resolve the requested columns to the catalogue
         #    spelling (matching is case-insensitive, quoted queries are not)
         available_cols = self.db2_client.list_columns(table)
-        resolved_cols = _resolve_columns(cols_requested, available_cols, table)
-        _reject_binary_columns(resolved_cols, table)
+        if cols_requested:
+            resolved_cols = _resolve_columns(cols_requested, available_cols, table)
+            _reject_binary_columns(resolved_cols, table)
+        else:
+            resolved_cols = [col for col in available_cols if not _is_binary(col)]
+            if not resolved_cols:
+                raise DBColumnNotFoundError(f"Table '{table}' has no column that can be read")
         resolved_names = [col.name for col in resolved_cols]
 
         # 2. Build Arrow schema with mapped data types

@@ -98,13 +98,16 @@ class ForecastSettings(BaseModel):
     target_column: str = Field(
         alias="targetColumn", min_length=1, max_length=128, pattern=_SQL_IDENTIFIER_PATTERN
     )
-    input_columns: list[InputColumn] = Field(alias="inputColumns", min_length=1, max_length=1000)
+    # Optional: without input columns, every column of the table except the target is an input column.
+    input_columns: Optional[list[InputColumn]] = Field(
+        default=None, alias="inputColumns", min_length=1, max_length=1000
+    )
     schedule: Optional[Schedule] = None
 
     @model_validator(mode="after")
     def _validate_columns(self) -> "ForecastSettings":
         """Reject duplicate input column names and a target that is also an input column."""
-        names = [name.upper() for name in self.input_columns]
+        names = [name.upper() for name in self.input_columns or []]
         if len(set(names)) != len(names):
             raise ValueError("inputColumns must not contain duplicate column names")
         if self.target_column.upper() in names:

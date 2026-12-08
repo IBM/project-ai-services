@@ -22,6 +22,7 @@ import argparse
 import os
 import resource
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pandas as pd
@@ -73,7 +74,14 @@ def run(job_file: Path, data_path: Path, output_dir: Path) -> Path:
     job = read_job(job_file)
     report_dir = job_file.parent
 
-    data = in_job_spelling(pd.read_parquet(data_path), job)
+    data = pd.read_parquet(data_path)
+    derived = not job.input_names
+    if derived:
+        # No input columns were configured: every column but the target is one, in the spelling of the table.
+        job = replace(job, input_names=[name for name in data.columns if name.upper() != job.target_column.upper()])
+        if not job.input_names:
+            raise PermanentFailure(f"Table {job.source_table} has no column besides target column {job.target_column}")
+    data = in_job_spelling(data, job)
     rows_read = len(data)
     write_result(report_dir, {"rows_read": rows_read})
     if rows_read == 0:
@@ -94,6 +102,7 @@ def run(job_file: Path, data_path: Path, output_dir: Path) -> Path:
             "validation_score": trained.validation_score,
             "test_score": trained.test_score,
             "training_seconds": trained.training_seconds,
+            **({"input_columns": job.input_names} if derived else {}),
         },
     )
     return output_dir

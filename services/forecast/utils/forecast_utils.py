@@ -31,6 +31,8 @@ def forecaster_item(row: ForecasterRow, is_default: bool = False) -> ForecasterI
     """
     metrics = dict(row.metrics) if row.metrics is not None else None
     algorithm = metrics.pop("algorithm", None) if metrics is not None else None
+    if metrics is not None:
+        metrics.pop("input_columns", None)  # Not a metric: the forecast endpoint reads it.
     return ForecasterItem(
         version=row.version,
         is_default=is_default,
@@ -40,8 +42,8 @@ def forecaster_item(row: ForecasterRow, is_default: bool = False) -> ForecasterI
     )
 
 
-def validate_version(session: Session, cid: str, version: Optional[int]) -> int:
-    """Return the version to forecast with: the requested one, or the newest ready version.
+def validate_version(session: Session, cid: str, version: Optional[int]) -> ForecasterRow:
+    """Return the forecaster to use: the requested version, or the newest ready one.
 
     Raises 400 when ``version`` is given and is not a positive integer, and 404 when the
     requested version, or any ready version, does not exist.
@@ -59,7 +61,7 @@ def validate_version(session: Session, cid: str, version: Optional[int]) -> int:
                 ErrorCode.RESOURCE_NOT_FOUND,
                 f"Forecaster version {version} not found for connector {cid!r}",
             )
-        return version
+        return forecaster
 
     forecaster = connectors_db.get_newest_forecaster(session, cid)
     if forecaster is None:
@@ -68,11 +70,14 @@ def validate_version(session: Session, cid: str, version: Optional[int]) -> int:
             ErrorCode.RESOURCE_NOT_FOUND,
             f"No ready forecaster found for connector {cid!r}",
         )
-    return forecaster.version
+    return forecaster
 
 
 def resolve_connector(cid: str, version: Optional[int]) -> tuple[int, list[str]]:
-    """Return the version to use and the input columns of a connector.
+    """Return the version to use and its input columns.
+
+    The columns are the ones the forecaster was trained on when the training chose them (the connector
+    has no input columns configured), else the connector's configured ones.
 
     Blocking (database), so the endpoints call it through ``run_in_threadpool``.
     """
@@ -82,7 +87,9 @@ def resolve_connector(cid: str, version: Optional[int]) -> tuple[int, list[str]]
             logger.warning(f"Forecast: connector {cid} not found")
             APIError.raise_error(ErrorCode.RESOURCE_NOT_FOUND, f"Connector {cid!r} not found")
 
-        return validate_version(session, cid, version), connector.input_columns or []
+        forecaster = validate_version(session, cid, version)
+        trained_on = (forecaster.metrics or {}).get("input_columns")
+        return forecaster.version, trained_on or connector.input_columns or []
 
 
 async def run_forecast(

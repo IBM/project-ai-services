@@ -373,6 +373,37 @@ def test_columns_are_trained_under_the_spelling_of_the_configuration(volumes):
     assert [i.name for i in session.get_inputs()] == ["Region", "QUANTITY", "price"]
 
 
+def test_without_input_columns_every_column_but_the_target_is_trained_and_reported(volumes):
+    job = TrainingJob(
+        job_id=7,
+        model_version=3,
+        connector_id=CONNECTOR_ID,
+        source_table="ORDERS",
+        target_column="late",
+        input_names=[],
+    )
+
+    published = run_worker(volumes, make_table(200), job)
+
+    session = ort.InferenceSession(str(published / "1" / "model.onnx"))
+    assert [i.name for i in session.get_inputs()] == ["REGION", "QUANTITY", "PRICE"]
+    assert job_files.read_result(volumes.report)["input_columns"] == ["REGION", "QUANTITY", "PRICE"]
+
+
+def test_a_table_with_only_the_target_column_is_a_permanent_failure_without_input_columns(volumes):
+    job = TrainingJob(
+        job_id=7,
+        model_version=3,
+        connector_id=CONNECTOR_ID,
+        source_table="ORDERS",
+        target_column="LATE",
+        input_names=[],
+    )
+
+    with pytest.raises(PermanentFailure, match="no column besides target column"):
+        run_worker(volumes, make_table(50)[["LATE"]], job)
+
+
 def test_a_column_that_the_file_lacks_is_a_permanent_failure(volumes):
     with pytest.raises(PermanentFailure, match="Column PRICE is missing"):
         run_worker(volumes, make_table(50).drop(columns="PRICE"))

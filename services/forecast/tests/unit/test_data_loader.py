@@ -459,10 +459,20 @@ def test_extract_to_parquet_ignores_binary_columns_that_are_not_requested(tmp_pa
     assert result.rows_written == 10
 
 
-def test_extract_to_parquet_requires_columns(tmp_path):
-    """An empty column list is rejected."""
-    with pytest.raises(DBColumnNotFoundError):
-        Db2DataLoader(_client()).extract_to_parquet("ORDERS", [], tmp_path / "o.parquet")
+def test_extract_to_parquet_without_columns_reads_every_column(tmp_path):
+    """An empty column list extracts every column of the table, in the catalogue order."""
+    result = Db2DataLoader(_client()).extract_to_parquet("ORDERS", [], tmp_path / "o.parquet")
+    assert result.columns == ["ID", "Amount", "REGION", "FLAG"]
+    assert pq.read_table(result.output_path).schema.names == ["ID", "Amount", "REGION", "FLAG"]
+
+
+def test_extract_to_parquet_without_columns_leaves_binary_columns_out(tmp_path):
+    """Binary columns cannot be read, so reading every column skips them instead of failing."""
+    catalogue = CATALOGUE + [("TEST", "ORDERS", "RAW", "BLOB", "Y")]
+    result = Db2DataLoader(_client(_FakeConnection(catalogue=catalogue))).extract_to_parquet(
+        "ORDERS", [], tmp_path / "o.parquet"
+    )
+    assert result.columns == ["ID", "Amount", "REGION", "FLAG"]
 
 
 def test_extract_to_parquet_stream_failure_leaves_no_file(tmp_path):

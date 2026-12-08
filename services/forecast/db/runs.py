@@ -93,7 +93,9 @@ def read_load_job(job_id: int) -> LoadJob:
         return LoadJob(
             connector_id=connector_id,
             source_table=config.source_table,
-            columns=[*config.input_columns, config.target_column],
+            # Columns to read from the source. Empty means every readable column of the table. The worker
+            # then drops the target from the features (training/main.py), so reading it only supplies the labels.
+            columns=[*config.input_columns, config.target_column] if config.input_columns else [],
             connection_details=dict(connector.connection_details),
         )
 
@@ -181,6 +183,7 @@ def mark_completed(job_id: int, version: int, attempts: int) -> None:
             "validation_score": "validation_score",
             "test_score": "test_score",
             "training_seconds": "training_seconds",
+            "input_columns": "input_columns",  # Reported when the worker chose them: the forecast API reads them back.
         }
         # The version that this job published, so the run history says which forecaster a job produced.
         job.training_metrics = {**result, "model_version": version}
