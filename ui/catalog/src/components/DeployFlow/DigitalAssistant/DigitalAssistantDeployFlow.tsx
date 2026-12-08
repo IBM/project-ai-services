@@ -49,7 +49,7 @@ const BASE_STEPS = [
 ];
 
 const DATASOURCE_STEP = {
-  label: "Select data connectors",
+  label: "Connect data",
   description: "Connect data connectors to your assistant",
 };
 
@@ -455,7 +455,7 @@ export const DeployFlow = ({
       )}
       {isLastStep && hasDatasourceStep && (
         <StepThree
-          title="Select data connectors"
+          title="Connect data"
           formData={state.formData}
           onChange={(updates) => {
             // Clear the selection error as soon as the user interacts

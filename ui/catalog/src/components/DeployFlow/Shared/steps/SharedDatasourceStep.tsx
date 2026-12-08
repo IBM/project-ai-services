@@ -109,7 +109,7 @@ export const SharedDatasourceStep: FC<SharedDatasourceStepProps> = ({
           <div className={stepStyles.uploadCardHeader}>
             <div className={stepStyles.uploadCardText}>
               <p className={stepStyles.uploadCardTitle}>
-                Upload data from source locations
+                Upload files from a data connector
               </p>
               <p className={stepStyles.uploadCardDescription}>
                 Connect a source location to access documents and data where
@@ -125,7 +125,7 @@ export const SharedDatasourceStep: FC<SharedDatasourceStepProps> = ({
               toggled={uploadEnabled}
               onToggle={handleToggle}
               className={stepStyles.toggle}
-              aria-label="Upload data from source locations"
+              aria-label="Upload files from a data connector"
             />
           </div>
 

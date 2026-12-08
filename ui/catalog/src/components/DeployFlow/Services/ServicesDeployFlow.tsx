@@ -56,13 +56,13 @@ const BASE_STEPS = [
 ];
 
 const DATASOURCE_STEP = {
-  label: "Select data connectors",
+  label: "Connect data",
   description: "Connect data connectors to your service",
 };
 
 // Used when the service marks its data connector mandatory (datasource.required)
 const REQUIRED_DATASOURCE_STEP = {
-  label: "Connect data connectors",
+  label: "Connect data",
   description: "Connect the data connector your service needs",
 };
 
@@ -496,7 +496,7 @@ export const ServicesDeployFlow = ({
       )}
       {isLastStep && hasDatasourceStep && !usesServiceDatasourceStep && (
         <SharedDatasourceStep
-          title="Select data connectors"
+          title="Connect data"
           formData={state.formData}
           onChange={(updates) => {
             // Clear the selection error as soon as the user interacts
