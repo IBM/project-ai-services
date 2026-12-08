@@ -81,6 +81,7 @@ func NewApplicationService(
 		AppRepo:               appRepo,
 		ServiceRepo:           serviceRepo,
 		ComponentRepo:         componentRepo,
+		ConnectorRepo:         connectorRepo,
 		ServiceDependencyRepo: serviceDependencyRepo,
 		Provider:              provider,
 		DeploymentPlanner:     deployment.NewDeploymentPlanner(provider, workers, models),

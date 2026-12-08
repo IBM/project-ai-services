@@ -17,6 +17,7 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/db/models"
 	dbrepo "github.com/project-ai-services/ai-services/internal/pkg/catalog/db/repository"
+	catalogmodels "github.com/project-ai-services/ai-services/internal/pkg/catalog/models"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	catalogutils "github.com/project-ai-services/ai-services/internal/pkg/catalog/utils"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/validators"
@@ -95,6 +96,7 @@ type ApplicationServiceBase struct {
 	AppRepo               dbrepo.ApplicationRepository
 	ServiceRepo           dbrepo.ServiceRepository
 	ComponentRepo         dbrepo.ComponentRepository
+	ConnectorRepo         dbrepo.ConnectorRepository
 	ServiceDependencyRepo dbrepo.ServiceDependencyRepository
 	Provider              *catalog.CatalogProvider
 	DeploymentPlanner     *deployment.DeploymentPlanner
@@ -338,7 +340,7 @@ func (s *ApplicationServiceBase) buildGetApplicationResponse(ctx context.Context
 	return appresponse, nil
 }
 
-// loadApplicationServices transforms service models to API response objects with components.
+// loadApplicationServices transforms service models to API response objects with components and model connectors.
 func (s *ApplicationServiceBase) loadApplicationServices(ctx context.Context, services []models.Service) ([]types.ApplicationService, error) {
 	appServices := []types.ApplicationService{}
 	for _, service := range services {
@@ -370,6 +372,11 @@ func (s *ApplicationServiceBase) loadApplicationServices(ctx context.Context, se
 		if err != nil {
 			return nil, err
 		}
+
+		appService.Connectors, err = s.loadServicesConnector(ctx, serviceDependencies)
+		if err != nil {
+			return nil, err
+		}
 		appServices = append(appServices, appService)
 	}
 
@@ -397,6 +404,21 @@ func (s *ApplicationServiceBase) loadServiceComponents(ctx context.Context, sd [
 				return nil, fmt.Errorf("failed to load component metadata for %s/%s: %w", component.Type, component.Provider, err)
 			}
 
+			var componentType types.ComponentType
+			if componentMetadata != nil {
+				componentType = componentMetadata.ComponentType
+			}
+			if componentType.ID == "" {
+				componentType.ID = component.Type
+			}
+			if componentType.Name == "" || componentType.ShortName == "" {
+				componentTypes, err := s.Provider.ListComponents()
+				if err != nil {
+					return nil, fmt.Errorf("failed to load component type metadata: %w", err)
+				}
+				catalogmodels.SetComponentTypeNames(&componentType, componentTypes)
+			}
+
 			providerName := component.Provider // Default to provider ID
 			if componentMetadata != nil && componentMetadata.Name != "" {
 				providerName = componentMetadata.Name
@@ -404,8 +426,9 @@ func (s *ApplicationServiceBase) loadServiceComponents(ctx context.Context, sd [
 
 			// Transform to response object
 			temp := types.ServiceComponentResp{
-				ID:   component.ID.String(),
-				Type: component.Type,
+				ID:            component.ID.String(),
+				Type:          component.Type,
+				ComponentType: componentType,
 				Provider: types.ProviderInfo{
 					ID:   component.Provider,
 					Name: providerName,
@@ -419,6 +442,66 @@ func (s *ApplicationServiceBase) loadServiceComponents(ctx context.Context, sd [
 	}
 
 	return components, nil
+}
+
+// loadServicesConnector returns model connectors referenced by a service's dependencies.
+func (s *ApplicationServiceBase) loadServicesConnector(ctx context.Context, dependencies []models.ServiceDependency) ([]types.ServiceModelConnectorResp, error) {
+	connectorIDs := make([]uuid.UUID, 0, len(dependencies))
+	for _, dependency := range dependencies {
+		if dependency.DependencyType == models.DependencyTypeConnector {
+			connectorIDs = append(connectorIDs, dependency.DependencyID)
+		}
+	}
+
+	connectors := make([]types.ServiceModelConnectorResp, 0, len(connectorIDs))
+	if len(connectorIDs) == 0 {
+		return connectors, nil
+	}
+	if s.ConnectorRepo == nil {
+		return nil, fmt.Errorf("connector repository is not configured")
+	}
+
+	connectorByID, err := s.ConnectorRepo.GetModelConnectorsByIDs(ctx, connectorIDs)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load model connectors: %w", err)
+	}
+
+	componentTypes, err := s.Provider.ListComponents()
+	if err != nil {
+		return nil, fmt.Errorf("failed to load component type metadata: %w", err)
+	}
+
+	providerNames := make(map[string]string)
+	for _, provider := range s.Provider.GetModelProviders(constants.DeploymentTypeRemote) {
+		providerNames[provider.ID] = provider.Name
+	}
+
+	for _, id := range connectorIDs {
+		connector, ok := connectorByID[id]
+		if !ok {
+			continue
+		}
+
+		componentType := types.ComponentType{ID: connector.ComponentType}
+		catalogmodels.SetComponentTypeNames(&componentType, componentTypes)
+
+		providerName, ok := providerNames[connector.Provider]
+		if !ok {
+			providerName = connector.Provider
+		}
+
+		connectors = append(connectors, types.ServiceModelConnectorResp{
+			ID:            connector.ID.String(),
+			Name:          connector.Name,
+			Type:          connector.Type,
+			ComponentType: componentType,
+			Provider:      types.ProviderInfo{ID: connector.Provider, Name: providerName},
+			Status:        string(connector.Status),
+			Message:       connector.Message,
+		})
+	}
+
+	return connectors, nil
 }
 
 // filterComponentMetadata filters component parameters to exclude sensitive data.
