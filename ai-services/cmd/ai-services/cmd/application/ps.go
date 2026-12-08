@@ -9,6 +9,7 @@ import (
 
 	appTypes "github.com/project-ai-services/ai-services/internal/pkg/application/types"
 	catalogClient "github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
+	catalogTypes "github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	appFlags "github.com/project-ai-services/ai-services/internal/pkg/cli/constants/application"
 	cliUtils "github.com/project-ai-services/ai-services/internal/pkg/cli/utils"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
@@ -110,6 +111,13 @@ func renderApplicationPS(ctx context.Context, opts appTypes.ListOptions) error {
 		pods := append(psResp.Services, psResp.Components...)
 		for _, row := range cliUtils.BuildPSRows(psResp.Name, psResp.WorkerName, psResp.Namespace, psResp.RuntimeType, "", pods, opts.OutputWide) {
 			printer.AppendRow(row...)
+		}
+
+		// Remote models run outside the cluster
+		// One row each, named after the model, with the model's own status.
+		for _, m := range psResp.RemoteModels {
+			pod := catalogTypes.Pod{PodName: m.Name, Status: catalogTypes.Status(m.Status)}
+			printer.AppendRow(cliUtils.BuildPodRowFromAPI(psResp.Name, "", "", "", pod, opts.OutputWide)...)
 		}
 	}
 

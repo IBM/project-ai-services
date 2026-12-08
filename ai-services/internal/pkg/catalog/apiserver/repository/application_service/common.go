@@ -1263,12 +1263,13 @@ func (s *ApplicationServiceBase) ApplicationsPs(ctx context.Context, appID uuid.
 	}
 
 	psResp := &types.ApplicationPSResponse{
-		ID:          app.ID.String(),
-		Name:        app.Name,
-		RuntimeType: workerInfo.RuntimeType,
-		WorkerName:  workerInfo.Name,
-		Services:    servicePods,
-		Components:  componentPods,
+		ID:           app.ID.String(),
+		Name:         app.Name,
+		RuntimeType:  workerInfo.RuntimeType,
+		WorkerName:   workerInfo.Name,
+		Services:     servicePods,
+		Components:   componentPods,
+		RemoteModels: s.collectRemoteModels(ctx, app.Services),
 	}
 
 	// Namespace is only meaningful for OpenShift workers
@@ -1327,13 +1328,7 @@ func (s *ApplicationServiceBase) collectComponentPods(
 				continue
 			}
 
-			componentRT, namespace := rt, ""
-			if s.isModelComponent(ctx, dependency.DependencyID) {
-				componentRT = modelRT
-				if runtimeTypes.RuntimeType(runtimeType) == runtimeTypes.RuntimeTypeOpenShift {
-					namespace = catalogutils.ModelsNamespace()
-				}
-			}
+			componentRT, namespace := s.componentRuntime(ctx, rt, modelRT, runtimeType, dependency.DependencyID)
 
 			componentPod, err := loadApplicationPods(ctx, componentRT, componentID)
 			if err != nil {
@@ -1357,6 +1352,66 @@ func (s *ApplicationServiceBase) collectComponentPods(
 	logger.InfofCtx(ctx, "Successfully collected %d unique component pods", len(componentPods))
 
 	return componentPods, nil
+}
+
+// componentRuntime picks the runtime a component's pods are read from, and the namespace to report for
+// them. A model is deployed in the shared models namespace, which is only reported on OpenShift.
+func (s *ApplicationServiceBase) componentRuntime(
+	ctx context.Context,
+	rt runtime.Runtime,
+	modelRT runtime.Runtime,
+	runtimeType string,
+	componentID uuid.UUID,
+) (runtime.Runtime, string) {
+	if !s.isModelComponent(ctx, componentID) {
+		return rt, ""
+	}
+
+	if runtimeTypes.RuntimeType(runtimeType) == runtimeTypes.RuntimeTypeOpenShift {
+		return modelRT, catalogutils.ModelsNamespace()
+	}
+
+	return modelRT, ""
+}
+
+// collectRemoteModels returns the status of the remote models the services use. A remote model is a
+// connector dependency and has no pods. Connectors that are not models are skipped.
+func (s *ApplicationServiceBase) collectRemoteModels(ctx context.Context, services []models.Service) []types.ModelPSResponse {
+	remoteModels := []types.ModelPSResponse{}
+	if s.Models == nil {
+		return remoteModels
+	}
+
+	seen := make(map[uuid.UUID]bool)
+
+	for _, service := range services {
+		deps, err := s.ServiceDependencyRepo.GetDependenciesByServiceID(ctx, service.ID)
+		if err != nil {
+			logger.ErrorfCtx(ctx, "failed to get dependencies for service %s: %v", service.ID, err)
+
+			continue
+		}
+
+		for _, dep := range deps {
+			if dep.DependencyType != models.DependencyTypeConnector || seen[dep.DependencyID] {
+				continue
+			}
+
+			seen[dep.DependencyID] = true
+
+			// An empty owner skips the ownership check: the caller was already authorised for the application.
+			ps, err := s.Models.GetModelPS(ctx, dep.DependencyID, "")
+			if err != nil {
+				logger.DebugfCtx(ctx, "connector %s is not a model, skipping in ps: %v", dep.DependencyID, err)
+
+				continue
+			}
+
+			remoteModels = append(remoteModels, *ps)
+		}
+	}
+
+	return remoteModels
 }
 
 // isModelComponent reports whether the component is a model, which lives outside the application namespace.
