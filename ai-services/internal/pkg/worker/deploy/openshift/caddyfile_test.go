@@ -284,13 +284,13 @@ func TestCatalogChartNetworkPolicies(t *testing.T) {
 		assert.Nil(t, rule.From[0].PodSelector)
 
 		for name, np := range byName {
-			if name == "allow-services-to-litellm" {
+			if name == "allow-services-to-litellm" || name == "allow-services-to-catalog-api" {
 				continue
 			}
 			for _, r := range np.Spec.Ingress {
 				for _, from := range r.From {
 					if from.NamespaceSelector != nil && len(from.NamespaceSelector.MatchLabels) == 0 && len(from.NamespaceSelector.MatchExpressions) == 0 {
-						t.Errorf("policy %q admits every namespace: only allow-services-to-litellm may", name)
+						t.Errorf("policy %q admits every namespace: only allow-services-to-litellm and allow-services-to-catalog-api may", name)
 					}
 				}
 			}
@@ -313,13 +313,13 @@ func TestCatalogChartNetworkPolicies(t *testing.T) {
 		assert.Nil(t, rule.From[0].PodSelector)
 
 		for name, np := range byName {
-			if name == "allow-services-to-catalog-api" {
+			if name == "allow-services-to-litellm" || name == "allow-services-to-catalog-api" {
 				continue
 			}
 			for _, r := range np.Spec.Ingress {
 				for _, from := range r.From {
 					if from.NamespaceSelector != nil && len(from.NamespaceSelector.MatchLabels) == 0 && len(from.NamespaceSelector.MatchExpressions) == 0 {
-						t.Errorf("policy %q admits every namespace: only allow-services-to-catalog-api may", name)
+						t.Errorf("policy %q admits every namespace: only allow-services-to-litellm and allow-services-to-catalog-api may", name)
 					}
 				}
 			}
