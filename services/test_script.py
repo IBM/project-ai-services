@@ -52,6 +52,7 @@ SAMPLE_TEXT = (
 
 
 def parse_args():
+    """Parse command-line arguments."""
     p = argparse.ArgumentParser(description="Summarization determinism tester")
     p.add_argument("--base-url", default=os.getenv("SUMMARIZE_URL", "http://localhost:6000"),
                     help="Base URL of the summarize service (default: $SUMMARIZE_URL or http://localhost:6000)")
@@ -232,6 +233,7 @@ def compare_results(results):
 
 
 def main():
+    """Run the summarization determinism test."""
     args = parse_args()
 
     print(f"Summarization Determinism Test")
