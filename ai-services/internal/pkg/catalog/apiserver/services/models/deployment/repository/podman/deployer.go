@@ -42,8 +42,6 @@ func NewPodmanDeployer(routes RouteRegistrar) *PodmanDeployer {
 // Check verifies that the worker has the accelerator cards all of plans need together. It only
 // discovers free cards; Start is what allocates them. Support for another accelerator vendor is
 // added where the cards are counted (below) and discovered (podmanutils.FreeAccelerators).
-// Discovery runs under the worker lock Start allocates under, so it never counts the cards of a
-// model that is being started as free.
 func (d *PodmanDeployer) Check(ctx context.Context, rt runtime.Runtime, plans []*types.LocalPlan) error {
 	required := accelerator.Counts{}
 
@@ -64,12 +62,6 @@ func (d *PodmanDeployer) Check(ctx context.Context, rt runtime.Runtime, plans []
 	if required.IsEmpty() {
 		return nil
 	}
-
-	unlock, err := d.lockCards(ctx, plans[0].WorkerName)
-	if err != nil {
-		return err
-	}
-	defer unlock()
 
 	free, err := podmanutils.FreeAccelerators(ctx, rt)
 	if err != nil {
