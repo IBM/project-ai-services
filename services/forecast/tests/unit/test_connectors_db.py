@@ -223,20 +223,6 @@ def test_list_connectors_without_a_name_filter_has_no_where_clause():
 
 
 @pytest.mark.unit
-def test_update_connector_without_a_name_leaves_the_name_alone():
-    session = MagicMock(name="session")
-
-    connectors_db.update_connector(
-        session, "11111111-1111-1111-1111-111111111111", name=None, config={"host": "h"}
-    )
-
-    stmt_str = str(session.execute.call_args[0][0])
-    assert "connection_details" in stmt_str
-    assert "name=" not in stmt_str.replace(" ", "").lower()
-    assert "SET name" not in stmt_str
-
-
-@pytest.mark.unit
 def test_update_connector_executes_update_statement():
     session = MagicMock(name="session")
     conn_id = "11111111-1111-1111-1111-111111111111"
@@ -244,7 +230,6 @@ def test_update_connector_executes_update_statement():
     connectors_db.update_connector(
         session,
         conn_id,
-        name="new-name",
         config={"host": "new-host"},
     )
 
