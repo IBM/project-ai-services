@@ -347,6 +347,9 @@ func (g *openshiftGatherer) collectSystemInfo(ctx context.Context, rt *openshift
 		return
 	}
 
+	// AI Services version.
+	writeFile(ctx, sysDir, "version.txt", []byte(aiServicesVersionString()))
+
 	// Cluster server version.
 	ver, err := rt.KubeClient.Discovery().ServerVersion()
 	if err != nil {
