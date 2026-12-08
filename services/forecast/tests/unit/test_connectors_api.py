@@ -620,35 +620,13 @@ def test_put_null_port_clears_the_port(client, db):
 
 @pytest.mark.unit
 def test_put_unknown_connector_is_404(client, db):
-    response = client.put(f"/v1/connectors/{CONNECTOR_ID}", json={"name": "new"})
+    response = client.put(
+        f"/v1/connectors/{CONNECTOR_ID}",
+        json={"connection_details": {"port": 9000, "password": "pass"}},
+    )
 
     assert response.status_code == 404
     _assert_envelope(response.json(), "RESOURCE_NOT_FOUND", 404)
-
-
-@pytest.mark.unit
-def test_put_renames_without_touching_the_secrets(client, db):
-    row = _stored_row()
-    db.get_connector.return_value = row
-
-    response = client.put(f"/v1/connectors/{CONNECTOR_ID}", json={"name": "renamed"})
-
-    assert response.status_code == 200
-    kwargs = db.update_connector.call_args.kwargs
-    assert kwargs["name"] == "renamed"
-    assert kwargs["config"] == row.config
-
-
-@pytest.mark.unit
-def test_put_with_a_name_that_is_taken_is_409(client, db):
-    db.get_connector.return_value = _stored_row()
-    db.update_connector.side_effect = IntegrityError("UPDATE", {}, Exception("duplicate key"))
-
-    response = client.put(f"/v1/connectors/{CONNECTOR_ID}", json={"name": "taken"})
-
-    assert response.status_code == 409
-    _assert_envelope(response.json(), "RESOURCE_LOCKED", 409)
-    assert "taken" in response.json()["error"]["message"]
 
 
 @pytest.mark.unit
@@ -668,7 +646,6 @@ def test_put_partial_details_keeps_other_keys_and_reencrypts_the_password(client
     assert config["port"] == 9000
     assert config["password"] not in ("old-pass", "new-pass")
     assert decrypt_secrets(config)["password"] == "new-pass"
-    assert db.update_connector.call_args.kwargs["name"] is None
 
 
 @pytest.mark.unit
@@ -688,9 +665,13 @@ def test_put_that_breaks_the_merged_details_is_400_and_writes_nothing(client, db
 @pytest.mark.unit
 @pytest.mark.parametrize(
     "body",
-    [{"type": "db2_for_i"}, {"service_settings": {"forecast": {"table": "T", "targetColumn": "C", "inputColumns": ["A"]}}}],
+    [
+        {"name": "new-name"},
+        {"type": "db2_for_i"},
+        {"service_settings": {"forecast": {"table": "T", "targetColumn": "C", "inputColumns": ["A"]}}},
+    ],
 )
-def test_put_rejects_type_and_service_settings(client, db, body):
+def test_put_rejects_unmodifiable_fields(client, db, body):
     db.get_connector.return_value = _stored_row()
 
     response = client.put(f"/v1/connectors/{CONNECTOR_ID}", json=body)
@@ -862,7 +843,10 @@ def test_put_with_another_integrity_error_is_a_database_error(client, db):
         "UPDATE", {}, MagicMock(pgcode="23502")
     )
 
-    response = client.put(f"/v1/connectors/{CONNECTOR_ID}", json={"name": "renamed"})
+    response = client.put(
+        f"/v1/connectors/{CONNECTOR_ID}",
+        json={"connection_details": {"port": 9000, "password": "pass"}},
+    )
 
     assert response.status_code == 500
     _assert_envelope(response.json(), "DATABASE_ERROR", 500)
@@ -935,21 +919,13 @@ def test_put_that_fails_to_encrypt_the_merged_details_is_500_and_writes_nothing(
 
 
 @pytest.mark.unit
-def test_put_rename_without_a_usable_key_still_succeeds(client, db):
-    db.get_connector.return_value = _stored_row()
-
-    with patch.object(settings.forecast, "db_encryption_key", SecretStr("")):
-        response = client.put(f"/v1/connectors/{CONNECTOR_ID}", json={"name": "renamed"})
-
-    assert response.status_code == 200
-    assert db.update_connector.call_args.kwargs["name"] == "renamed"
-
-
-@pytest.mark.unit
 def test_put_reads_the_connector_for_update(client, db):
     db.get_connector.return_value = _stored_row()
 
-    client.put(f"/v1/connectors/{CONNECTOR_ID}", json={"name": "renamed"})
+    client.put(
+        f"/v1/connectors/{CONNECTOR_ID}",
+        json={"connection_details": {"port": 9000, "password": "pass"}},
+    )
 
     assert db.get_connector.call_args_list[-1].kwargs == {"for_update": True}
 
@@ -1015,7 +991,10 @@ def test_database_error_on_put_does_not_expose_the_parameters(client, db, caplog
     )
 
     with caplog.at_level("ERROR"):
-        response = client.put(f"/v1/connectors/{CONNECTOR_ID}", json={"name": "renamed"})
+        response = client.put(
+            f"/v1/connectors/{CONNECTOR_ID}",
+            json={"connection_details": {"port": 9000, "password": "pass"}},
+        )
 
     assert response.status_code == 500
     _assert_envelope(response.json(), "DATABASE_ERROR", 500)
@@ -1032,7 +1011,10 @@ def test_database_lock_timeout_returns_409(client, db):
         "UPDATE connectors", {}, orig_exc
     )
 
-    response = client.put(f"/v1/connectors/{CONNECTOR_ID}", json={"name": "renamed"})
+    response = client.put(
+        f"/v1/connectors/{CONNECTOR_ID}",
+        json={"connection_details": {"port": 9000, "password": "pass"}},
+    )
 
     assert response.status_code == 409
     _assert_envelope(response.json(), "RESOURCE_LOCKED", 409)
@@ -1200,7 +1182,10 @@ def test_lock_timeout_with_psycopg3_sqlstate_returns_409(client, db):
         "UPDATE connectors", {}, orig_exc
     )
 
-    response = client.put(f"/v1/connectors/{CONNECTOR_ID}", json={"name": "renamed"})
+    response = client.put(
+        f"/v1/connectors/{CONNECTOR_ID}",
+        json={"connection_details": {"port": 9000, "password": "pass"}},
+    )
 
     assert response.status_code == 409
     _assert_envelope(response.json(), "RESOURCE_LOCKED", 409)
@@ -1733,9 +1718,6 @@ def test_put_that_swaps_the_certificate_for_the_flag_in_one_request_succeeds(cli
 @pytest.mark.unit
 def test_put_of_a_connector_stored_before_the_tls_fields_must_set_one_of_them(client, db):
     db.get_connector.return_value = _stored_row(legacy=True)
-
-    # A rename does not touch the details, so it is still accepted.
-    assert client.put(f"/v1/connectors/{CONNECTOR_ID}", json={"name": "renamed"}).status_code == 200
 
     # Changing other details keeps the connector without TLS settings, so it is refused.
     response = client.put(

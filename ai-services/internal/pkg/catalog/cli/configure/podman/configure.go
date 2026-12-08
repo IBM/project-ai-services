@@ -149,6 +149,18 @@ func executeCatalogDeployment(ctx context.Context, deployCtx *deploy.DeployConte
 	return caddyCtx, useExistingCert, nil
 }
 
+// registerPrivateIngress exposes the catalog's private mTLS ingress routes for services on
+// remote workers: LiteLLM and the catalog's service-auth endpoints.
+func registerPrivateIngress(ctx context.Context, caddyCtx *caddy.Context, routeInfos []caddy.TemplateRouteInfo) error {
+	// Expose LiteLLM on the private mTLS ingress for services on remote workers.
+	if err := routes.RegisterLiteLLMIngress(ctx, caddyCtx, routeInfos); err != nil {
+		return err
+	}
+
+	// Expose the catalog's service-auth endpoints on the same ingress for those services.
+	return routes.RegisterCatalogAuthIngress(ctx, caddyCtx, routeInfos)
+}
+
 // handlePostDeployment handles route registration, login verification,
 // local worker join, and next steps display after catalog deployment.
 func handlePostDeployment(ctx context.Context, caddyCtx *caddy.Context, deployCtx *deploy.DeployContext, opts catalogUtils.PodmanConfigureOptions, adminPassword string, isReinstall bool) error {
@@ -166,8 +178,7 @@ func handlePostDeployment(ctx context.Context, caddyCtx *caddy.Context, deployCt
 		return fmt.Errorf("route registration failed: %w", err)
 	}
 
-	// Expose LiteLLM on the private mTLS ingress for services on remote workers.
-	if err := routes.RegisterLiteLLMIngress(ctx, caddyCtx, routeInfos); err != nil {
+	if err := registerPrivateIngress(ctx, caddyCtx, routeInfos); err != nil {
 		return err
 	}
 

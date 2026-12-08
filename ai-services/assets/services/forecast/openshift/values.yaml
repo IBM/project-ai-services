@@ -1,5 +1,5 @@
 forecast:
-  image: icr.io/ai-services-cicd/forecast-service:v0.0.13
+  image: icr.io/ai-services-cicd/forecast-service:v0.0.15
   log_level: "INFO"
   database: "forecast_metadata"
   # @generate:password length=32, special=false
@@ -17,3 +17,7 @@ postgres:
   storage: 5Gi
   # @generate:password
   password: ""
+
+# The catalog addresses (JWKS URL, plaintext hosts) come from the shared "catalog-auth" secret
+# that the catalog creates in the namespace at deploy time.
+authAudience: "forecast"

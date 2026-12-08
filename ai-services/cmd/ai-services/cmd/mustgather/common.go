@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/project-ai-services/ai-services/cmd/ai-services/cmd/version"
 	catalogClient "github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/config"
 	catalogConstants "github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
@@ -52,6 +53,14 @@ func createOutputDir(base string) (string, error) {
 	}
 
 	return dir, nil
+}
+
+// ── system info ───────────────────────────────────────────────────────────────
+
+// aiServicesVersionString returns the formatted version string for ai-services.
+func aiServicesVersionString() string {
+	return fmt.Sprintf("AI Services:\nVersion: %s\nGitCommit: %s\nBuildDate: %s\n",
+		version.Version, version.GitCommit, version.BuildDate)
 }
 
 // ── catalog credentials ───────────────────────────────────────────────────────

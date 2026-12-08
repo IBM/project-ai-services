@@ -193,7 +193,7 @@ must-gather.local.<timestamp>/
 ├── secrets/
 │   └── secrets.json                  # secret metadata only, values never exposed
 ├── system/
-│   ├── version.txt                   # podman version
+│   ├── version.txt                   # ai-services and podman version
 │   ├── info.json                     # podman info (sanitized)
 │   └── system-df.txt                 # podman system df
 ├── network/
@@ -255,6 +255,7 @@ must-gather.local.<timestamp>/
 │       └── volumes/
 │           └── pvcs.json             # PersistentVolumeClaims (sanitized)
 └── system/
+    ├── version.txt                   # ai-services version
     ├── version.json                  # cluster server version
     └── nodes.json                    # node list (sanitized)
 ```
@@ -297,7 +298,7 @@ must-gather --runtime podman
   │     └─ NO (Worker node) ─► Collect worker pods (worker/pods/) & application pods (pods/) via catalog API
   │
   ├─► Collect system info           (always)
-  │     ├─ podman version
+  │     ├─ ai-services and podman version (version.txt)
   │     ├─ podman info
   │     └─ podman system df
   │
@@ -341,6 +342,7 @@ must-gather --runtime openshift
   │     └─ NO (Worker cluster) ─► Collect application pods via catalog API [requires catalog login]
   │
   ├─► Collect system info           (always) → system/
+  │     ├─ ai-services version (version.txt)
   │     ├─ cluster server version
   │     └─ node list
   │

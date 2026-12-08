@@ -27,12 +27,13 @@
 - id: compact-4k
   default: false
   name: "Compact"
-  description: "1 card, 100 GiB RAM, 3k context"
+  description: "1 card, 100 GiB RAM, 4k context"
   params:
     resources:
       memory: 107374182400 # 100Gi in bytes
       accelerators:
         ibm.com/spyre_pf: 1
-    maxModelLen: 3072
+    maxModelLen: 4096
     maxBatchSize: 16
     shmSize: "2Gi"
+

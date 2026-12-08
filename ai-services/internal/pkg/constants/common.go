@@ -35,6 +35,17 @@ const (
 	TemplateNoValue        = "<no value>" // TemplateNoValue is the placeholder string produced by Go text/template when a field is missing.
 )
 
+// Service names, used as service token audiences.
+const (
+	ServiceDigitize   = "digitize"
+	ServiceForecast   = "forecast"
+	ServiceChat       = "chat"
+	ServiceSimilarity = "similarity"
+	ServiceSummarize  = "summarize"
+	ServiceExtract    = "extract"
+	ServiceTranslate  = "translate"
+)
+
 const (
 	DirPerm  = 0755
 	FilePerm = 0644
@@ -124,6 +135,11 @@ const (
 const (
 	// PodmanAuthSecret represents podman auth secret name.
 	PodmanAuthSecret = "podman-auth-secret"
+	// CatalogAuthSecret is the secret holding the catalog auth settings shared by every service on
+	// a worker (Podman) or in an application namespace (OpenShift). Service pods read it through
+	// envFrom, so each key is an environment variable name. It has no pod label, so uninstall
+	// removes it by name.
+	CatalogAuthSecret = "catalog-auth"
 	// VolumeLabel represents the volume name associated with Pod.
 	VolumeLabel = "ai-services.io/volume"
 	// VolumeSkipLabel represents volumes associated with pod should be skipped while deletion.

@@ -216,7 +216,7 @@ graph LR
 | **GET**    | `/v1/connectors`                        | List connectors with pagination and a name filter.                                                                                                             |
 | **GET**    | `/v1/connectors/{connector_id}`         | Get a connector. Secrets are never returned.                                                                                                                   |
 | **GET**    | `/v1/connectors/{connector_id}/jobs`    | Training history of a connector: the overall job statistics and the retained jobs.                                                                  |
-| **PUT**    | `/v1/connectors/{connector_id}`         | Partially update a connector (`name`, `connection_details`). **Called by the catalog only: not in the OpenAPI schema.**                                         |
+| **PUT**    | `/v1/connectors/{connector_id}`         | Partially update a connector (`connection_details`). **Called by the catalog only: not in the OpenAPI schema.**                                         |
 | **GET**    | `/health`                               | Service health check (DB and Triton reachability).                                                                                                             |
 
 ---
@@ -549,20 +549,19 @@ Returns `200`, or `404 RESOURCE_NOT_FOUND` when the connector does not exist.
 
 #### PUT /v1/connectors/{connector_id} — Update a Connector
 
-**Content-Type:** `application/json`. All fields are optional. The request model forbids extra fields, so `type` and `service_settings` cannot be changed and are rejected with `422`. Digitize's update model ignores extra fields instead; this service rejects them.
+**Content-Type:** `application/json`. All fields are optional. The request model forbids extra fields, so `name`, `type` and `service_settings` cannot be changed and are rejected with `422`. Digitize's update model ignores extra fields instead; this service rejects them.
 
 | Field                | Type   | Description                                                                                  |
 |:---------------------|:-------|:---------------------------------------------------------------------------------------------|
-| `name`               | string | New unique name.                                                                             |
 | `connection_details` | object | Partial. Only the supplied keys are overwritten; the others, including stored secrets, stay. |
 
 - A successful update returns `200` with an empty body. An empty request body is a no-op and also returns `200`.
 - The merged details are validated against the type before anything is written. The stored secrets are decrypted for that check. A failure returns `400 INVALID_REQUEST`.
 - Supplied secret fields are encrypted again before they are stored.
-- The merged details must keep exactly one of `certificate` and `allow_insecure_connection: true` (Section 11.1). A `PUT` that would leave both, or neither, returns `400` and changes nothing, so a working connector is never turned into one that cannot connect. To switch modes, send both fields in one request, for example `"certificate": null` with `"allow_insecure_connection": true`. Only a `PUT` that supplies `connection_details` is checked: a rename is not.
+- The merged details must keep exactly one of `certificate` and `allow_insecure_connection: true` (Section 11.1). A `PUT` that would leave both, or neither, returns `400` and changes nothing, so a working connector is never turned into one that cannot connect. To switch modes, send both fields in one request, for example `"certificate": null` with `"allow_insecure_connection": true`.
 - A new `password` is required when `host`, `port`, `schema`, `username` or `allow_insecure_connection` changes, and whenever a `certificate` is supplied (`null` clears it: the key stays stored with the value `null`, which the loader must treat as no certificate). Without it the call returns `400`, so the stored password is never replayed to another target or under a weaker TLS check. A connector stored before these fields existed has `allow_insecure_connection` unset, which counts as `false`.
 - A `PUT` on a `FAILED` connector is accepted when it is valid, but it does not change the status and does not start a training.
-- A `PUT` that changes `connection_details` needs a usable `DB_ENCRYPTION_KEY`, because the stored secrets are decrypted and the supplied ones are encrypted. Without one it returns `500` and writes nothing. A rename does not need the key.
+- A `PUT` that changes `connection_details` needs a usable `DB_ENCRYPTION_KEY`, because the stored secrets are decrypted and the supplied ones are encrypted. Without one it returns `500` and writes nothing.
 - A job reads the connector when it runs. An update therefore applies to the first training, if it has not started yet, and to later scheduled runs.
 
 ### 6.3 GET /health
@@ -834,7 +833,7 @@ The three resource values are **to be provided by DEV**, as for the rest of this
 **`podman/values.yaml`:**
 
 ```yaml
-image: quay.io/powercloud/tritonserver:2.70.0-0
+image: quay.io/powercloud/tritonserver:2.73.0-0
 ```
 
 **Wiring in the Forecast service's `metadata.yaml`:**

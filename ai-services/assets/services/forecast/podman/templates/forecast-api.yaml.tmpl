@@ -77,7 +77,7 @@ spec:
         failureThreshold: 3
       readinessProbe:
         httpGet:
-          path: /health
+          path: /ready
           port: 8500
         initialDelaySeconds: 10
         periodSeconds: 5
@@ -104,11 +104,17 @@ spec:
           value: "/models"
         - name: WORKER_MEMORY_LIMIT_MB
           value: "9900"
+        # AUTH_JWKS_URL and AUTH_JWKS_PLAINTEXT_HOSTS come from the shared catalog-auth secret.
+        - name: AUTH_AUDIENCE
+          value: "{{ .Values.authAudience }}"
       resources:
         requests:
           memory: "12Gi"
         limits:
           memory: "12Gi"
+      envFrom:
+        - secretRef:
+            name: "catalog-auth"
       volumeMounts:
         - mountPath: /var/cache:z
           name: cache

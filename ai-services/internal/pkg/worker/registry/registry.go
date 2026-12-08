@@ -200,7 +200,7 @@ func IngressHost(workerName string, metadata map[string]string) string {
 	}
 
 	if suffix := metadata[workerconstants.MetaKeyDomainSuffix]; suffix != "" {
-		return strings.ToLower(workerName + "." + suffix)
+		return strings.ToLower(workerName + workerconstants.IngressLabelSuffix + "." + suffix)
 	}
 
 	return ""

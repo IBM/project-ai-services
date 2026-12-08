@@ -1,5 +1,5 @@
 extract:
-  image: icr.io/ai-services-cicd/extract-service:v0.0.26
+  image: icr.io/ai-services-cicd/extract-service:v0.0.27
   log_level: "INFO"
   database: "extract_metadata"
   resources:
@@ -28,3 +28,7 @@ mcp:
     limits:
       cpu: "250m"
       memory: "512Mi"
+
+# The catalog addresses (JWKS URL, plaintext hosts) come from the shared "catalog-auth" secret
+# that the catalog creates in the namespace at deploy time.
+authAudience: "extract"

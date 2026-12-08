@@ -41,6 +41,14 @@ func (s *Sender) WorkerName() string {
 	return s.workerName
 }
 
+// WorkerMetadata returns the registration metadata of the worker this Sender targets, or nil when
+// it is not connected.
+func (s *Sender) WorkerMetadata() map[string]string {
+	meta, _ := s.registry.WorkerMetadata(s.workerName)
+
+	return meta
+}
+
 // Send encodes payload as JSON, enqueues the Command on the worker's channel,
 // and blocks until the worker returns a CommandResult or ctx/timeout expires.
 //
