@@ -158,7 +158,7 @@ func (r *registryResolver) PrivateIngressHost(name string) (string, error) {
 		return "", err
 	}
 
-	return name + "." + suffix, nil
+	return name + workerconstants.IngressLabelSuffix + "." + suffix, nil
 }
 
 // PrivateIngressPort returns the private ingress port the named worker reported, or proxy.DefaultPrivateIngressPort if unset.
