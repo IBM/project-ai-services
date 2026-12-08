@@ -12,6 +12,7 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/db/models"
 	dbrepo "github.com/project-ai-services/ai-services/internal/pkg/catalog/db/repository"
+	"github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -158,4 +159,111 @@ func TestCollectServiceParams(t *testing.T) {
 
 	assert.Equal(t, apimodels.ServiceParams{"forecast": {"table": "sales"}}, collectServiceParams(services))
 	assert.Empty(t, collectServiceParams(nil))
+}
+
+// componentsByID is a ComponentRepository that answers GetByID.
+type componentsByID struct {
+	dbrepo.ComponentRepository
+
+	components map[uuid.UUID]*models.Component
+	err        error
+}
+
+func (c *componentsByID) GetByID(_ context.Context, id uuid.UUID) (*models.Component, error) {
+	return c.components[id], c.err
+}
+
+func TestLoadServiceComponents(t *testing.T) {
+	t.Run("only component dependencies are looked up", func(t *testing.T) {
+		connector := uuid.New()
+		repo := &componentsByID{err: errors.New("must not be called")}
+		s := &ApplicationServiceBase{ComponentRepo: repo}
+
+		got, err := s.loadServiceComponents(t.Context(), []models.ServiceDependency{
+			{DependencyID: connector, DependencyType: models.DependencyTypeConnector},
+		})
+
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	})
+
+	t.Run("a component that no longer exists is skipped", func(t *testing.T) {
+		s := &ApplicationServiceBase{ComponentRepo: &componentsByID{}}
+
+		got, err := s.loadServiceComponents(t.Context(), []models.ServiceDependency{
+			{DependencyID: uuid.New(), DependencyType: models.DependencyTypeComponent},
+		})
+
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	})
+
+	t.Run("a lookup failure is returned", func(t *testing.T) {
+		boom := errors.New("db down")
+		s := &ApplicationServiceBase{ComponentRepo: &componentsByID{err: boom}}
+
+		_, err := s.loadServiceComponents(t.Context(), []models.ServiceDependency{
+			{DependencyID: uuid.New(), DependencyType: models.DependencyTypeComponent},
+		})
+
+		require.ErrorIs(t, err, boom)
+	})
+}
+
+func TestResolveComponentType(t *testing.T) {
+	s := &ApplicationServiceBase{}
+
+	t.Run("complete metadata is returned as is", func(t *testing.T) {
+		metadata := &types.Component{ComponentType: types.ComponentType{ID: "llm", Name: "LLM", ShortName: "LLM"}}
+
+		got, err := s.resolveComponentType("llm", metadata)
+
+		require.NoError(t, err)
+		assert.Equal(t, metadata.ComponentType, got)
+	})
+
+	t.Run("a missing id falls back to the component's type", func(t *testing.T) {
+		metadata := &types.Component{ComponentType: types.ComponentType{Name: "Embedding", ShortName: "Emb"}}
+
+		got, err := s.resolveComponentType("embedding", metadata)
+
+		require.NoError(t, err)
+		assert.Equal(t, types.ComponentType{ID: "embedding", Name: "Embedding", ShortName: "Emb"}, got)
+	})
+}
+
+func TestBuildConnectorResp(t *testing.T) {
+	id := uuid.New()
+	componentTypes := []types.Component{
+		{ComponentType: types.ComponentType{ID: "llm", Name: "Large Language Model", ShortName: "LLM"}},
+	}
+	connector := dbrepo.ModelConnectorDetails{
+		ID:            id,
+		Name:          "my-model",
+		Type:          constants.ConnectorTypeModels,
+		Provider:      "openai",
+		ComponentType: "llm",
+		Status:        models.ConnectorStatus("ready"),
+		Message:       "ok",
+	}
+
+	t.Run("the provider display name is used when known", func(t *testing.T) {
+		got := buildConnectorResp(connector, componentTypes, map[string]string{"openai": "OpenAI"})
+
+		assert.Equal(t, types.ServiceModelConnectorResp{
+			ID:            id.String(),
+			Name:          "my-model",
+			Type:          constants.ConnectorTypeModels,
+			ComponentType: types.ComponentType{ID: "llm", Name: "Large Language Model", ShortName: "LLM"},
+			Provider:      types.ProviderInfo{ID: "openai", Name: "OpenAI"},
+			Status:        "ready",
+			Message:       "ok",
+		}, got)
+	})
+
+	t.Run("an unknown provider falls back to its id", func(t *testing.T) {
+		got := buildConnectorResp(connector, componentTypes, map[string]string{})
+
+		assert.Equal(t, types.ProviderInfo{ID: "openai", Name: "openai"}, got.Provider)
+	})
 }

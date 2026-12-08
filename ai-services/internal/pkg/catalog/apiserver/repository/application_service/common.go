@@ -388,60 +388,83 @@ func (s *ApplicationServiceBase) loadServiceComponents(ctx context.Context, sd [
 	components := []types.ServiceComponentResp{}
 	for _, dependency := range sd {
 		// Only process component-type dependencies
-		if dependency.DependencyType == models.DependencyTypeComponent {
-			// Fetch component details from database
-			component, err := s.ComponentRepo.GetByID(ctx, dependency.DependencyID)
-			if err != nil {
-				return nil, fmt.Errorf("failed to get component: %w", err)
-			}
-			if component == nil {
-				continue
-			}
-
-			// Get provider name from catalog metadata using existing LoadComponent helper
-			componentMetadata, err := s.Provider.LoadComponent(component.Type, component.Provider)
-			if err != nil {
-				return nil, fmt.Errorf("failed to load component metadata for %s/%s: %w", component.Type, component.Provider, err)
-			}
-
-			var componentType types.ComponentType
-			if componentMetadata != nil {
-				componentType = componentMetadata.ComponentType
-			}
-			if componentType.ID == "" {
-				componentType.ID = component.Type
-			}
-			if componentType.Name == "" || componentType.ShortName == "" {
-				componentTypes, err := s.Provider.ListComponents()
-				if err != nil {
-					return nil, fmt.Errorf("failed to load component type metadata: %w", err)
-				}
-				catalogmodels.SetComponentTypeNames(&componentType, componentTypes)
-			}
-
-			providerName := component.Provider // Default to provider ID
-			if componentMetadata != nil && componentMetadata.Name != "" {
-				providerName = componentMetadata.Name
-			}
-
-			// Transform to response object
-			temp := types.ServiceComponentResp{
-				ID:            component.ID.String(),
-				Type:          component.Type,
-				ComponentType: componentType,
-				Provider: types.ProviderInfo{
-					ID:   component.Provider,
-					Name: providerName,
-				},
-				Status:   string(component.Status),
-				Message:  component.Message,
-				Metadata: component.Metadata,
-			}
-			components = append(components, temp)
+		if dependency.DependencyType != models.DependencyTypeComponent {
+			continue
 		}
+
+		resp, err := s.buildServiceComponentResp(ctx, dependency.DependencyID)
+		if err != nil {
+			return nil, err
+		}
+		if resp == nil {
+			continue
+		}
+		components = append(components, *resp)
 	}
 
 	return components, nil
+}
+
+// buildServiceComponentResp builds the response object for a component dependency.
+// Returns nil (without error) when the component no longer exists.
+func (s *ApplicationServiceBase) buildServiceComponentResp(ctx context.Context, componentID uuid.UUID) (*types.ServiceComponentResp, error) {
+	// Fetch component details from database
+	component, err := s.ComponentRepo.GetByID(ctx, componentID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get component: %w", err)
+	}
+	if component == nil {
+		return nil, nil
+	}
+
+	// Get provider name from catalog metadata using existing LoadComponent helper
+	componentMetadata, err := s.Provider.LoadComponent(component.Type, component.Provider)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load component metadata for %s/%s: %w", component.Type, component.Provider, err)
+	}
+
+	componentType, err := s.resolveComponentType(component.Type, componentMetadata)
+	if err != nil {
+		return nil, err
+	}
+
+	providerName := component.Provider // Default to provider ID
+	if componentMetadata != nil && componentMetadata.Name != "" {
+		providerName = componentMetadata.Name
+	}
+
+	return &types.ServiceComponentResp{
+		ID:            component.ID.String(),
+		Type:          component.Type,
+		ComponentType: componentType,
+		Provider: types.ProviderInfo{
+			ID:   component.Provider,
+			Name: providerName,
+		},
+		Status:   string(component.Status),
+		Message:  component.Message,
+		Metadata: component.Metadata,
+	}, nil
+}
+
+// resolveComponentType returns the component type info with ID and display names populated.
+func (s *ApplicationServiceBase) resolveComponentType(typeID string, componentMetadata *types.Component) (types.ComponentType, error) {
+	var componentType types.ComponentType
+	if componentMetadata != nil {
+		componentType = componentMetadata.ComponentType
+	}
+	if componentType.ID == "" {
+		componentType.ID = typeID
+	}
+	if componentType.Name == "" || componentType.ShortName == "" {
+		componentTypes, err := s.Provider.ListComponents()
+		if err != nil {
+			return componentType, fmt.Errorf("failed to load component type metadata: %w", err)
+		}
+		catalogmodels.SetComponentTypeNames(&componentType, componentTypes)
+	}
+
+	return componentType, nil
 }
 
 // loadServicesConnector returns model connectors referenced by a service's dependencies.
@@ -471,37 +494,48 @@ func (s *ApplicationServiceBase) loadServicesConnector(ctx context.Context, depe
 		return nil, fmt.Errorf("failed to load component type metadata: %w", err)
 	}
 
-	providerNames := make(map[string]string)
-	for _, provider := range s.Provider.GetModelProviders(constants.DeploymentTypeRemote) {
-		providerNames[provider.ID] = provider.Name
-	}
+	providerNames := s.remoteModelProviderNames()
 
 	for _, id := range connectorIDs {
 		connector, ok := connectorByID[id]
 		if !ok {
 			continue
 		}
-
-		componentType := types.ComponentType{ID: connector.ComponentType}
-		catalogmodels.SetComponentTypeNames(&componentType, componentTypes)
-
-		providerName, ok := providerNames[connector.Provider]
-		if !ok {
-			providerName = connector.Provider
-		}
-
-		connectors = append(connectors, types.ServiceModelConnectorResp{
-			ID:            connector.ID.String(),
-			Name:          connector.Name,
-			Type:          connector.Type,
-			ComponentType: componentType,
-			Provider:      types.ProviderInfo{ID: connector.Provider, Name: providerName},
-			Status:        string(connector.Status),
-			Message:       connector.Message,
-		})
+		connectors = append(connectors, buildConnectorResp(connector, componentTypes, providerNames))
 	}
 
 	return connectors, nil
+}
+
+// remoteModelProviderNames returns a map of remote model provider ID to display name.
+func (s *ApplicationServiceBase) remoteModelProviderNames() map[string]string {
+	providerNames := make(map[string]string)
+	for _, provider := range s.Provider.GetModelProviders(constants.DeploymentTypeRemote) {
+		providerNames[provider.ID] = provider.Name
+	}
+
+	return providerNames
+}
+
+// buildConnectorResp transforms a model connector to its API response object.
+func buildConnectorResp(connector dbrepo.ModelConnectorDetails, componentTypes []types.Component, providerNames map[string]string) types.ServiceModelConnectorResp {
+	componentType := types.ComponentType{ID: connector.ComponentType}
+	catalogmodels.SetComponentTypeNames(&componentType, componentTypes)
+
+	providerName, ok := providerNames[connector.Provider]
+	if !ok {
+		providerName = connector.Provider
+	}
+
+	return types.ServiceModelConnectorResp{
+		ID:            connector.ID.String(),
+		Name:          connector.Name,
+		Type:          connector.Type,
+		ComponentType: componentType,
+		Provider:      types.ProviderInfo{ID: connector.Provider, Name: providerName},
+		Status:        string(connector.Status),
+		Message:       connector.Message,
+	}
 }
 
 // filterComponentMetadata filters component parameters to exclude sensitive data.
