@@ -112,17 +112,18 @@ class VectorStore(ABC):
         """
         pass
 
+    @abstractmethod
     def classify_error(self, exc: Exception) -> VectorStoreErrorInfo:
         """
         Classify a vector store exception into a structured, user-safe error info.
-        Subclasses override to provide provider-specific classification.
+
+        Args:
+            exc: The exception raised by the vector store operation.
+
+        Returns:
+            VectorStoreErrorInfo: Structured error information.
         """
-        return VectorStoreErrorInfo(
-            code="VECTOR_DB_INDEX_FAILED",
-            summary="Failed to index document",
-            message="Failed to index document into the vector database. Check backend logs for details.",
-            retryable=False,
-        )
+        pass
 
     @abstractmethod
     def get_all_indexed_doc_ids(
