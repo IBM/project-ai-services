@@ -1242,11 +1242,6 @@ func (s *ApplicationServiceBase) ApplicationsPs(ctx context.Context, appID uuid.
 
 	servicePods := s.collectServicePods(ctx, rt, app.Services)
 
-	componentPods, err := s.collectComponentPods(ctx, rt, app.Services)
-	if err != nil {
-		return nil, fmt.Errorf("failed to collect component pods: %w", err)
-	}
-
 	if app.WorkerID == nil {
 		return nil, fmt.Errorf("application %s has no worker_id", app.ID)
 	}
@@ -1254,6 +1249,17 @@ func (s *ApplicationServiceBase) ApplicationsPs(ctx context.Context, appID uuid.
 	workerInfo, err := s.buildWorkerInfo(ctx, *app.WorkerID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to resolve worker for application %s: %w", app.ID, err)
+	}
+
+	// Local models are deployed in the shared models namespace on OpenShift, not the application namespace.
+	modelRT, err := s.Workers.NewRuntime(ctx, workerInfo.Name, catalogutils.ModelsNamespace())
+	if err != nil {
+		return nil, fmt.Errorf("failed to init models runtime client: %w", err)
+	}
+
+	componentPods, err := s.collectComponentPods(ctx, rt, modelRT, workerInfo.RuntimeType, app.Services)
+	if err != nil {
+		return nil, fmt.Errorf("failed to collect component pods: %w", err)
 	}
 
 	psResp := &types.ApplicationPSResponse{
@@ -1298,6 +1304,8 @@ func (s *ApplicationServiceBase) collectServicePods(
 func (s *ApplicationServiceBase) collectComponentPods(
 	ctx context.Context,
 	rt runtime.Runtime,
+	modelRT runtime.Runtime,
+	runtimeType string,
 	services []models.Service,
 ) ([]types.Pod, error) {
 	componentMap := make(map[string][]types.Pod)
@@ -1319,11 +1327,22 @@ func (s *ApplicationServiceBase) collectComponentPods(
 				continue
 			}
 
-			componentPod, err := loadApplicationPods(ctx, rt, componentID)
+			componentRT, namespace := rt, ""
+			if s.isModelComponent(ctx, dependency.DependencyID) {
+				componentRT = modelRT
+				if runtimeTypes.RuntimeType(runtimeType) == runtimeTypes.RuntimeTypeOpenShift {
+					namespace = catalogutils.ModelsNamespace()
+				}
+			}
+
+			componentPod, err := loadApplicationPods(ctx, componentRT, componentID)
 			if err != nil {
 				logger.ErrorfCtx(ctx, "failed to load component pod %s: %v", componentID, err)
 
 				continue
+			}
+			for i := range componentPod {
+				componentPod[i].Namespace = namespace
 			}
 
 			componentMap[componentID] = componentPod
@@ -1338,6 +1357,18 @@ func (s *ApplicationServiceBase) collectComponentPods(
 	logger.InfofCtx(ctx, "Successfully collected %d unique component pods", len(componentPods))
 
 	return componentPods, nil
+}
+
+// isModelComponent reports whether the component is a model, which lives outside the application namespace.
+func (s *ApplicationServiceBase) isModelComponent(ctx context.Context, componentID uuid.UUID) bool {
+	comp, err := s.ComponentRepo.GetByID(ctx, componentID)
+	if err != nil || comp == nil {
+		logger.ErrorfCtx(ctx, "failed to get component %s to check model type: %v", componentID, err)
+
+		return false
+	}
+
+	return s.Provider.IsModelComponentType(comp.Type)
 }
 
 func loadApplicationPods(ctx context.Context, rt runtime.Runtime, appID string) ([]types.Pod, error) {

@@ -106,7 +106,7 @@ func BuildPodRowFromAPI(appName, workerName, namespace, runtimeType string, pod 
 	status := cmp.Or(getPodStatusFromAPI(pod), emptyValue)
 	worker := cmp.Or(workerName, emptyValue)
 	runtime := cmp.Or(runtimeType, emptyValue)
-	ns := cmp.Or(namespace, emptyValue)
+	ns := cmp.Or(pod.Namespace, namespace, emptyValue)
 	podName := cmp.Or(pod.PodName, emptyValue)
 
 	// If wide option flag is not set, return normal columns only

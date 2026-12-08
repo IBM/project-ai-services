@@ -1291,6 +1291,8 @@ definitions:
         additionalProperties:
           type: string
         type: object
+      namespace:
+        type: string
       pod_id:
         type: string
       pod_name:

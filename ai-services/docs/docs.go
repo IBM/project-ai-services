@@ -5725,6 +5725,9 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "namespace": {
+                    "type": "string"
+                },
                 "pod_id": {
                     "type": "string"
                 },

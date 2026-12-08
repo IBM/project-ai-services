@@ -110,6 +110,7 @@ const (
 type Pod struct {
 	PodID      string            `json:"pod_id"`
 	PodName    string            `json:"pod_name"`
+	Namespace  string            `json:"namespace,omitempty"`
 	Status     Status            `json:"status"`
 	Created    string            `json:"created"`
 	Healthy    bool              `json:"healthy"`
