@@ -9,6 +9,12 @@
     "private_key",
     "allowed_extensions"
   ],
+  "x-ui-section-info": {
+    "File filters": {
+      "title": "Need more precise control?",
+      "description": "The connector will use all files in this data source. If you need finer control, set up a separate data source with just the files you want."
+    }
+  },
   "properties": {
     "host": {
       "type": "string",

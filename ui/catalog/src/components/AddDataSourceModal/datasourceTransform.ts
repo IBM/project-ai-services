@@ -42,6 +42,10 @@ export function transformToCreateDatasourcePayload(
 
     if (field.type === "checkbox") {
       params[field.key] = raw === true;
+    } else if (field.type === "radio") {
+      if (raw !== undefined && raw !== "") {
+        params[field.key] = raw;
+      }
     } else if (field.type === "checkboxArray") {
       const arr = (raw as string[]) ?? [];
       if (arr.length > 0) {

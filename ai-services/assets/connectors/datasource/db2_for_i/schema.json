@@ -8,6 +8,12 @@
     "username",
     "password"
   ],
+  "x-ui-section-info": {
+    "Authentication": {
+      "title": "Use a read-only service account",
+      "description": "The platform never writes to your database. Use a dedicated service account that can read data but not change it."
+    }
+  },
   "properties": {
     "host": {
       "type": "string",
@@ -35,30 +41,40 @@
     "username": {
       "type": "string",
       "title": "Username",
-      "description": "Use a read-only account. This platform reads data and never writes to the database. For added protection, use a dedicated account with read only access.",
       "minLength": 1,
       "ui:section": "Authentication"
     },
     "password": {
       "type": "string",
       "title": "Password",
-      "description": "Password of the account.",
       "format": "password",
       "minLength": 1,
       "ui:section": "Authentication"
     },
     "allow_insecure_connection": {
       "type": "boolean",
-      "title": "Allow insecure connection",
-      "description": "Allow connection without verifying the server TLS certificate.",
+      "title": "Connection security",
+      "description": "Control whether the server TLS certificate is verified when connecting.",
       "default": false,
-      "ui:section": "Authentication",
-      "x-ui-controls": "certificate"
+      "oneOf": [
+        {
+          "const": false,
+          "title": "Verify server certificate (recommended)"
+        },
+        {
+          "const": true,
+          "title": "Don't verify server certificate",
+          "x-ui-warning": "Connection is vulnerable to interception."
+        }
+      ],
+      "x-ui-widget": "radio",
+      "ui:section": "Authentication"
     },
     "certificate": {
       "type": "string",
       "title": "Certificate",
-      "description": "Optional PEM-encoded certificate for TLS authentication and verification. Required unless insecure connections are allowed.",
+      "description": "PEM-encoded certificate for TLS authentication and verification. Required when server certificate verification is enabled.",
+      "format": "textarea",
       "ui:section": "Authentication",
       "x-ui-controlled-by": "allow_insecure_connection",
       "x-ui-hide-when-checked": true,
