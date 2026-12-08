@@ -18,6 +18,7 @@ import (
 
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/models"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/repository"
+	catalogconstants "github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 	dbmodels "github.com/project-ai-services/ai-services/internal/pkg/catalog/db/models"
 	dbrepo "github.com/project-ai-services/ai-services/internal/pkg/catalog/db/repository"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
@@ -44,7 +45,7 @@ var (
 	ErrInvalidRequest = errors.New("invalid request")
 	// ErrInvalidGrant is the single error for every failed code exchange. It deliberately
 	// does not say why (unknown, used, expired, wrong verifier, wrong redirect).
-	ErrInvalidGrant = errors.New("invalid grant")
+	ErrInvalidGrant = errors.New("invalid_grant")
 
 	challengeRe = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 	verifierRe  = regexp.MustCompile(`^[A-Za-z0-9._~-]{43,128}$`)
@@ -139,7 +140,7 @@ func (s *TokenService) issueFixed(ctx context.Context, subject, service string, 
 	exp := now.Add(s.ttl)
 	token, err := s.signer.Sign(ServiceClaims{
 		Scope: strings.Join(scopes, " "),
-		IDP:   IDPInternal,
+		IDP:   catalogconstants.IDPInternal,
 		Type:  jwtTypeService,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    ServiceTokenIssuer,

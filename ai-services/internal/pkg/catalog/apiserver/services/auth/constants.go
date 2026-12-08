@@ -32,3 +32,10 @@ const (
 	// credentialRetention is how long expired credential rows are kept before cleanup.
 	credentialRetention = 24 * time.Hour
 )
+
+// Role vocabulary (design decision D2). Phase 1 only ever issues RoleAdmin.
+const (
+	RoleAdmin = "admin"
+	RoleWrite = "write"
+	RoleRead  = "read"
+)

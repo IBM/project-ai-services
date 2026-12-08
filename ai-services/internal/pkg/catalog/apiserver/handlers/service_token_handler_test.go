@@ -22,6 +22,7 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/models"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/repository"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/auth"
+	catalogconstants "github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 	dbmodels "github.com/project-ai-services/ai-services/internal/pkg/catalog/db/models"
 	dbrepo "github.com/project-ai-services/ai-services/internal/pkg/catalog/db/repository"
 )
@@ -179,7 +180,7 @@ func TestServiceToken_Statuses(t *testing.T) {
 
 func TestServiceToken_NonAdminForbidden(t *testing.T) {
 	e := newEnv(t)
-	require.NoError(t, e.users.Upsert(&models.User{ID: "ext-1", UserName: "bob", IDP: auth.IDPMIQ}))
+	require.NoError(t, e.users.Upsert(&models.User{ID: "ext-1", UserName: "bob", IDP: catalogconstants.IDPMIQ}))
 	other, _, _ := e.tokens.GenerateAccessToken("ext-1")
 	assert.Equal(t, http.StatusForbidden, e.do(http.MethodPost, "/api/v1/auth/service-token", other, map[string]string{"service": "digitize"}).Code)
 }

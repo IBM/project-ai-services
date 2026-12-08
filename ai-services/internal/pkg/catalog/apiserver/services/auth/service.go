@@ -93,7 +93,7 @@ func (s *service) LoginWithToken(ctx context.Context, miqToken string) (string, 
 			ID:       info.ExternalID,
 			UserName: info.UserName,
 			Name:     info.FullName,
-			IDP:      IDPMIQ,
+			IDP:      catalogconstants.IDPMIQ,
 		}); err != nil {
 			return "", "", err
 		}

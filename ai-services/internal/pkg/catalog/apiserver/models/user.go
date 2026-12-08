@@ -1,11 +1,5 @@
 package models
 
-// Identity provider constants.
-const (
-	IDPLocal = "local"
-	IDPMIQ   = "miq"
-)
-
 type User struct {
 	ID           string
 	UserName     string

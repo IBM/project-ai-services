@@ -19,6 +19,7 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/models"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/repository"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/auth"
+	catalogconstants "github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 	dbmodels "github.com/project-ai-services/ai-services/internal/pkg/catalog/db/models"
 	dbrepo "github.com/project-ai-services/ai-services/internal/pkg/catalog/db/repository"
 )
@@ -253,7 +254,7 @@ func TestIssueServiceToken_UnknownServiceRejected(t *testing.T) {
 
 func TestIssueServiceToken_OtherPrincipalForbidden(t *testing.T) {
 	f := newFixture(t, nil)
-	require.NoError(t, f.users.Upsert(&models.User{ID: "ext-1", UserName: "bob", IDP: auth.IDPMIQ}))
+	require.NoError(t, f.users.Upsert(&models.User{ID: "ext-1", UserName: "bob", IDP: catalogconstants.IDPMIQ}))
 	_, _, err := f.svc.IssueServiceToken(context.Background(), "ext-1", "digitize")
 	assert.ErrorIs(t, err, auth.ErrForbidden)
 }
@@ -267,20 +268,20 @@ func TestIssueServiceToken_UnknownUserForbidden(t *testing.T) {
 func TestIssueServiceToken_ManageIQUserWithAdminIDCannotReplaceAdmin(t *testing.T) {
 	f := newFixture(t, nil)
 	// Same ID as the admin, and same user name as the admin: both must be refused.
-	assert.ErrorIs(t, f.users.Upsert(&models.User{ID: adminID, UserName: "mallory", IDP: auth.IDPMIQ}), repository.ErrReservedIdentity)
-	assert.ErrorIs(t, f.users.Upsert(&models.User{ID: "ext-9", UserName: "admin", IDP: auth.IDPMIQ}), repository.ErrReservedIdentity)
+	assert.ErrorIs(t, f.users.Upsert(&models.User{ID: adminID, UserName: "mallory", IDP: catalogconstants.IDPMIQ}), repository.ErrReservedIdentity)
+	assert.ErrorIs(t, f.users.Upsert(&models.User{ID: "ext-9", UserName: "admin", IDP: catalogconstants.IDPMIQ}), repository.ErrReservedIdentity)
 
 	u, err := f.users.GetByID(context.Background(), adminID)
 	require.NoError(t, err)
 	assert.Equal(t, "admin", u.UserName)
-	assert.Equal(t, auth.IDPLocal, u.IDP)
+	assert.Equal(t, catalogconstants.IDPLocal, u.IDP)
 	assert.Equal(t, "x", u.PasswordHash)
 }
 
 func TestIssueServiceToken_SameIDWrongIDPIsForbidden(t *testing.T) {
 	// The resolver keys on ID and IDP. An identity with the admin's ID but another IDP gets nothing.
 	r := auth.NewBootstrapAdminResolver(adminID, auth.DefaultServiceRegistry())
-	roles, err := r.Resolve(context.Background(), auth.Principal{ID: adminID, IDP: auth.IDPMIQ}, "digitize")
+	roles, err := r.Resolve(context.Background(), auth.Principal{ID: adminID, IDP: catalogconstants.IDPMIQ}, "digitize")
 	require.NoError(t, err)
 	assert.Empty(t, roles)
 }
@@ -306,16 +307,16 @@ func TestBootstrapAdminResolver_GrantsAdminOnAllAPIServices(t *testing.T) {
 	r := auth.NewBootstrapAdminResolver(adminID, auth.DefaultServiceRegistry())
 
 	for _, svc := range []string{"chat", "similarity", "summarize", "digitize", "extract", "translate", "forecast"} {
-		roles, err := r.Resolve(context.Background(), auth.Principal{ID: adminID, IDP: auth.IDPLocal}, svc)
+		roles, err := r.Resolve(context.Background(), auth.Principal{ID: adminID, IDP: catalogconstants.IDPLocal}, svc)
 		require.NoError(t, err)
 		assert.Equal(t, []string{auth.RoleAdmin}, roles, svc)
 
-		roles, err = r.Resolve(context.Background(), auth.Principal{ID: "user1", IDP: auth.IDPLocal}, svc)
+		roles, err = r.Resolve(context.Background(), auth.Principal{ID: "user1", IDP: catalogconstants.IDPLocal}, svc)
 		require.NoError(t, err)
 		assert.Empty(t, roles, svc)
 	}
 
-	roles, err := r.Resolve(context.Background(), auth.Principal{ID: adminID, IDP: auth.IDPLocal}, "chatbot")
+	roles, err := r.Resolve(context.Background(), auth.Principal{ID: adminID, IDP: catalogconstants.IDPLocal}, "chatbot")
 	require.NoError(t, err)
 	assert.Empty(t, roles)
 }
@@ -333,7 +334,7 @@ func (r readOnlyResolver) Resolve(_ context.Context, p auth.Principal, _ string)
 
 func TestIssueServiceToken_ResolverControlsScope(t *testing.T) {
 	f := newFixture(t, func(*auth.ServiceRegistry) auth.ScopeResolver { return readOnlyResolver{userID: "user1"} })
-	require.NoError(t, f.users.Upsert(&models.User{ID: "user1", UserName: "user1", IDP: auth.IDPLocal}))
+	require.NoError(t, f.users.Upsert(&models.User{ID: "user1", UserName: "user1", IDP: catalogconstants.IDPLocal}))
 
 	raw, _, err := f.svc.IssueServiceToken(context.Background(), "user1", "digitize")
 	require.NoError(t, err)
@@ -342,7 +343,7 @@ func TestIssueServiceToken_ResolverControlsScope(t *testing.T) {
 	assert.Equal(t, "user1", claims.Subject)
 
 	prod := newFixture(t, nil)
-	require.NoError(t, prod.users.Upsert(&models.User{ID: "user1", UserName: "user1", IDP: auth.IDPLocal}))
+	require.NoError(t, prod.users.Upsert(&models.User{ID: "user1", UserName: "user1", IDP: catalogconstants.IDPLocal}))
 	_, _, err = prod.svc.IssueServiceToken(context.Background(), "user1", "digitize")
 	assert.ErrorIs(t, err, auth.ErrForbidden)
 }
@@ -544,7 +545,7 @@ func TestAuthorize_UnknownServiceAndForbidden(t *testing.T) {
 	_, err := f.svc.Authorize(context.Background(), adminID, auth.AuthorizeRequest{Service: "nope", RedirectURI: callback, CodeChallenge: challenge, State: "s"})
 	assert.ErrorIs(t, err, auth.ErrUnknownService)
 
-	require.NoError(t, f.users.Upsert(&models.User{ID: "ext-1", UserName: "bob", IDP: auth.IDPMIQ}))
+	require.NoError(t, f.users.Upsert(&models.User{ID: "ext-1", UserName: "bob", IDP: catalogconstants.IDPMIQ}))
 	_, err = f.svc.Authorize(context.Background(), "ext-1", auth.AuthorizeRequest{Service: "digitize", RedirectURI: callback, CodeChallenge: challenge, State: "s"})
 	assert.ErrorIs(t, err, auth.ErrForbidden)
 }
@@ -609,7 +610,7 @@ func TestIssueInternalToken_DigitizeGetsWriteNeverAdmin(t *testing.T) {
 	assert.NotContains(t, claims.Scope, "admin")
 	assert.Equal(t, "service", claims.Type)
 	assert.Equal(t, auth.InternalSubject, claims.Subject)
-	assert.Equal(t, auth.IDPInternal, claims.IDP)
+	assert.Equal(t, catalogconstants.IDPInternal, claims.IDP)
 	assert.Equal(t, []string{"digitize"}, []string(claims.Audience))
 	assert.NotEmpty(t, claims.ID)
 	assert.WithinDuration(t, time.Now().Add(auth.DefaultServiceTokenTTL), exp, 5*time.Second)

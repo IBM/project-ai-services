@@ -4,28 +4,13 @@ import (
 	"context"
 	"sort"
 
-	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/models"
-)
-
-// Identity providers recorded on models.User.
-const (
-	IDPLocal = models.IDPLocal
-	IDPMIQ   = models.IDPMIQ
-	// IDPInternal is the `idp` claim of tokens the catalog issues to itself. No user has it.
-	IDPInternal = "internal"
-)
-
-// Role vocabulary (design decision D2). Phase 1 only ever issues RoleAdmin.
-const (
-	RoleAdmin = "admin"
-	RoleWrite = "write"
-	RoleRead  = "read"
+	"github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 )
 
 // Principal is everything a ScopeResolver may use. Phase 1 fills ID and IDP.
 type Principal struct {
 	ID   string // catalog user ID, never the user name
-	IDP  string // IDPLocal | IDPMIQ
+	IDP  string // constants.IDPLocal | constants.IDPMIQ
 	Type string // "user" (service_account in a later phase)
 }
 
@@ -116,7 +101,7 @@ func (r *BootstrapAdminResolver) Resolve(_ context.Context, p Principal, service
 	if _, ok := r.registry.Lookup(service); !ok {
 		return nil, nil
 	}
-	if p.ID == "" || p.ID != r.adminID || p.IDP != IDPLocal {
+	if p.ID == "" || p.ID != r.adminID || p.IDP != constants.IDPLocal {
 		return nil, nil
 	}
 

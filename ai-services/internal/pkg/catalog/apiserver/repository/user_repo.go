@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/models"
+	catalogconstants "github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 )
 
 var ErrUserNotFound = errors.New("user not found")
@@ -15,7 +16,6 @@ var ErrUserNotFound = errors.New("user not found")
 // ErrReservedIdentity is returned when an upsert would replace, or collide with, a
 // protected (bootstrap) user.
 var ErrReservedIdentity = errors.New("identity is reserved")
-
 
 type UserRepository interface {
 	GetByUserName(ctx context.Context, username string) (*models.User, error)
@@ -52,7 +52,7 @@ func NewInMemoryUserRepoWithAdminHash(id, username, name, passwordHash string) *
 		UserName:     username,
 		PasswordHash: passwordHash,
 		Name:         name,
-		IDP:          models.IDPLocal,
+		IDP:          catalogconstants.IDPLocal,
 	}
 	r.users[u.ID] = u
 	r.byUserName[u.UserName] = u

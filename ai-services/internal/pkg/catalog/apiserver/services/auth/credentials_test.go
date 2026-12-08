@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/auth"
+	catalogconstants "github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 	dbmodels "github.com/project-ai-services/ai-services/internal/pkg/catalog/db/models"
 	dbrepo "github.com/project-ai-services/ai-services/internal/pkg/catalog/db/repository"
 )
@@ -126,7 +127,7 @@ func TestCredential_ChatTradesForSimilarityReadToken(t *testing.T) {
 	assert.Equal(t, "similarity:read", claims.Scope)
 	assert.NotContains(t, claims.Scope, "admin")
 	assert.Equal(t, "service", claims.Type)
-	assert.Equal(t, auth.IDPInternal, claims.IDP)
+	assert.Equal(t, catalogconstants.IDPInternal, claims.IDP)
 	assert.Equal(t, "chat", claims.Subject)
 	assert.Equal(t, []string{"similarity"}, []string(claims.Audience))
 	assert.WithinDuration(t, time.Now().Add(auth.DefaultServiceTokenTTL), exp, 5*time.Second)

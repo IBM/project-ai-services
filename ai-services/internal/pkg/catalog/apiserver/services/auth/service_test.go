@@ -10,6 +10,7 @@ import (
 
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/repository"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/auth"
+	catalogconstants "github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/miq"
 )
 
@@ -115,7 +116,7 @@ func TestLoginWithToken_CannotReplaceBootstrapAdmin(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, "admin", admin.UserName)
 			assert.Equal(t, "orig-hash", admin.PasswordHash)
-			assert.Equal(t, auth.IDPLocal, admin.IDP)
+			assert.Equal(t, catalogconstants.IDPLocal, admin.IDP)
 			byName, err := users.GetByUserName(context.Background(), "admin")
 			require.NoError(t, err)
 			assert.Equal(t, "uid_1", byName.ID)
@@ -133,7 +134,7 @@ func TestLoginWithToken_SetsMIQIDPOnSeededUser(t *testing.T) {
 	require.NoError(t, err)
 	u, err := svc.GetUser(context.Background(), "42")
 	require.NoError(t, err)
-	assert.Equal(t, auth.IDPMIQ, u.IDP)
+	assert.Equal(t, catalogconstants.IDPMIQ, u.IDP)
 }
 
 func TestLoginWithToken_UserSeededInRepo(t *testing.T) {
