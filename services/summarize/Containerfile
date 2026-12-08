@@ -1,4 +1,7 @@
-FROM icr.io/ai-services-cicd/service-base:v0.0.49
+FROM icr.io/ai-services-cicd/service-base:v0.0.52
+
+LABEL org.opencontainers.image.title="Summarize Service" \
+      org.opencontainers.image.description="Summarization service for AI Services"
 
 WORKDIR /opt/services/summarize
 

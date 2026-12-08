@@ -5,8 +5,8 @@
 #   :9443  the private mTLS ingress, reached through the passthrough Route: the OpenShift router
 #          only. Caddy still requires and verifies the control plane's client certificate.
 #   :8080  the plain-HTTP egress that services on this cluster use to call the control plane
-#          (LiteLLM): the release namespace, plus caddy.networkPolicy.egressNamespaces for model
-#          or service namespaces that live elsewhere.
+#          (LiteLLM): any namespace, because services run in application namespaces created on
+#          demand.
 #   :2019  the Admin API, which the worker pod uses to register routes. It is unauthenticated, so
 #          only the worker pod may reach it.
 apiVersion: networking.k8s.io/v1
@@ -34,17 +34,12 @@ spec:
       ports:
         - port: 2019
           protocol: TCP
-    # Egress: services in the model and service namespaces.
+    # Egress: services on this cluster, in any namespace. They run in their own application
+    # namespaces, which are created on demand and cannot be matched by prefix or listed up front,
+    # so the source is every namespace and the rule is limited by its destination: this Caddy
+    # pod, on :8080 only. The Admin API (:2019) stays limited to the worker pod.
     - from:
-        - namespaceSelector:
-            matchExpressions:
-              - key: kubernetes.io/metadata.name
-                operator: In
-                values:
-                  - {{ .Release.Namespace }}
-                  {{- range .Values.caddy.networkPolicy.egressNamespaces }}
-                  - {{ . }}
-                  {{- end }}
+        - namespaceSelector: {}
       ports:
         - port: 8080
           protocol: TCP

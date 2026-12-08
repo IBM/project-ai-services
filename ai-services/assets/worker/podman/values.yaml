@@ -1,5 +1,5 @@
 worker:
-  image: icr.io/ai-services-cicd/ai-services:v0.0.565
+  image: icr.io/ai-services-cicd/ai-services:v0.0.573
   runtime: "podman"
   token: ""
   gatewayAddr: ""
@@ -11,7 +11,7 @@ worker:
     authFileContent: ""
 
 caddy:
-  image: icr.io/ai-services-cicd/caddy:v2.11.8-2
+  image: icr.io/ai-services-cicd/caddy:v2.11.8-3
   adminPort: ""
   httpsPort: ""
   privateIngressPort: ""

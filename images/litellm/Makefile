@@ -1,3 +1,4 @@
+include ../../hack/image-labels.mk
 REGISTRY?=icr.io/ai-services-private
 IMAGE=litellm
 # When updating LITELLM_VERSION:
@@ -5,9 +6,9 @@ IMAGE=litellm
 # 2. Manually update patches/litellm/litellm-passthrough.patch if the patched file changed upstream
 # 3. Run verify-patch to confirm all patches apply cleanly
 # 4. Run update-checksums to regenerate the checksums
-LITELLM_VERSION?=1.108.17
-LITELLM_SHA256?=d54802f019d84c1a9601abfef67c1986fe9ef137bab03a2f10753b432ada4905
-IMAGE_REVISION?=1
+LITELLM_VERSION?=1.108.26
+LITELLM_SHA256?=2e40436dbe341f751b150de2f1456b53ac2c411a9550057002ef2f98c058ad75
+IMAGE_REVISION?=0
 # To build from a custom branch/tag/commit instead of the upstream release, set
 # LITELLM_REF (and optionally LITELLM_REPO), e.g.:
 #   make build LITELLM_REPO=myuser/litellm LITELLM_REF=my-branch LITELLM_VERSION=<version in that ref's pyproject.toml>
@@ -16,8 +17,8 @@ LITELLM_REPO?=BerriAI/litellm
 LITELLM_REF?=
 PYTHON_VERSION?=3.12
 # Node.js version for baking Prisma CLI — Active LTS version
-NODE_VERSION?=24.21.0
-NODE_SHA256?=51c5d53066ee92920b61783b03b06ecb99f3661160f7b15ca77e8474115a67bc
+NODE_VERSION?=26.12.1
+NODE_SHA256?=9671579d458731feab017f9b199f2150054ab71910a2d6cdf3540042851b3270
 # Rust toolchain version used to build the litellm wheels and the prisma engines
 RUST_VERSION?=1.94.1
 # protoc version from https://github.com/protocolbuffers/protobuf/releases
@@ -65,6 +66,7 @@ clean:
 
 build:
 	$(CONTAINER_BUILDER) build -t $(REGISTRY)/$(IMAGE):$(TAG) \
+		$(IMAGE_LABEL_ARGS) \
 		--jobs 2 \
 		--build-arg VERSION=$(LITELLM_VERSION) \
 		--build-arg LITELLM_SHA256=$(LITELLM_SHA256) \

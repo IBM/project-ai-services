@@ -185,7 +185,20 @@ func TestWorkerChartNetworkPolicy(t *testing.T) {
 		}
 	}
 
-	assert.ElementsMatch(t, []string{"ns", "models"}, byPort[8080], ":8080 is for the release namespace and the configured ones only")
+	var egress bool
+	for _, rule := range np.Spec.Ingress {
+		for _, p := range rule.Ports {
+			if p.Port != 8080 {
+				continue
+			}
+			egress = true
+			require.Len(t, rule.From, 1)
+			require.NotNil(t, rule.From[0].NamespaceSelector, ":8080 is open to every namespace")
+			assert.Empty(t, rule.From[0].NamespaceSelector.MatchLabels)
+			assert.Empty(t, rule.From[0].NamespaceSelector.MatchExpressions)
+		}
+	}
+	assert.True(t, egress, "the policy has an :8080 rule")
 	assert.ElementsMatch(t, []string{
 		"policy-group.network.openshift.io/ingress",
 		"policy-group.network.openshift.io/host-network",
@@ -254,6 +267,34 @@ func TestCatalogChartNetworkPolicies(t *testing.T) {
 		assert.Equal(t, "NotIn", e.Operator)
 		assert.Equal(t, []string{"caddy"}, e.Values,
 			"policies are additive: selecting caddy here would reopen :2019 to every pod")
+	})
+
+	t.Run("services in other namespaces reach LiteLLM on its port and nothing else", func(t *testing.T) {
+		allow, ok := byName["allow-services-to-litellm"]
+		require.True(t, ok)
+		assert.Equal(t, "litellm", allow.Spec.PodSelector.MatchLabels["ai-services.io/component"])
+		assert.Equal(t, []string{"Ingress"}, allow.Spec.PolicyTypes)
+
+		require.Len(t, allow.Spec.Ingress, 1)
+		rule := allow.Spec.Ingress[0]
+		require.Len(t, rule.Ports, 1)
+		assert.Equal(t, 4000, rule.Ports[0].Port)
+		require.Len(t, rule.From, 1)
+		require.NotNil(t, rule.From[0].NamespaceSelector)
+		assert.Nil(t, rule.From[0].PodSelector)
+
+		for name, np := range byName {
+			if name == "allow-services-to-litellm" {
+				continue
+			}
+			for _, r := range np.Spec.Ingress {
+				for _, from := range r.From {
+					if from.NamespaceSelector != nil && len(from.NamespaceSelector.MatchLabels) == 0 && len(from.NamespaceSelector.MatchExpressions) == 0 {
+						t.Errorf("policy %q admits every namespace: only allow-services-to-litellm may", name)
+					}
+				}
+			}
+		}
 	})
 
 	t.Run("the Caddy policy gives :2019 to the backend alone and :9443 to the router", func(t *testing.T) {

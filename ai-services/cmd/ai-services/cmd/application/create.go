@@ -31,7 +31,7 @@ const (
 	// is in the Downloading state) followed by the deployment itself (Deploying state).
 	// It must be at least the sum of both phase limits, otherwise a slow download could
 	// leave the CLI giving up while the server is still deploying.
-	pollTimeout = constants.ModelDownloadTimeout + constants.HelmTimeout
+	pollTimeout = constants.ModelDownloadTimeout + constants.AppDeployTimeout
 )
 
 // Variables for flags placeholder.

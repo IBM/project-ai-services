@@ -1,6 +1,8 @@
+include ../../hack/image-labels.mk
+CONTAINERFILE = Dockerfile
 REGISTRY?=icr.io/ai-services-private
 IMAGE=postgres
-TAG?=18-8
+TAG?=18-9
 CREDS_ARG := $(if $(and $(REGISTRY_USER),$(REGISTRY_PASSWORD)),--creds="$(REGISTRY_USER):$(REGISTRY_PASSWORD)")
 
 # Image references
@@ -8,7 +10,7 @@ IMAGE_TAG := $(REGISTRY)/$(IMAGE):$(TAG)
 
 CONTAINER_BUILDER?=podman
 build:
-	$(CONTAINER_BUILDER) build -t $(IMAGE_TAG) .
+	$(CONTAINER_BUILDER) build $(IMAGE_LABEL_ARGS) -t $(IMAGE_TAG) .
 .PHONY: build
 
 push:
