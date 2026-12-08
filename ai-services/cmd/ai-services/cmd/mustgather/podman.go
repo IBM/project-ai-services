@@ -400,11 +400,25 @@ func (g *podmanGatherer) collectSystemInfo(ctx context.Context, outDir string) {
 		return
 	}
 
+	var verBuf strings.Builder
+	verBuf.WriteString(aiServicesVersionString())
+
+	rawPodmanVer, err := cliUtils.PodmanRun("version")
+	if err != nil {
+		logger.WarningfCtx(ctx, "podman version failed: %v\n", err)
+	} else {
+		verBuf.WriteString("\nPodman:\n")
+		verBuf.Write(g.sanitizer.SanitizeText(rawPodmanVer))
+		if !strings.HasSuffix(verBuf.String(), "\n") {
+			verBuf.WriteString("\n")
+		}
+	}
+	writeFile(ctx, sysDir, "version.txt", []byte(verBuf.String()))
+
 	cmds := []struct {
 		filename string
 		args     []string
 	}{
-		{"version.txt", []string{"version"}},
 		{"info.json", []string{"info", "--format", "json"}},
 		{"system-df.txt", []string{"system", "df"}},
 	}
