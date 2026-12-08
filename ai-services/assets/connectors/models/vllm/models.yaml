@@ -88,6 +88,68 @@
             - Chinese
             - Arabic
 
+- id: mistralai/Mistral-Small-3.2-24B-Instruct-2506
+  name: Mistral Small 3.2 24B Instruct
+  description: "A 24b-parameter instruction-tuned LLM used for natural language understanding and generation tasks."
+  license: Apache-2.0
+  certified_by: Mistral AI
+  component_type: llm
+  about:
+    - title: "Model strengths"
+      sections:
+        - title: "Strengths"
+          values:
+            - Reliable instruction-following
+            - Natural conversation and dialogue
+            - Strong reasoning and function calling
+            - Robust long-context understanding
+    - title: "Supported languages"
+      sections:
+        - title: "Languages"
+          values:
+            - English
+            - Spanish
+            - French
+            - German
+            - Portuguese
+            - Italian
+            - Japanese
+            - Korean
+            - Chinese
+            - Arabic
+            - And more
+
+- id: mistralai/Ministral-3-14B-Instruct-2512-BF16
+  name: Ministral 3 14B Instruct
+  description: "A 14b-parameter instruction-tuned LLM used for natural language understanding and generation tasks."
+  license: Apache-2.0
+  certified_by: Mistral AI
+  component_type: llm
+  about:
+    - title: "Model strengths"
+      sections:
+        - title: "Strengths"
+          values:
+            - Reliable instruction-following
+            - Natural conversation and dialogue
+            - Strong reasoning and function calling
+            - Efficient inference for its size
+    - title: "Supported languages"
+      sections:
+        - title: "Languages"
+          values:
+            - English
+            - Spanish
+            - French
+            - German
+            - Portuguese
+            - Italian
+            - Japanese
+            - Korean
+            - Chinese
+            - Arabic
+            - And more
+
 - id: BAAI/bge-reranker-v2-m3
   name: BGE Reranker v2 M3
   description: "A multilingual, cross-encoder-based reranker model used to improve retrieval quality by scoring and ranking candidate documents."

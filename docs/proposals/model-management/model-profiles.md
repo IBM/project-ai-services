@@ -57,21 +57,29 @@ share the same card count). The rule is:
 
 > **`standard`** = 4 cards · full context.
 > **`balanced`** = 2 cards · mid context.
-> **`compact-4k`** = 1 card · 4 096 context.
+> **`compact-4k`** = 1 card · 4 096 context (100 GB).
 
 `standard` and `balanced` never need a context suffix because IBM has only one
-validated config at 4 cards and one at 2 cards respectively.
+validated config at 4 cards and one at 2 cards respectively. At 1 card there are
+two validated configs with different memory and context, so they get separate profiles.
 
 ### 2.2 Profile derivation table
 
 This is the authoritative mapping from IBM Spyre RHAIIS 3.6 validated use-case
 configurations (source: IBM docs, last updated 2026-09-22) to profile IDs.
 
-| Profile ID | Cards | Max context | Batch | Memory | shm | IBM use case / notes |
-|---|---|---|---|---|---|---|
-| `standard` | 4 | 32,768 | 32 | 200 GB | 2 GB | RAG inferencing — all supported LLMs |
-| `balanced` | 2 | 8,192 | 32 | 150 GB | 2 GB | Entity extraction — Mistral-Small-24B, Ministral-14b-BF16 2-card option (RHAIIS 3.6) |
-| `compact-4k` | 1 | 4,096 | 32 | 100 GB | default | Entity extraction — Granite-3.3, Granite-4.1-fp8, Llama-3.1-8B, Ministral-14b-BF16 1-card option (RHAIIS 3.6) |
+| Profile ID | Cards | Max context | Batch | Memory | shm | IBM use case / notes                                                                                                |
+|---|---|-------------|---|---|---|---------------------------------------------------------------------------------------------------------------------|
+| `standard` | 4 | 32,768      | 32 | 200 GB | 2 GB | RAG inferencing — all supported LLMs                                                                                |
+| `balanced` | 2 | 8,192       | 32 | 150 GB | 2 GB | Entity extraction — Mistral-Small-24B, Ministral-14b-BF16 2-card option (RHAIIS 3.6)                                |
+| `compact-4k` | 1 | 4096        | 16 | 100 GB | 2 GB | Entity extraction — Granite-3.3, Granite-4.1-fp8, Llama-3.1-8B (1-card option), Ministral-14b-BF16                                    |
+
+**Newly supported models (RHAIIS 3.6):**
+
+| Model | Provider | Profiles |
+|---|---|---|
+| `mistralai/Mistral-Small-3.2-24B-Instruct-2506` | `llm/vllm-spyre` | `standard`, `balanced` |
+| `mistralai/Ministral-3-14B-Instruct-2512-BF16` | `llm/vllm-spyre` | `standard`, `balanced`, `compact-4k` |
 
 **Reranker and embedding profiles** — these component types each have a single
 validated configuration so no naming distinction is needed:
