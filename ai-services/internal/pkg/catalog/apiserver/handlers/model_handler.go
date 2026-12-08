@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
@@ -51,9 +50,7 @@ func (h *ModelHandler) CreateModel(c *gin.Context) {
 
 	var req models.CreateModelRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, ErrorResponse{
-			Error: fmt.Sprintf("Invalid request body: %v", err),
-		})
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: bindErrorMessage(err)})
 
 		return
 	}

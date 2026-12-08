@@ -13,6 +13,7 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/repository"
 	dbmodels "github.com/project-ai-services/ai-services/internal/pkg/catalog/db/models"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
+	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 )
 
 var (
@@ -94,9 +95,8 @@ func (h *ApplicationHandler) ListApplications(c *gin.Context) {
 	// Call service layer
 	response, err := h.appService.ListApplications(c.Request.Context(), req)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, ErrorResponse{
-			Error: fmt.Sprintf("Failed to retrieve applications: %v", err),
-		})
+		logger.ErrorfCtx(c.Request.Context(), "failed to retrieve applications: %v", err)
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to retrieve applications"})
 
 		return
 	}
@@ -130,7 +130,7 @@ func (h *ApplicationHandler) UpdateApplication(c *gin.Context) {
 	}
 	var req UpdateApplicationRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, ErrorResponse{Error: fmt.Sprintf("Invalid request body: %v", err)})
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: bindErrorMessage(err)})
 
 		return
 	}
@@ -153,7 +153,8 @@ func (h *ApplicationHandler) UpdateApplication(c *gin.Context) {
 		}
 
 		// Default to internal server error
-		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: fmt.Sprintf("Failed to update application: %v", err)})
+		logger.ErrorfCtx(c.Request.Context(), "failed to update application: %v", err)
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to update application"})
 
 		return
 	}
@@ -181,9 +182,7 @@ func (h *ApplicationHandler) CreateApplication(c *gin.Context) {
 
 	// Parse and validate request body
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, ErrorResponse{
-			Error: fmt.Sprintf("Invalid request body: %v", err),
-		})
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: bindErrorMessage(err)})
 
 		return
 	}
@@ -211,10 +210,9 @@ func (h *ApplicationHandler) CreateApplication(c *gin.Context) {
 			return
 		}
 
-		// Default to internal server error
-		c.JSON(http.StatusInternalServerError, ErrorResponse{
-			Error: fmt.Sprintf("Failed to create application: %v", err),
-		})
+		// Internal details are logged, not returned: they are not actionable for the user.
+		logger.ErrorfCtx(c.Request.Context(), "failed to create application: %v", err)
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to create application"})
 
 		return
 	}
@@ -256,9 +254,8 @@ func (h *ApplicationHandler) GetApplicationByID(c *gin.Context) {
 		}
 
 		// Default to internal server error
-		c.JSON(http.StatusInternalServerError, ErrorResponse{
-			Error: fmt.Sprintf("Failed to get application: %v", err),
-		})
+		logger.ErrorfCtx(c.Request.Context(), "failed to get application: %v", err)
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to get application"})
 
 		return
 	}
@@ -300,9 +297,8 @@ func (h *ApplicationHandler) GetApplicationResources(c *gin.Context) {
 		}
 
 		// Default to internal server error
-		c.JSON(http.StatusInternalServerError, ErrorResponse{
-			Error: fmt.Sprintf("Failed to get application resources: %v", err),
-		})
+		logger.ErrorfCtx(c.Request.Context(), "failed to get application resources: %v", err)
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to get application resources"})
 
 		return
 	}
@@ -410,9 +406,8 @@ func (h *ApplicationHandler) ApplicationPS(c *gin.Context) {
 		}
 
 		// Default to internal server error
-		c.JSON(http.StatusInternalServerError, ErrorResponse{
-			Error: fmt.Sprintf("Failed to get application: %v", err),
-		})
+		logger.ErrorfCtx(c.Request.Context(), "failed to get application process status: %v", err)
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to get application"})
 
 		return
 	}
