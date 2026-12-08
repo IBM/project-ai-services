@@ -233,14 +233,11 @@ def get_connector(
 
 
 def update_connector(
-    session: Session, connector_id: str, *, name: Optional[str], config: dict
+    session: Session, connector_id: str, *, config: dict
 ) -> None:
-    """Set the name when given, and store the config (already encrypted where needed)."""
+    """Store the config (already encrypted where needed)."""
     cid_uuid = _as_uuid(connector_id)
-    values = {"connection_details": config}
-    if name is not None:
-        values["name"] = name
-    stmt = update(Connector).where(Connector.id == cid_uuid).values(**values)
+    stmt = update(Connector).where(Connector.id == cid_uuid).values(connection_details=config)
     session.execute(stmt)
 
 

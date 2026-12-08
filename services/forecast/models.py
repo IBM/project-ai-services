@@ -145,7 +145,6 @@ class ConnectorUpdateRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    name: Optional[str] = Field(default=None, min_length=1, max_length=255)
     connection_details: Optional[Db2ForIDetailsPatch] = None
 
 

@@ -20,7 +20,6 @@ from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Response, status
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from common.error_utils import APIError, ErrorCode, http_error_responses
@@ -37,13 +36,11 @@ from forecast.models import (
 )
 from forecast.training.scheduler import register_connector_job
 from forecast.utils.api_utils import (
-    UNIQUE_VIOLATION,
     handle_database_errors,
     format_timestamp,
     job_item,
     list_item,
     merge_connection_details,
-    sqlstate,
     validate_tls_settings,
     overall_job_stats,
 )
@@ -242,14 +239,13 @@ def get_connector(connector_id: UUID) -> ConnectorResponse:
     responses={
         400: http_error_responses[400],
         404: http_error_responses[404],
-        409: http_error_responses[409],
         500: http_error_responses[500],
     },
     summary="Update a connector",
     description=(
         "Partial update. connection_details is merged key by key, and supplied secrets are "
         "encrypted again. The merged details are validated before anything is written. "
-        "type and training cannot be changed."
+        "name, type and training cannot be changed."
     ),
     response_description="Connector updated",
 )
@@ -264,7 +260,7 @@ def update_connector(
         if body.connection_details is not None
         else {}
     )
-    writes = body.name is not None or body.connection_details is not None
+    writes = body.connection_details is not None
 
     # One transaction: the row is locked on the first read, so the merge, the
     # validation and the host/username check run against the config that is
@@ -280,16 +276,7 @@ def update_connector(
             if supplied:
                 config.update(merge_connection_details(cid, config, supplied))
 
-            try:
-                connectors_db.update_connector(session, cid, name=body.name, config=config)
-            except IntegrityError as exc:
-                if sqlstate(exc) not in (None, UNIQUE_VIOLATION):
-                    raise
-                logger.warning(f"Update of connector {cid} rejected: the name {body.name!r} is taken")
-                APIError.raise_error(
-                    ErrorCode.RESOURCE_LOCKED,
-                    f"A connector named {body.name!r} already exists",
-                )
+            connectors_db.update_connector(session, cid, config=config)
 
     logger.info(f"Connector {cid} updated")
     return Response(status_code=status.HTTP_200_OK)
