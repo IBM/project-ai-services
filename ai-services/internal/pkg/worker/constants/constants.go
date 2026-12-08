@@ -91,7 +91,7 @@ const (
 
 	// IngressLabelSuffix is appended to a worker name when the name is used as
 	// the first label of a Podman worker's private ingress host, <label>.<domain suffix>.
-	IngressLabelSuffix = "-w"
+	IngressLabelSuffix = "-ingress"
 
 	// MetaKeyPrivateIngressPort is the worker metadata key for the worker's private ingress port.
 	MetaKeyPrivateIngressPort = "privateIngressPort"

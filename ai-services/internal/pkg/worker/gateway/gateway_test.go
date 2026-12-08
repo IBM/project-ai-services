@@ -796,7 +796,7 @@ func TestWorkerCertDNSNames(t *testing.T) {
 		meta    map[string]string
 		want    []string
 	}{
-		{"podman with domain suffix", types.RuntimeTypePodman, meta, []string{"w1-w.10.0.0.5.nip.io"}},
+		{"podman with domain suffix", types.RuntimeTypePodman, meta, []string{"w1-ingress.10.0.0.5.nip.io"}},
 		{"podman without domain suffix", types.RuntimeTypePodman, map[string]string{}, nil},
 		{"podman nil metadata", types.RuntimeTypePodman, nil, nil},
 		{"openshift with its Route host", types.RuntimeTypeOpenShift, routeMeta, []string{"caddy-ns.apps.example.com"}},
