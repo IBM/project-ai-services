@@ -18,7 +18,6 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 )
 
-
 // ValidateServiceCredentialTTL rejects a non-positive credential lifetime.
 func ValidateServiceCredentialTTL(ttl time.Duration) error {
 	if ttl <= 0 {

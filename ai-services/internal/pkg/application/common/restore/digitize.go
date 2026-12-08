@@ -25,7 +25,6 @@ const (
 	contentDir = "digitized"
 )
 
-
 // ConstructMetadataFromCache reads cache files and constructs the Import API payload.
 func constructMetadataFromCache(backupDir string) (map[string]interface{}, error) {
 	cacheDir := filepath.Join(backupDir, "cache")

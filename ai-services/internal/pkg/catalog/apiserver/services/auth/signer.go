@@ -19,7 +19,6 @@ import (
 	catalogutils "github.com/project-ai-services/ai-services/internal/pkg/catalog/utils"
 )
 
-
 // ServiceClaims are the claims of a service token (design doc section 5.4).
 type ServiceClaims struct {
 	Scope string `json:"scope"`
