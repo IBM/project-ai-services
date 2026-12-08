@@ -247,13 +247,23 @@ func FreeAccelerators(ctx context.Context, rt runtime.Runtime) (accelerator.Coun
 	return accelerator.Counts{accelerator.Spyre: len(spyreCards)}, nil
 }
 
-// NewSpyreCardPool discovers the free Spyre cards on the target host and returns a pool of them.
-// It fails with the same *accelerator.InsufficientError as the deployers' preflight check when
-// there are fewer than required. Callers must only call this when required > 0.
-func NewSpyreCardPool(ctx context.Context, rt runtime.Runtime, required int) (*deploymenttypes.SpyreCardPool, error) {
-	pciAddresses, err := findFreeSpyreCards(ctx, rt)
+// NewSpyreCardPool discovers the free Spyre cards on the target host, leaves out the cards in
+// reserved (taken by a model that is starting, which the host does not report as taken yet), and
+// returns a pool of exactly required of the rest, so the caller knows which cards it takes. It
+// fails with the same *accelerator.InsufficientError as the deployers' preflight check when there
+// are fewer than required. Callers must only call this when required > 0.
+func NewSpyreCardPool(ctx context.Context, rt runtime.Runtime, required int, reserved map[string]struct{}) (*deploymenttypes.SpyreCardPool, error) {
+	discovered, err := findFreeSpyreCards(ctx, rt)
 	if err != nil {
 		return nil, err
+	}
+
+	pciAddresses := make([]string, 0, len(discovered))
+
+	for _, address := range discovered {
+		if _, taken := reserved[address]; !taken {
+			pciAddresses = append(pciAddresses, address)
+		}
 	}
 
 	logger.InfofCtx(ctx, "Available Spyre cards: %d, required: %d\n", len(pciAddresses), required)
@@ -263,7 +273,7 @@ func NewSpyreCardPool(ctx context.Context, rt runtime.Runtime, required int) (*d
 		return nil, err
 	}
 
-	return &deploymenttypes.SpyreCardPool{Addresses: pciAddresses}, nil
+	return &deploymenttypes.SpyreCardPool{Addresses: pciAddresses[:required]}, nil
 }
 
 // DeleteComponents deletes the given components (pods, secrets, volumes and DB records) and returns

@@ -129,6 +129,60 @@ func TestLockCards(t *testing.T) {
 	})
 }
 
+func TestReserveSpyreCards(t *testing.T) {
+	plan := newSpyrePlan(t)
+	plan.WorkerName = "w1"
+
+	tmpls, err := loadTemplates(plan)
+	require.NoError(t, err)
+
+	each, err := countSpyreCards(t.Context(), plan.Catalog, tmpls, plan.Values)
+	require.NoError(t, err)
+	require.Positive(t, each)
+
+	// The worker has room for exactly two models; the host never reports a card as taken.
+	plan.Runtime = freeCardsRuntime{free: 2 * each}
+
+	d := NewPodmanDeployer(nil)
+
+	first, releaseFirst, err := d.reserveSpyreCards(t.Context(), plan, each)
+	require.NoError(t, err)
+
+	second, releaseSecond, err := d.reserveSpyreCards(t.Context(), plan, each)
+	require.NoError(t, err)
+
+	t.Run("models starting at the same time are given different cards", func(t *testing.T) {
+		assert.Len(t, first.Addresses, each)
+		assert.Len(t, second.Addresses, each)
+		assert.NotContains(t, second.Addresses, first.Addresses[0])
+	})
+
+	t.Run("the reserved cards are not given again", func(t *testing.T) {
+		var insufficient *accelerator.InsufficientError
+
+		_, _, err := d.reserveSpyreCards(t.Context(), plan, each)
+		require.ErrorAs(t, err, &insufficient)
+	})
+
+	t.Run("the cards are given again once released", func(t *testing.T) {
+		releaseFirst()
+
+		again, releaseAgain, err := d.reserveSpyreCards(t.Context(), plan, each)
+		require.NoError(t, err)
+		assert.ElementsMatch(t, first.Addresses, again.Addresses)
+
+		releaseAgain()
+		releaseSecond()
+	})
+
+	t.Run("a model that needs no cards reserves nothing", func(t *testing.T) {
+		pool, release, err := d.reserveSpyreCards(t.Context(), plan, 0)
+		require.NoError(t, err)
+		assert.Nil(t, pool)
+		release()
+	})
+}
+
 func TestInternalEndpoint(t *testing.T) {
 	plan := &types.LocalPlan{
 		ComponentID: uuid.New(),
