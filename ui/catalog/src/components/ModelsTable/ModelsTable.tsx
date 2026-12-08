@@ -56,12 +56,21 @@ import styles from "./ModelsTable.module.scss";
 const toggleValue = (list: string[], value: string) =>
   list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
 
-// Width class for a column, keyed by header id so hiding columns doesn't shift widths
-const getColumnClassName = (header: string) => {
-  if (header === "messages") return styles.messagesColumn;
-  if (header === "actions") return styles.actionsColumn;
-  return styles.compactColumn;
+// Width class (min/max wrap breakpoints) per column, keyed by header id so hiding columns doesn't shift widths
+const COLUMN_CLASS_NAMES: Record<string, string> = {
+  name: styles.nameColumn,
+  status: styles.statusColumn,
+  componentType: styles.typeColumn,
+  model: styles.modelColumn,
+  backend: styles.backendColumn,
+  workerResource: styles.locationColumn,
+  createdAt: styles.createdColumn,
+  servicesCount: styles.servicesColumn,
+  messages: styles.messagesColumn,
+  actions: styles.actionsColumn,
 };
+
+const getColumnClassName = (header: string) => COLUMN_CLASS_NAMES[header];
 
 // ─── Generic cell renderer wrapper ───────────────────────────────────────────
 
