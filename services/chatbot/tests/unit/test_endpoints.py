@@ -31,115 +31,66 @@ class TestSwaggerRootEndpoint:
 @pytest.mark.unit
 class TestModelsEndpoint:
     """Tests for GET /v1/models endpoint"""
-    
-    def test_successful_model_listing(
-        self, test_client, mock_query_gateway_key_info
-    ):
+
+    def test_successful_model_listing(self, test_client, mock_query_vllm_models):
         """Test successful model listing"""
         response = test_client.get("/v1/models")
-        
+
         assert response.status_code == 200
         data = response.json()
         assert "data" in data
         assert isinstance(data["data"], list)
-    
-    def test_response_structure_matches_model(
-        self, test_client, mock_query_gateway_key_info
-    ):
+
+    def test_response_structure_matches_model(self, test_client, mock_query_vllm_models):
         """Test response structure matches ModelsResponse"""
         response = test_client.get("/v1/models")
-        
+
         assert response.status_code == 200
         data = response.json()
-        
+
         assert "object" in data
         assert "data" in data
         assert data["object"] == "list"
-    
-    def test_key_info_is_called_with_the_users_key(
-        self, test_client, mock_query_gateway_key_info
+
+    def test_vllm_is_queried_with_the_deployment_key_not_the_callers(
+        self, test_client, mock_settings, mock_query_vllm_models
     ):
-        """/key/info is called on the model gateway with the key the user provided"""
+        """The vLLM key comes from the deployment settings, never from the request"""
+        mock_settings.common.llm.api_key.get_secret_value.return_value = "deployment-key"
+
         response = test_client.get("/v1/models")
 
         assert response.status_code == 200
-        args = mock_query_gateway_key_info.call_args.args
-        assert args == ("http://localhost:8002", "sk-test-key")
+        args = mock_query_vllm_models.call_args.args
+        assert args == ("http://localhost:8002", "deployment-key")
 
-    def test_missing_key_returns_401(self, test_client, mock_query_gateway_key_info):
-        """No API key fails authn without calling the gateway"""
+    def test_no_vllm_key_configured_sends_none(
+        self, test_client, mock_settings, mock_query_vllm_models
+    ):
+        """An empty deployment key means vLLM auth is off"""
+        mock_settings.common.llm.api_key.get_secret_value.return_value = ""
+
+        response = test_client.get("/v1/models")
+
+        assert response.status_code == 200
+        assert mock_query_vllm_models.call_args.args[1] is None
+
+    def test_missing_token_returns_401(self, test_client, mock_query_vllm_models):
+        """No bearer token fails authn without calling vLLM"""
         response = test_client.get("/v1/models", headers={"Authorization": ""})
 
         assert response.status_code == 401
-        mock_query_gateway_key_info.assert_not_called()
+        mock_query_vllm_models.assert_not_called()
 
-    def test_gateway_rejection_returns_401(self, test_client, monkeypatch):
-        """Any HTTP error from the gateway (e.g. 401) fails authn"""
-        import requests
-
-        mock_query = Mock(side_effect=requests.exceptions.HTTPError("401 Unauthorized"))
-        monkeypatch.setattr("chatbot.app.query_gateway_key_info", mock_query)
+    def test_vllm_failure_returns_500_without_leaking(self, test_client, monkeypatch):
+        """A vLLM failure is a generic 500"""
+        mock_query = Mock(side_effect=RuntimeError("password=hunter2"))
+        monkeypatch.setattr("chatbot.app.query_vllm_models", mock_query)
 
         response = test_client.get("/v1/models")
 
-        assert response.status_code == 401
-
-    def test_gateway_unreachable_returns_503(self, test_client, monkeypatch):
-        """A non-HTTP failure reaching the gateway is a 503, not a pass"""
-        mock_query = Mock(side_effect=ConnectionError("gateway down"))
-        monkeypatch.setattr("chatbot.app.query_gateway_key_info", mock_query)
-
-        response = test_client.get("/v1/models")
-
-        assert response.status_code == 503
-
-    def test_instance_mismatch_returns_403(self, test_client, monkeypatch):
-        """A key whose metadata tags do not contain this instance fails authz"""
-        mock_query = Mock(return_value={"info": {"models": ["m"], "metadata": {"tags": ["other-instance"]}}})
-        monkeypatch.setattr("chatbot.app.query_gateway_key_info", mock_query)
-
-        response = test_client.get("/v1/models")
-
-        assert response.status_code == 403
-        assert response.json()["error"]["code"] == "FORBIDDEN"
-
-    def test_key_without_tags_returns_403(self, test_client, monkeypatch):
-        """A key with no metadata tags is not bound to this instance"""
-        mock_query = Mock(return_value={"info": {"models": ["m"], "metadata": {}}})
-        monkeypatch.setattr("chatbot.app.query_gateway_key_info", mock_query)
-
-        response = test_client.get("/v1/models")
-
-        assert response.status_code == 403
-
-    def test_unset_instance_id_returns_403(self, test_client, mock_settings, mock_query_gateway_key_info):
-        """With no LLM_INSTANCE_ID configured, no key is authorized"""
-        mock_settings.common.app.llm_instance_id = ""
-
-        response = test_client.get("/v1/models")
-
-        assert response.status_code == 403
-
-    def test_empty_model_list(self, test_client, monkeypatch):
-        """A key with no models yields an empty list"""
-        mock_query = Mock(return_value={"info": {"models": [], "metadata": {"tags": ["test-llm-instance-id"]}}})
-        monkeypatch.setattr("chatbot.app.query_gateway_key_info", mock_query)
-
-        response = test_client.get("/v1/models")
-
-        assert response.status_code == 200
-        assert response.json()["data"] == []
-
-    def test_chat_completion_instance_mismatch_returns_403(
-        self, test_client, valid_chat_request, monkeypatch
-    ):
-        """Chat completions enforce the same authz"""
-        mock_query = Mock(return_value={"info": {"metadata": {"tags": ["other-instance"]}}})
-        monkeypatch.setattr("chatbot.app.query_gateway_key_info", mock_query)
-
-        response = test_client.post("/v1/chat/completions", json=valid_chat_request)
-
-        assert response.status_code == 403
+        assert response.status_code == 500
+        assert "hunter2" not in response.text
 
 
 @pytest.mark.unit
@@ -619,7 +570,7 @@ class TestDBStatusEndpoint:
         assert response.status_code == 200
         data = response.json()
         assert data["ready"] is False
-        assert "Connection error" in data["message"]
+        assert "Connection error" not in data["message"]
 
 
 @pytest.mark.unit

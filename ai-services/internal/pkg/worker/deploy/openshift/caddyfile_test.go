@@ -284,13 +284,42 @@ func TestCatalogChartNetworkPolicies(t *testing.T) {
 		assert.Nil(t, rule.From[0].PodSelector)
 
 		for name, np := range byName {
-			if name == "allow-services-to-litellm" {
+			if name == "allow-services-to-litellm" || name == "allow-services-to-catalog-api" {
 				continue
 			}
 			for _, r := range np.Spec.Ingress {
 				for _, from := range r.From {
 					if from.NamespaceSelector != nil && len(from.NamespaceSelector.MatchLabels) == 0 && len(from.NamespaceSelector.MatchExpressions) == 0 {
-						t.Errorf("policy %q admits every namespace: only allow-services-to-litellm may", name)
+						t.Errorf("policy %q admits every namespace: only allow-services-to-litellm and allow-services-to-catalog-api may", name)
+					}
+				}
+			}
+		}
+	})
+
+	t.Run("services in other namespaces reach the catalog API on :8080 and nothing else", func(t *testing.T) {
+		allow, ok := byName["allow-services-to-catalog-api"]
+		require.True(t, ok)
+		assert.Equal(t, "catalog-backend", allow.Spec.PodSelector.MatchLabels["ai-services.io/component"],
+			"only the catalog backend is opened: the Caddy Admin API, LiteLLM and the databases stay closed")
+		assert.Equal(t, []string{"Ingress"}, allow.Spec.PolicyTypes)
+
+		require.Len(t, allow.Spec.Ingress, 1)
+		rule := allow.Spec.Ingress[0]
+		require.Len(t, rule.Ports, 1)
+		assert.Equal(t, 8080, rule.Ports[0].Port, "the catalog-api port only, not the worker gateway port")
+		require.Len(t, rule.From, 1)
+		require.NotNil(t, rule.From[0].NamespaceSelector, "application namespaces are created on demand")
+		assert.Nil(t, rule.From[0].PodSelector)
+
+		for name, np := range byName {
+			if name == "allow-services-to-litellm" || name == "allow-services-to-catalog-api" {
+				continue
+			}
+			for _, r := range np.Spec.Ingress {
+				for _, from := range r.From {
+					if from.NamespaceSelector != nil && len(from.NamespaceSelector.MatchLabels) == 0 && len(from.NamespaceSelector.MatchExpressions) == 0 {
+						t.Errorf("policy %q admits every namespace: only allow-services-to-litellm and allow-services-to-catalog-api may", name)
 					}
 				}
 			}
