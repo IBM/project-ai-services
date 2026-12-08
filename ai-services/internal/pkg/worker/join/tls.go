@@ -212,6 +212,28 @@ func gatewayServerName(gatewayAddr string) (string, error) {
 	return host, nil
 }
 
+// checkTLSDirWritable creates tlsDir if needed and verifies the worker can
+// write to it. It is called before Register so that a non-writable directory
+// (e.g. a root-owned volume) fails without consuming the single-use bootstrap token.
+func checkTLSDirWritable(dir string) error {
+	if err := os.MkdirAll(dir, dirPerm); err != nil {
+		return fmt.Errorf("TLS directory %s is not usable (bootstrap token not consumed): %w", dir, err)
+	}
+
+	f, err := os.CreateTemp(dir, ".write-check-*")
+	if err != nil {
+		return fmt.Errorf("TLS directory %s is not writable by uid %d (bootstrap token not consumed); fix its ownership, e.g. chown 1001:0 on the worker-tls volume: %w", dir, os.Getuid(), err)
+	}
+	name := f.Name()
+	_ = f.Close()
+
+	if err := os.Remove(name); err != nil {
+		return fmt.Errorf("TLS directory %s: remove write-check file: %w", dir, err)
+	}
+
+	return nil
+}
+
 // writeTLSMaterial creates tlsDir (mode 0700) and writes the three files the
 // worker needs for future mTLS dials: tls.crt (cert, plaintext PEM), tls.key
 // (private key, AES-256-GCM encrypted), and ca.crt (gateway CA, plaintext PEM).

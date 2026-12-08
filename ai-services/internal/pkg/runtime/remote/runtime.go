@@ -242,6 +242,11 @@ func (r *RemoteRuntime) UpdateSecret(ctx context.Context, name, deploymentName s
 
 // ─── Volume operations ────────────────────────────────────────────────────────
 
+// CreateVolume is not supported on a remote worker: its volumes come from the pod specs it deploys.
+func (r *RemoteRuntime) CreateVolume(_ context.Context, name string, _, _ int) error {
+	return fmt.Errorf("create volume %q: not supported on a remote runtime", name)
+}
+
 func (r *RemoteRuntime) DeleteVolume(ctx context.Context, name string) error {
 	_, err := r.send(ctx, workerpb.CommandType_COMMAND_TYPE_DELETE_VOLUME, payload.Name{Namespace: r.namespace, Name: name})
 

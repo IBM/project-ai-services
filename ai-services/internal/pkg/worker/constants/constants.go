@@ -33,6 +33,15 @@ const (
 	// uninstall packages.
 	WorkerTLSDir = "/data/worker-tls"
 
+	// WorkerTLSVolumeName is the Podman volume backing WorkerTLSDir. It is shared by the
+	// worker pod (uid WorkerUID) and the Caddy pod (a different uid).
+	WorkerTLSVolumeName = "worker-tls"
+
+	// WorkerUID and WorkerGID are the owner of WorkerTLSVolumeName: the user the worker image
+	// runs as (USER 1001) and its root group.
+	WorkerUID = 1001
+	WorkerGID = 0
+
 	// WorkerTLSDirEnv overrides WorkerTLSDir when set (local development only,
 	// e.g. running the worker natively on macOS where /data is read-only).
 	WorkerTLSDirEnv = "WORKER_TLS_DIR"

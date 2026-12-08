@@ -596,6 +596,26 @@ func (pc *PodmanClient) DeleteSecret(ctx context.Context, name string) error {
 	return nil
 }
 
+// CreateVolume creates a local volume owned by uid:gid. The owner is set through the "o"
+// mount option because only that form keeps the owner fixed when a container running as a
+// different user mounts the still-empty volume; the plain UID/GID create fields and the
+// kube PVC uid/gid annotations do not.
+func (pc *PodmanClient) CreateVolume(ctx context.Context, name string, uid, gid int) error {
+	podCtx, cancel := pc.podmanCtx(ctx)
+	defer cancel()
+
+	_, err := volumes.Create(podCtx, entities.VolumeCreateOptions{
+		Name:           name,
+		Options:        map[string]string{"o": fmt.Sprintf("uid=%d,gid=%d", uid, gid)},
+		IgnoreIfExists: true,
+	}, nil)
+	if err != nil {
+		return fmt.Errorf("failed to create volume %s: %w", name, err)
+	}
+
+	return nil
+}
+
 func (pc *PodmanClient) DeleteVolume(ctx context.Context, name string) error {
 	podCtx, cancel := pc.podmanCtx(ctx)
 	defer cancel()

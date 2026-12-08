@@ -603,6 +603,12 @@ func (kc *OpenshiftClient) UpdateSecret(ctx context.Context, name, deploymentNam
 	return fmt.Errorf("timed out waiting for deployment %q to become ready after secret update", deploymentName)
 }
 
+// CreateVolume is a no-op on OpenShift: PVCs are created by the Helm release and ownership
+// is handled by the pod security context.
+func (kc *OpenshiftClient) CreateVolume(_ context.Context, _ string, _, _ int) error {
+	return nil
+}
+
 func (kc *OpenshiftClient) DeleteVolume(_ context.Context, name string) error {
 	logger.Warningln("Not implemented")
 

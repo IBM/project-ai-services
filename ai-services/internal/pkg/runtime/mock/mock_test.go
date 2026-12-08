@@ -238,6 +238,24 @@ spec:
 	}
 }
 
+func TestCreateVolumeRecordsVolume(t *testing.T) {
+	ctx := context.Background()
+	c := New(types.RuntimeTypePodman)
+
+	if err := c.CreateVolume(ctx, "worker-tls", 1001, 0); err != nil {
+		t.Fatalf("CreateVolume: %v", err)
+	}
+
+	if ok, _ := c.VolumeExists(ctx, "worker-tls"); !ok {
+		t.Error("volume not recorded after CreateVolume")
+	}
+
+	// Creating an existing volume again must not fail.
+	if err := c.CreateVolume(ctx, "worker-tls", 1001, 0); err != nil {
+		t.Fatalf("CreateVolume on an existing volume: %v", err)
+	}
+}
+
 func TestHelmReleaseCreatesPodByTemplateID(t *testing.T) {
 	ctx := context.Background()
 	c := New(types.RuntimeTypeOpenShift)

@@ -401,6 +401,16 @@ func (c *Client) DeleteSecrets(_ context.Context, labelSelector string) error {
 
 // ─── Volumes ─────────────────────────────────────────────────────────────────
 
+// CreateVolume implements runtime.Runtime.
+func (c *Client) CreateVolume(_ context.Context, name string, _, _ int) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.volumes[name] = struct{}{}
+
+	return nil
+}
+
 // DeleteVolume implements runtime.Runtime.
 func (c *Client) DeleteVolume(_ context.Context, name string) error {
 	c.mu.Lock()

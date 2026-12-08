@@ -176,6 +176,13 @@ func register(ctx context.Context, opts workertypes.GrpcStreamOptions, rt types.
 func registerInto(ctx context.Context, opts workertypes.GrpcStreamOptions, rt types.RuntimeType, ingressHost, tlsDir string) (string, error) {
 	logger.InfolnCtx(ctx, "Registering worker with catalog control plane...")
 
+	// 0. Fail before Register if the TLS directory is not writable: Register
+	//    consumes the single-use bootstrap token, so a later local write failure
+	//    would lose both the token and the certificate.
+	if err := checkTLSDirWritable(tlsDir); err != nil {
+		return "", err
+	}
+
 	// 1. Generate local ECDSA P-256 key + CSR — private key never transmitted.
 	keyPEM, csrPEM, err := generateKeyAndCSR()
 	if err != nil {

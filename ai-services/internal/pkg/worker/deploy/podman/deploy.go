@@ -259,6 +259,14 @@ func deployAll(ctx context.Context, rt runtime.Runtime, tp templates.Template, o
 		"Values":          values,
 	}
 
+	// worker-tls is mounted by the worker pod (uid 1001) and the Caddy pod (another uid).
+	// Podman re-owns an unpinned, empty volume to the user of the first container that mounts
+	// it, so Caddy can take it away from the worker before the worker has written its
+	// certificate. Create it with a fixed owner first; kube play then reuses it.
+	if err := rt.CreateVolume(ctx, workerconstants.WorkerTLSVolumeName, workerconstants.WorkerUID, workerconstants.WorkerGID); err != nil {
+		return fmt.Errorf("failed to create %s volume: %w", workerconstants.WorkerTLSVolumeName, err)
+	}
+
 	for _, layer := range appMetadata.PodTemplateExecutions {
 		for _, tmplName := range layer {
 			if err := renderAndDeploy(ctx, rt, tmpls, tmplName, params, existingResources); err != nil {

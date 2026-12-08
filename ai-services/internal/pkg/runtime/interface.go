@@ -33,6 +33,11 @@ type Runtime interface {
 	UpdateSecret(ctx context.Context, name, deploymentName string, data map[string][]byte) error
 
 	// Volume operations
+	// CreateVolume creates a named volume whose owner is pinned to uid:gid. It is a no-op when
+	// the volume already exists. Podman re-owns an unpinned, empty volume to the user of the
+	// first container that mounts it, so a volume shared by containers running as different
+	// users must be pinned.
+	CreateVolume(ctx context.Context, name string, uid, gid int) error
 	DeleteVolume(ctx context.Context, name string) error
 	VolumeExists(ctx context.Context, nameOrID string) (bool, error)
 

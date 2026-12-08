@@ -228,6 +228,25 @@ func TestRegister_MalformedFingerprint_FailsBeforeDialing(t *testing.T) {
 	assert.Zero(t, gw.registerCalls.Load())
 }
 
+// A non-writable TLS directory (e.g. a root-owned worker-tls volume) must fail
+// before Register so the single-use bootstrap token is not consumed.
+func TestRegister_NonWritableTLSDir_DoesNotConsumeToken(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root bypasses directory permission checks")
+	}
+	t.Setenv(workerconstants.MTLSEncryptionKeyEnv, "test-encryption-key")
+
+	gw, addr, fingerprint := startFakeGateway(t, false)
+	dir := t.TempDir()
+	require.NoError(t, os.Chmod(dir, 0o555))
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+
+	_, err := registerInto(context.Background(), registerOpts(addr, "secret-token", fingerprint), types.RuntimeTypePodman, "", dir)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not writable")
+	assert.Zero(t, gw.registerCalls.Load(), "Register must not be called when the TLS dir is not writable")
+}
+
 // A gateway that passes the pin but returns no CA must not leave a half-enrolled
 // worker (a client cert with nothing to authenticate the gateway against).
 func TestRegister_EmptyCAInResponse_IsRejected(t *testing.T) {
