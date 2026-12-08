@@ -67,8 +67,9 @@ class TestQueryVLLMPayloadGermanSupport:
         assert messages[0]["role"] == "system"
         assert messages[0]["content"] == DE_SYSTEM_PROMPT
         
-        # Verify German query system prompt is used
-        assert any("Sitzungssprache: Deutsch" in msg["content"] for msg in messages if msg["role"] == "system")
+        # Verify German query prompt is used (sent as the final user message)
+        assert messages[-1]["role"] == "user"
+        assert "Sitzungssprache: Deutsch" in messages[-1]["content"]
     
     @patch('common.llm_utils.resolve_model_max_len')
     @patch('chatbot.settings.get_rag_language_config')
@@ -107,8 +108,9 @@ class TestQueryVLLMPayloadGermanSupport:
         assert messages[0]["role"] == "system"
         assert messages[0]["content"] == EN_SYSTEM_PROMPT
         
-        # Verify English query system prompt is used
-        assert any("Session language: English" in msg["content"] for msg in messages if msg["role"] == "system")
+        # Verify English query prompt is used (sent as the final user message)
+        assert messages[-1]["role"] == "user"
+        assert "Session language: English" in messages[-1]["content"]
     
     @patch('common.llm_utils.resolve_model_max_len')
     @patch('chatbot.settings.get_rag_language_config')
@@ -186,11 +188,11 @@ class TestQueryVLLMPayloadGermanSupport:
             rephrased_query=test_query
         )
         
-        # Find the query system message
+        # Find the query prompt message (sent as the final user message)
         messages = payload["messages"]
         query_system_msg = None
         for msg in messages:
-            if msg["role"] == "system" and "Sitzungssprache: Deutsch" in msg["content"]:
+            if msg["role"] == "user" and "Sitzungssprache: Deutsch" in msg["content"]:
                 query_system_msg = msg
                 break
         
