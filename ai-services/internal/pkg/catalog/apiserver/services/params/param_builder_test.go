@@ -55,7 +55,7 @@ func TestBuildComponentParams_DefaultProfile(t *testing.T) {
 		require.NoError(t, err)
 
 		assert.Equal(t, "compact-4k", got.Values["profile"])
-		assert.Equal(t, 3072, got.Values["maxModelLen"])
+		assert.Equal(t, 4096, got.Values["maxModelLen"])
 		assert.Equal(t, map[string]any{"ibm.com/spyre_pf": 1}, got.Values["resources"].(map[string]any)["accelerators"])
 	})
 
