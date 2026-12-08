@@ -758,7 +758,7 @@ class OpensearchVectorStore(VectorStore):
                     "composite": {
                         "size": page_size,
                         "sources": [
-                            {"doc_id": {"terms": {"field": "metadata.doc_id"}}}
+                            {"doc_id": {"terms": {"field": "doc_id"}}}
                         ],
                     }
                 }
