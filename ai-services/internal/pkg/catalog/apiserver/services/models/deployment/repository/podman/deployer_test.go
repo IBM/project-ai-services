@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/project-ai-services/ai-services/internal/pkg/accelerator"
@@ -96,6 +97,101 @@ func TestPodmanDeployerCheck(t *testing.T) {
 
 	t.Run("no models need nothing", func(t *testing.T) {
 		require.NoError(t, check(0))
+	})
+}
+
+func TestLockCards(t *testing.T) {
+	d := NewPodmanDeployer(nil)
+
+	unlock, err := d.lockCards(t.Context(), "w1")
+	require.NoError(t, err)
+
+	t.Run("a worker whose cards are being allocated is waited for until the context is done", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		defer cancel()
+
+		_, err := d.lockCards(ctx, "w1")
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+	})
+
+	t.Run("another worker is not blocked", func(t *testing.T) {
+		unlockOther, err := d.lockCards(t.Context(), "w2")
+		require.NoError(t, err)
+		unlockOther()
+	})
+
+	t.Run("the worker can be locked again once released, a failed wait having left it to its holder", func(t *testing.T) {
+		unlock()
+
+		unlockAgain, err := d.lockCards(t.Context(), "w1")
+		require.NoError(t, err)
+		unlockAgain()
+	})
+}
+
+func TestReserveCards(t *testing.T) {
+	plan := newSpyrePlan(t)
+	plan.WorkerName = "w1"
+
+	tmpls, err := loadTemplates(plan)
+	require.NoError(t, err)
+
+	required, err := requiredCards(t.Context(), plan.Catalog, tmpls, plan.Values)
+	require.NoError(t, err)
+
+	each := required[accelerator.Spyre]
+	require.Positive(t, each)
+
+	// The worker has room for exactly two models; the host never reports a card as taken.
+	plan.Runtime = freeCardsRuntime{free: 2 * each}
+
+	d := NewPodmanDeployer(nil)
+
+	first, releaseFirst, err := d.reserveCards(t.Context(), plan, required)
+	require.NoError(t, err)
+
+	second, releaseSecond, err := d.reserveCards(t.Context(), plan, required)
+	require.NoError(t, err)
+
+	t.Run("models starting at the same time are given different cards", func(t *testing.T) {
+		assert.Len(t, first[accelerator.Spyre], each)
+		assert.Len(t, second[accelerator.Spyre], each)
+		assert.NotContains(t, second[accelerator.Spyre], first[accelerator.Spyre][0])
+	})
+
+	t.Run("the reserved cards are not given again", func(t *testing.T) {
+		var insufficient *accelerator.InsufficientError
+
+		_, _, err := d.reserveCards(t.Context(), plan, required)
+		require.ErrorAs(t, err, &insufficient)
+	})
+
+	t.Run("the cards are given again once released", func(t *testing.T) {
+		releaseFirst()
+
+		again, releaseAgain, err := d.reserveCards(t.Context(), plan, required)
+		require.NoError(t, err)
+		assert.ElementsMatch(t, first[accelerator.Spyre], again[accelerator.Spyre])
+
+		releaseAgain()
+		releaseSecond()
+	})
+
+	t.Run("a model that needs no cards reserves nothing", func(t *testing.T) {
+		picked, release, err := d.reserveCards(t.Context(), plan, accelerator.Counts{accelerator.Spyre: 0})
+		require.NoError(t, err)
+		assert.Empty(t, picked)
+		release()
+	})
+
+	t.Run("an accelerator type without discovery is refused and reserves nothing", func(t *testing.T) {
+		_, _, err := d.reserveCards(t.Context(), plan, accelerator.Counts{accelerator.Spyre: each, "amd": 1})
+		require.Error(t, err)
+
+		again, releaseAgain, err := d.reserveCards(t.Context(), plan, required)
+		require.NoError(t, err)
+		assert.Len(t, again[accelerator.Spyre], each)
+		releaseAgain()
 	})
 }
 
