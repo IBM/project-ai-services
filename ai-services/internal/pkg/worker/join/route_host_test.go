@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/project-ai-services/ai-services/internal/pkg/catalog/catalogns"
 	"github.com/project-ai-services/ai-services/internal/pkg/runtime"
 	"github.com/project-ai-services/ai-services/internal/pkg/runtime/types"
 	workerconstants "github.com/project-ai-services/ai-services/internal/pkg/worker/constants"
@@ -133,6 +134,7 @@ func TestRegisterMetadata(t *testing.T) {
 
 		assert.Equal(t, map[string]string{
 			workerconstants.MetaKeyClusterHost:        "worker-caddy-ns.apps.example.com",
+			workerconstants.MetaKeyNamespace:          catalogns.Get(),
 			workerconstants.MetaKeyPrivateIngressPort: "443",
 		}, meta)
 	})

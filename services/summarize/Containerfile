@@ -1,4 +1,4 @@
-FROM icr.io/ai-services-cicd/service-base:v0.0.52
+FROM icr.io/ai-services-cicd/service-base:v0.0.53
 
 LABEL org.opencontainers.image.title="Summarize Service" \
       org.opencontainers.image.description="Summarization service for AI Services"

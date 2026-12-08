@@ -1,4 +1,11 @@
-import axios, { AxiosResponse } from "axios";
+import axios, { AxiosResponse, InternalAxiosRequestConfig } from "axios";
+import {
+  getServiceToken,
+  isTokenExpiringSoon,
+  startLoginFlow,
+  clearServiceToken,
+  signedInJustNow,
+} from "./auth";
 
 // Use relative URL to leverage Vite's proxy configuration
 // This avoids CORS issues by routing through the dev server
@@ -10,6 +17,31 @@ const api = axios.create({
     "Content-Type": "application/json",
   },
 });
+
+api.interceptors.request.use(async (config: InternalAxiosRequestConfig) => {
+  if (isTokenExpiringSoon()) {
+    startLoginFlow();
+  }
+  const token = getServiceToken();
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
+api.interceptors.response.use(
+  (response) => response,
+  async (error) => {
+    if (error.response?.status === 401) {
+      // Do not restart sign-in if we signed in moments ago: the token is rejected for another reason.
+      if (!signedInJustNow()) {
+        clearServiceToken();
+        startLoginFlow();
+      }
+    }
+    return Promise.reject(error);
+  },
+);
 
 // Types
 export interface Document {
