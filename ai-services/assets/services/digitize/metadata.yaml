@@ -33,7 +33,7 @@ datasource:
       - key: status
         label: "Status"
       - key: provider.name
-        label: "Source type"
+        label: "Type"
       - key: service_details.total_files
         label: "Files"
       - key: service_details.last_sync_at

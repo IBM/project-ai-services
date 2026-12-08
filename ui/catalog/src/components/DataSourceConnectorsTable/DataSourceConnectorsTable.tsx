@@ -177,7 +177,7 @@ const DataSourceConnectorsTable = ({
         const errorMessage =
           error instanceof Error
             ? error.message
-            : "Failed to load data source connectors";
+            : "Failed to load data connectors";
         dispatch({ type: "SHARED_SET_LOADING", payload: false });
         dispatch({ type: "SHARED_SET_FETCH_ERROR", payload: errorMessage });
       }
@@ -238,7 +238,7 @@ const DataSourceConnectorsTable = ({
     if (!state.selectedRowId) {
       dispatch({
         type: "SHARED_SHOW_ERROR",
-        payload: { message: "No data source selected for removal" },
+        payload: { message: "No data connector selected for removal" },
       });
       return;
     }
@@ -251,7 +251,7 @@ const DataSourceConnectorsTable = ({
       await loadConnectors();
     } catch (err) {
       const msg =
-        err instanceof Error ? err.message : "Failed to remove data source";
+        err instanceof Error ? err.message : "Failed to remove data connector";
       const name =
         state.rowsData.find((r) => r.id === state.selectedRowId)?.name ?? "";
       dispatch({
@@ -336,7 +336,7 @@ const DataSourceConnectorsTable = ({
         toastOpen={state.toastOpen}
         deleteErrorRowName={state.deleteErrorRowName}
         deleteErrorMessage={state.deleteErrorMessage}
-        entityLabel="data source connector"
+        entityLabel="data connector"
         onDeleteErrorClose={() => dispatch({ type: "SHARED_HIDE_ERROR" })}
         onDeleteErrorRetry={() => dispatch({ type: "SHARED_RETRY_DELETE" })}
         exportToastOpen={state.exportToastOpen}
@@ -467,7 +467,7 @@ const DataSourceConnectorsTable = ({
                         fetchError={state.fetchError}
                         noData={noData}
                         noSearchResults={noSearchResults}
-                        entityName="data source connector"
+                        entityName="data connector"
                         className={styles.noDataContent}
                       />
                     </TableContainer>
@@ -501,16 +501,16 @@ const DataSourceConnectorsTable = ({
               </DataTable>
             )}
 
-            {/* Remove data source modal */}
+            {/* Remove data connector modal */}
             <DeleteConfirmNameModal
               isOpen={state.isDeleteDialogOpen}
               isDeleting={state.isDeleting}
               itemName={selectedItemName}
-              modalHeading="Remove data source"
+              modalHeading="Remove data connector"
               primaryButtonLabel="Remove"
               primaryButtonLoadingLabel="Removing..."
               showInfoNotification
-              warningText="Removing this data source will stop future syncing and ingestion, permanently delete indexed data from each connected vector store."
+              warningText="Removing this data connector will stop future syncing and ingestion, permanently delete indexed data from each connected vector store."
               confirmValue={state.confirmValue}
               onConfirmValueChange={(value) =>
                 dispatch({

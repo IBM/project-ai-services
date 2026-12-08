@@ -66,7 +66,7 @@ const ConnectDatasourceModal = ({
   // Fetch all connectors when the modal opens; clear form state when it closes
   useEffect(() => {
     if (!open) {
-      // Don't clear allConnectors here — doing so causes a "no data sources"
+      // Don't clear allConnectors here — doing so causes a "no data connectors"
       // flash during the closing animation when the list becomes empty before
       // the modal has fully closed.
       setSelectedItems([]);
@@ -103,7 +103,9 @@ const ConnectDatasourceModal = ({
       .catch((err: unknown) => {
         if (!cancelled)
           setLoadError(
-            err instanceof Error ? err.message : "Failed to load data sources",
+            err instanceof Error
+              ? err.message
+              : "Failed to load data connectors",
           );
       })
       .finally(() => {
@@ -178,7 +180,9 @@ const ConnectDatasourceModal = ({
       }
     } catch (err: unknown) {
       setSubmitError(
-        err instanceof Error ? err.message : "Failed to connect data sources",
+        err instanceof Error
+          ? err.message
+          : "Failed to connect data connectors",
       );
     } finally {
       setIsSubmitting(false);
@@ -189,7 +193,7 @@ const ConnectDatasourceModal = ({
     <Modal
       open={open}
       size="sm"
-      modalHeading="Connect data source"
+      modalHeading="Connect data connector"
       primaryButtonText={isSubmitting ? "Connecting..." : "Connect"}
       secondaryButtonText="Cancel"
       primaryButtonDisabled={isSubmitting || hasNoConnectors || !!loadError}
@@ -220,8 +224,8 @@ const ConnectDatasourceModal = ({
           kind="error"
           title={
             connectErrors.length === submittedItems.length
-              ? "Failed to connect all data sources"
-              : `Failed to connect ${connectErrors.length.toString()} of ${submittedItems.length.toString()} data source${submittedItems.length !== 1 ? "s" : ""}`
+              ? "Failed to connect all data connectors"
+              : `Failed to connect ${connectErrors.length.toString()} of ${submittedItems.length.toString()} data connector${submittedItems.length !== 1 ? "s" : ""}`
           }
           subtitle={
             <UnorderedList className={styles.errorList}>
@@ -246,7 +250,7 @@ const ConnectDatasourceModal = ({
         {!isLoadingConnectors && loadError && (
           <InlineNotification
             kind="error"
-            title="Failed to load data sources"
+            title="Failed to load data connectors"
             subtitle={loadError}
             lowContrast
             hideCloseButton
@@ -261,13 +265,13 @@ const ConnectDatasourceModal = ({
             kind="info"
             title={
               allAlreadyConnected
-                ? "All data sources are already connected"
-                : "No data sources available"
+                ? "All data connectors are already connected"
+                : "No data connectors available"
             }
             subtitle={
               allAlreadyConnected
-                ? "All configured data sources have been connected to this application."
-                : "To get started, add a data source in the Connectors panel."
+                ? "All configured data connectors have been connected to this application."
+                : "To get started, add a data connector in the Connectors panel."
             }
             lowContrast
             hideCloseButton
@@ -280,7 +284,7 @@ const ConnectDatasourceModal = ({
           <>
             <FilterableMultiSelect
               id={multiSelectId}
-              titleText="Data source"
+              titleText="Data connector"
               placeholder="Choose an option"
               items={dropdownItems}
               itemToString={(item) => (item ? item.label : "")}
@@ -291,7 +295,7 @@ const ConnectDatasourceModal = ({
               }}
               disabled={isSubmitting}
               invalid={selectionError}
-              invalidText="Select one or more data sources"
+              invalidText="Select one or more data connectors"
               selectionFeedback="top-after-reopen"
               autoAlign
             />

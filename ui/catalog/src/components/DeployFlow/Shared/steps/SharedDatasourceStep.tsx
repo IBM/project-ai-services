@@ -78,7 +78,7 @@ export const SharedDatasourceStep: FC<SharedDatasourceStepProps> = ({
       </div>
 
       <div className={styles.formSection}>
-        {/* Summary tile — "N data sources selected" */}
+        {/* Summary tile — "N data connectors selected" */}
         <Grid narrow className={stepStyles.summaryGrid}>
           <Column sm={4} md={4} lg={4}>
             <Tile className={stepStyles.summaryTile}>
@@ -96,8 +96,8 @@ export const SharedDatasourceStep: FC<SharedDatasourceStepProps> = ({
                 <span className={stepStyles.summaryCount}>{selectedCount}</span>
                 <span className={stepStyles.summaryText}>
                   {selectedCount === 1
-                    ? "data source selected"
-                    : "data sources selected"}
+                    ? "data connector selected"
+                    : "data connectors selected"}
                 </span>
               </div>
             </Tile>
@@ -138,7 +138,7 @@ export const SharedDatasourceStep: FC<SharedDatasourceStepProps> = ({
               {!loading && fetchError && (
                 <InlineNotification
                   kind="error"
-                  title="Failed to load data sources"
+                  title="Failed to load data connectors"
                   subtitle={fetchError}
                   lowContrast
                   hideCloseButton
@@ -148,8 +148,8 @@ export const SharedDatasourceStep: FC<SharedDatasourceStepProps> = ({
               {!loading && !fetchError && items.length === 0 && (
                 <InlineNotification
                   kind="info"
-                  title="No data sources available"
-                  subtitle="To get started, configure a data source connection in the Connectors panel."
+                  title="No data connectors available"
+                  subtitle="To get started, add a data connector in the Connectors panel."
                   lowContrast
                   hideCloseButton
                 />
@@ -159,8 +159,8 @@ export const SharedDatasourceStep: FC<SharedDatasourceStepProps> = ({
                 <>
                   <FilterableMultiSelect
                     id="deploy-data-source-dropdown"
-                    titleText="Data source"
-                    placeholder="Select data sources"
+                    titleText="Data connector"
+                    placeholder="Select data connectors"
                     items={items}
                     itemToString={(item) => item?.label ?? ""}
                     selectedItems={selectedItems}
@@ -168,7 +168,7 @@ export const SharedDatasourceStep: FC<SharedDatasourceStepProps> = ({
                       handleSourceChange((next ?? []).map((item) => item.id))
                     }
                     invalid={showInvalid}
-                    invalidText="Select one or more data sources"
+                    invalidText="Select one or more data connectors"
                     selectionFeedback="top-after-reopen"
                     className={stepStyles.dropdown}
                   />

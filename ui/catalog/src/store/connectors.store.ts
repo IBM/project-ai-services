@@ -18,7 +18,7 @@ interface ConnectorsState {
   // Cache version for invalidating stale schemas
   cacheVersion: string;
 
-  // Connector types — the source type dropdown options
+  // Connector types — the type dropdown options
   connectorTypes: ConnectorType[];
   connectorTypesLoading: boolean;
   connectorTypesError: string | null;

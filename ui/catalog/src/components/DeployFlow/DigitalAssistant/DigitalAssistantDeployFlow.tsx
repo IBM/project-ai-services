@@ -49,8 +49,8 @@ const BASE_STEPS = [
 ];
 
 const DATASOURCE_STEP = {
-  label: "Select data sources",
-  description: "Connect data sources to your assistant",
+  label: "Select data connectors",
+  description: "Connect data connectors to your assistant",
 };
 
 const STEP_ONE = 0;
@@ -274,7 +274,7 @@ export const DeployFlow = ({
       return;
     }
 
-    // If toggle is on but no data sources selected, show inline error and bail.
+    // If toggle is on but no data connectors selected, show inline error and bail.
     const uploadEnabled = state.formData.uploadFromSourceEnabled ?? false;
     const hasDataSources = (state.formData.dataSources ?? []).length > 0;
     if (hasDatasourceStep && uploadEnabled && !hasDataSources) {
@@ -455,7 +455,7 @@ export const DeployFlow = ({
       )}
       {isLastStep && hasDatasourceStep && (
         <StepThree
-          title="Select data sources"
+          title="Select data connectors"
           formData={state.formData}
           onChange={(updates) => {
             // Clear the selection error as soon as the user interacts

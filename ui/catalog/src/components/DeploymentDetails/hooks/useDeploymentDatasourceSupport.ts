@@ -10,7 +10,7 @@ import { useDeployStore } from "@/store/deploy.store";
 import { useServiceDeployStore } from "@/store/serviceDeploy.store";
 
 /**
- * Returns whether the "Data sources" tab should be shown for a deployment.
+ * Returns whether the "Data connectors" tab should be shown for a deployment.
  * Checks the deploy store cache first (zero extra calls when the deploy flow
  * has already fetched the options). Falls back to a single API call on a miss.
  */

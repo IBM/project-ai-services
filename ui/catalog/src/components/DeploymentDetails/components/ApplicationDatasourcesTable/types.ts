@@ -42,7 +42,7 @@ const ACTIONS_HEADER: DataTableHeader = { header: "", key: "actions" };
 export const DEFAULT_COLUMNS: DatasourceColumn[] = [
   { key: "name", label: "Name" },
   { key: "status", label: "Status" },
-  { key: "provider.name", label: "Source type" },
+  { key: "provider.name", label: "Type" },
   { key: "message", label: "Messages" },
 ];
 

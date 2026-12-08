@@ -22,7 +22,7 @@ import {
 } from "@/components/DeployFlow/Shared/utils/modelComponent";
 
 // Connectors are attached when the service accepts them, a source is selected, and the
-// user enabled upload-from-source (or the service makes its data source mandatory)
+// user enabled upload-from-source (or the service makes its data connector mandatory)
 function shouldAttachConnectors(
   formData: DeployFormData,
   deployOptions: ServiceDeployOptions,

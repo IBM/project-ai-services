@@ -53,7 +53,7 @@ export interface DeployFormData {
   services: Record<string, ServiceConfig>; // e.g., { digitize: {...}, chat: {...} }
   deploymentType: DeploymentRuntimeType;
   workerName: string;
-  dataSources?: string[]; // selected data source connector IDs
+  dataSources?: string[]; // selected data connector IDs
   uploadFromSourceEnabled?: boolean; // toggle for "Upload data from source locations"
 }
 

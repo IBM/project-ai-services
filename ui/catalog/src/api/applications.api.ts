@@ -520,7 +520,7 @@ export async function fetchAllApplicationDatasources(
   return allData.map(transformDatasourceToRow);
 }
 
-// Connects one or more data source connectors to an application
+// Connects one or more data connectors to an application
 /**
  * Connects one or more datasources to an application.
  *
