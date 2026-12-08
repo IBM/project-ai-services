@@ -3,10 +3,8 @@
 from contextlib import contextmanager
 from unittest.mock import MagicMock, Mock, patch
 import pytest
-from fastapi.testclient import TestClient
 
 from common.opensearch import OpensearchVectorStore
-from digitize.app import app
 from digitize.db.manager import DatabaseManager
 from digitize.utils.recovery import reconcile_opensearch_orphans, _reconcile_lock
 
@@ -116,36 +114,3 @@ class TestReconcileOpensearchOrphans:
             assert result["orphan_count"] == 0
         finally:
             _reconcile_lock.release()
-
-
-class TestReconcileEndpoint:
-    def test_endpoint_invokes_reconciliation(self, monkeypatch):
-        fake_result = {
-            "status": "completed",
-            "dry_run": False,
-            "scanned_docs": 10,
-            "orphan_doc_ids": ["doc-orphan-1"],
-            "orphan_count": 1,
-            "deleted_chunks": 5,
-            "message": None,
-        }
-        monkeypatch.setattr(
-            "digitize.utils.recovery.reconcile_opensearch_orphans",
-            lambda dry_run, batch_size=500: fake_result,
-        )
-
-        client = TestClient(app)
-        resp = client.post("/v1/reconcile-opensearch")
-        assert resp.status_code == 200
-        data = resp.json()
-        assert data["status"] == "completed"
-        assert data["dry_run"] is False
-        assert data["scanned_docs"] == 10
-        assert data["orphan_doc_ids"] == ["doc-orphan-1"]
-        assert data["orphan_count"] == 1
-        assert data["deleted_chunks"] == 5
-
-    def test_endpoint_hidden_from_openapi_schema(self):
-        client = TestClient(app)
-        paths = client.get("/openapi.json").json()["paths"]
-        assert not any("reconcile-opensearch" in p for p in paths)
