@@ -157,7 +157,7 @@ app = FastAPI(
 - **Performance Metrics**: Detailed timing and token usage tracking
 
 **Authentication**: Every endpoint except `/docs`, `/health`, `/ready` and `/openapi.json` requires a catalog-issued
-Bearer token (`Authorization: Bearer <token>`) with a role on the `chat` service. The vLLM API key is a
+Bearer token (`Authorization: Bearer <token>`) for the `chat` service. The vLLM API key is a
 deployment secret and is never taken from the request.
 """,
     version="1.0.0",
@@ -241,7 +241,7 @@ def get_stop_words_with_special_tokens(request_stop_words):
     responses={401: http_error_responses[401], 403: http_error_responses[403], 503: http_error_responses[503]},
     tags=["models"],
     summary="List LLM models",
-    description="List available models from the configured vLLM endpoint. Requires the `read` role on `chat`.",
+    description="List available models from the configured vLLM endpoint.",
     dependencies=[Depends(require_role("read"))],
 )
 async def list_models():
@@ -262,7 +262,7 @@ async def list_models():
     responses={401: http_error_responses[401], 404: http_error_responses[404]},
     tags=["monitoring"],
     summary="Get performance metrics",
-    description="Return collected performance metrics for recent chat completion and retrieval calls. If request ID is provided, returns only that metric. Requires the `admin` role on `chat`.",
+    description="Return collected performance metrics for recent chat completion and retrieval calls. If request ID is provided, returns only that metric.",
     dependencies=[Depends(require_role("admin"))],
 )
 def get_perf_metrics(request_id: Optional[str] = None) -> PerfMetricsResponse:
@@ -355,7 +355,7 @@ def _stream_error_response(message: str, status_code: int = 200) -> StreamingRes
 - Language detection: Automatically detects query language (English, German, French, Italian, Japanese supported)
 - Query rephrasing: Automatically rephrases follow-up questions using conversation context
 
-**Authentication**: Requires a catalog-issued Bearer token with the `read` role on `chat`. The vLLM API key is a deployment secret and is not accepted from the request.
+**Authentication**: Requires a catalog-issued Bearer token for the `chat` service. The vLLM API key is a deployment secret and is not accepted from the request.
 
 **Reference Documents**: Set the `include_docs=true` query parameter to also receive the retrieved documents. Non-streaming responses add a `docs` field; streaming responses emit a leading `data: {"choices":[],"docs":[...]}` event. Without it, the response is unchanged.
 
@@ -680,7 +680,7 @@ async def chat_completion(req: ChatCompletionRequest, include_docs: bool = False
     responses={500: http_error_responses[500]},
     tags=["monitoring"],
     summary="Vector DB status",
-    description="Check whether the vector store is initialized and populated. Requires the `read` role on `chat`.",
+    description="Check whether the vector store is initialized and populated.",
     dependencies=[Depends(require_role("read"))],
 )
 async def db_status() -> DBStatusResponse:
