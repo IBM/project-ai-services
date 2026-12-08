@@ -1,0 +1,110 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: "redact-miner-{{ .InstanceSlug }}"
+  labels:
+    ai-services.io/template: "{{ .TemplateID }}"
+    # Miner's data (documents, NER configuration, training data), for the platform's cleanup. The
+    # Secrets are listed on the Postgres pod.
+    ai-services.io/volume: "redact-miner-data-{{ .InstanceSlug }}"
+spec:
+  restartPolicy: Always
+  volumes:
+    # Miner's application data.
+    - name: data
+      persistentVolumeClaim:
+        claimName: "redact-miner-data-{{ .InstanceSlug }}"
+    - name: config
+      secret:
+        secretName: "redact-miner-config-{{ .InstanceSlug }}"
+    - name: miner-secret
+      secret:
+        secretName: "redact-miner-{{ .InstanceSlug }}"
+    # kube play makes a named volume from this name, shared by every pod that uses the same name, so
+    # it carries the pod and the instance. Podman removes it with the pod.
+    - name: "redact-miner-tmp-{{ .InstanceSlug }}"
+      emptyDir: {}
+  initContainers:
+    # The released NER configuration, where Miner reads it (gdpr.ner.path=./data/ner/latest). Copied only
+    # when absent, so a customer's edits survive restarts.
+    - name: ner-config
+      image: "{{ .Values.images.minerConfig }}"
+      resources:
+        limits:
+          memory: "{{ .Values.memoryLimits.minerSetup }}"
+      command: ["/bin/sh", "-c"]
+      args:
+        - |
+          if [ -d /app/data/ner/latest ]; then
+            echo "NER configuration present; left as it is."
+          else
+            # Copied beside and renamed into place, so an interrupted copy is never taken as complete.
+            mkdir -p /app/data/ner && rm -rf /app/data/ner/.latest.tmp
+            cp -r /config/ner/latest /app/data/ner/.latest.tmp
+            mv /app/data/ner/.latest.tmp /app/data/ner/latest
+            echo "NER configuration installed."
+          fi
+      volumeMounts:
+        - name: data
+          mountPath: /app/data
+  containers:
+    # Privacy Miner. Its own entrypoint, miner.sh, is kept; the database password is read from the
+    # Secret first.
+    - name: miner
+      image: "{{ .Values.images.miner }}"
+      resources:
+        limits:
+          memory: "{{ .Values.memoryLimits.miner }}"
+      command: ["/bin/sh", "-c"]
+      args:
+        - |
+          export SPRING_DATASOURCE_USERNAME="$(cat /etc/secret/redact-miner/app-user)"
+          export SPRING_DATASOURCE_PASSWORD="$(cat /etc/secret/redact-miner/app-password)"
+          exec ./miner.sh
+      env:
+        # Java4Shell (CVE-2026-114938): off the JVM's affected Base64 intrinsic.
+        - name: JAVA_TOOL_OPTIONS
+          value: "-XX:-UseBASE64Intrinsics"
+        - name: LC_ALL
+          value: "en_US.UTF-8"
+        - name: LANG
+          value: "en_US.UTF-8"
+        - name: LANGUAGE
+          value: "en_US.UTF-8"
+        - name: MAX_MEM
+          value: "{{ .Values.miner.maxMem }}"
+        - name: SPRING_DATASOURCE_URL
+          value: "jdbc:postgresql://redact-postgres-{{ .InstanceSlug }}:5432/{{ .Values.postgres.minerDb }}"
+        - name: MINER_ADMIN_PASSWORD_FILE
+          value: "/etc/secret/redact-miner/admin-password"
+        - name: MINER_ADMIN_TOKEN_FILE
+          value: "/etc/secret/redact-miner/admin-token"
+      volumeMounts:
+        - name: data
+          mountPath: /app/data
+        - name: config
+          mountPath: /app/config
+          readOnly: true
+        - name: miner-secret
+          mountPath: /etc/secret/redact-miner
+          readOnly: true
+        # Podman's kube play mounts /tmp as a tmpfs, so in RAM; this keeps big temp files on disk.
+        - name: "redact-miner-tmp-{{ .InstanceSlug }}"
+          mountPath: /tmp
+      # Liveness rather than the image's readiness check (application plus database): a database blip
+      # must not restart Miner. Newer Miner builds serve it on a management port (8090, under /manage),
+      # which is tried first; older builds serve it on the main port. wget is BusyBox's; the image has no
+      # curl. Timing as explained in redact-app.yaml.tmpl (the keycloak container); a first start runs
+      # Miner's migrations.
+      livenessProbe:
+        exec:
+          command:
+            - /bin/sh
+            - -c
+            - >-
+              wget --spider -q -T 2 http://127.0.0.1:8090/manage/actuator/health/liveness
+              || wget --spider -q -T 2 http://127.0.0.1:8080/miner/actuator/health/liveness
+        initialDelaySeconds: 10
+        periodSeconds: 10
+        timeoutSeconds: 5
+        failureThreshold: 60

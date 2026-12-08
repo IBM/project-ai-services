@@ -1,0 +1,166 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: "redact-minersetup-{{ .InstanceSlug }}"
+  labels:
+    ai-services.io/template: "{{ .TemplateID }}"
+type: Opaque
+stringData:
+  miner-setup.sh: |
+    #!/bin/bash
+    #
+    # Connects Redact to Privacy Miner on IBM AI services: creates Redact's service user in Miner and sets
+    # Miner's base configuration. Runs in the Miner setup pod on every start, and is idempotent: what is done
+    # is recorded in $STATE, a volume. The Redact pod mounts only its link/ directory, to read the token.
+    #
+    # Environment:
+    #   MINER_URL            Miner's base URL inside the deployment, e.g. http://redact-miner-<slug>:8080/miner
+    #   MINER_ADMIN_TOKEN_FILE  the admin's API token, which Miner sets at every start (MINER_ADMIN_TOKEN_FILE)
+    #   AI_URLS              Extract AI endpoints for Miner, ';'-separated (Miner calls them in turn)
+    #   BASE_CONFIG          the base configuration zip (default /config/miner-redact-base-config.zip)
+    #   STATE                state directory (default /state)
+    #
+    # Writes markers for the steps done in $STATE/private, and $STATE/link/miner-user, miner-group and, last,
+    # miner-token for Redact, which takes a present token to mean the link is complete.
+    set -euo pipefail
+
+    STATE="${STATE:-/state}"
+    BASE_CONFIG="${BASE_CONFIG:-/config/miner-redact-base-config.zip}"
+    SERVICE_USER=RedactServiceUser
+    ROLE=REDACT_SERVICE_USER
+    PERMISSIONS='["READ_DOCUMENTS","WRITE_DOCUMENTS","ADD_DOCUMENTS","ASSIGN_DOCUMENTS","UNASSIGN_DOCUMENTS",
+    "ASSIGNABLE","DELETE_DOCUMENTS","ACCESS_TRAIN","ACCESS_VALIDATE","VALIDATE_DOCUMENTS"]'
+    AI_SETTINGS="gdpr.ai.url.records gdpr.ai.url.simple"
+
+    log() { echo "miner-setup: $*"; }
+    : "${MINER_URL:?}" "${MINER_ADMIN_TOKEN_FILE:?}" "${AI_URLS:?}"
+    PRIVATE="$STATE/private"
+    LINK="$STATE/link"
+    mkdir -p "$PRIVATE" "$LINK"
+    chmod 700 "$PRIVATE"
+
+    # Credentials reach curl as a config file through process substitution: never on its command line, and
+    # curl's stdin stays free for a request body (--data-binary @-). Inside the config's double quotes,
+    # backslashes and quotes are escaped.
+    quote() {
+      local s="${1//\\/\\\\}"
+      printf '"%s"' "${s//\"/\\\"}"
+    }
+    api() {
+      local auth="$1"
+      shift
+      curl -fsS --config <(printf '%s\n' "$auth") "$@"
+    }
+    # json <auth> <curl args...>: sends stdin as a JSON body.
+    json() {
+      local auth="$1"
+      shift
+      api "$auth" -H 'Content-Type: application/json' --data-binary @- "$@"
+    }
+
+    log "waiting for Miner at $MINER_URL"
+    for _ in $(seq 1 120); do
+      # Any HTTP answer, a 401 included, means Miner is serving.
+      code="$(curl -s -o /dev/null -w '%{http_code}' "$MINER_URL/api/user/token/info" || true)"
+      [ "$code" != 000 ] && break
+      sleep 5
+    done
+
+    admin_token="$(tr -d '[:space:]' < "$MINER_ADMIN_TOKEN_FILE")"
+    as_admin="header = $(quote "PRIVATE-TOKEN: $admin_token")"
+    if ! api "$as_admin" -o /dev/null "$MINER_URL/api/user"; then
+      # With the link in place there is nothing to redo, and restarting forever would help no one.
+      if [ -s "$LINK/miner-token" ]; then
+        log "Miner refuses the deployment's admin token; keeping the existing link to Redact"
+        exit 0
+      fi
+      log "Miner refuses the deployment's admin token (see Miner's log for MINER_ADMIN_TOKEN_FILE)"
+      exit 1
+    fi
+
+    # 1. The base configuration, once: a customer's later changes to Miner's settings survive restarts. Any
+    #    Extract AI address it holds in the installer's form is pointed at this deployment first; step 2
+    #    then sets the endpoints for good.
+    if [ ! -f "$PRIVATE/base-config-done" ]; then
+      work="$(mktemp -d)"
+      zipped="$(mktemp -u).zip"
+      unzip -q "$BASE_CONFIG" -d "$work"
+      for f in "$work"/*.csv; do
+        [ -f "$f" ] || continue
+        sed -i "s#http://extract-ai:5000/elinar/extract_batch#${AI_URLS%%;*}#g" "$f"
+      done
+      (cd "$work" && zip -q -r "$zipped" .)
+      api "$as_admin" -o /dev/null -X POST -F "file=@$zipped" "$MINER_URL/api/setting/config/1"
+      rm -rf "$work" "$zipped"
+      touch "$PRIVATE/base-config-done"
+      log "base configuration uploaded to the Default group"
+    fi
+
+    # 2. Miner's Extract AI endpoints, on every run, so the bundle's values win. Miner looks them up for a
+    #    project, then its group (only when the group enables group settings), then globally. The base
+    #    configuration sets them globally, to http://extract-ai:5000/elinar/extract_batch, and turns
+    #    group settings off; the group level is set too, so the values stay right if a customer turns
+    #    group settings on.
+    for name in $AI_SETTINGS; do
+      setting="$(jq -n --arg n "$name" --arg v "$AI_URLS" '{name: $n, value: $v}')"
+      json "$as_admin" -o /dev/null -X POST "$MINER_URL/api/setting" <<<"$setting"
+      json "$as_admin" -o /dev/null -X POST "$MINER_URL/api/group-setting?groupId=1" <<<"$setting"
+    done
+    log "AI endpoints: $AI_URLS"
+
+    # 3. The service user's role, and its permissions as one set: POST replaces the role's whole list, so a
+    #    rerun adds nothing twice (granting one at a time would duplicate rows).
+    role_id="$(api "$as_admin" "$MINER_URL/api/admin/roles" | jq -r --arg r "$ROLE" '.[] | select(.name==$r) | .id' | head -1)"
+    if [ -z "$role_id" ]; then
+      role_id="$(jq -n --arg r "$ROLE" '{name: $r}' | json "$as_admin" -X POST "$MINER_URL/api/admin/roles" | jq -r '.id')"
+      log "created role $ROLE"
+    fi
+    grants="$(api "$as_admin" "$MINER_URL/api/admin/perm" \
+      | jq -c --argjson want "$PERMISSIONS" '[.[] | select(.name as $n | $want | index($n))]')"
+    [ "$(jq length <<<"$grants")" -eq "$(jq length <<<"$PERMISSIONS")" ] \
+      || { log "Miner lacks some of the permissions $PERMISSIONS"; exit 1; }
+    json "$as_admin" -o /dev/null -X POST "$MINER_URL/api/admin/perm/role/$role_id" <<<"$grants"
+
+    # 4. The service user, created once. Nothing signs in as it, so its password (Miner generates one that
+    #    meets its own rules) is not kept: Redact uses the token step 5 makes for it.
+    # Looked up by username in the admin's list of every user (/api/user/find matches display names).
+    find_service_user() {
+      api "$as_admin" -G --data-urlencode "size=2000" "$MINER_URL/api/user/list" \
+        | jq -c --arg u "$SERVICE_USER" \
+          '[.content[] | select((.username | ascii_downcase) == ($u | ascii_downcase))][0] // empty'
+    }
+    service="$(find_service_user)"
+    if [ -z "$service" ]; then
+      # The generated password goes to jq on stdin, so it never shows in a process list.
+      password="$(api "$as_admin" "$MINER_URL/api/user/generate")"
+      [ -n "$password" ] || { log "Miner generated no password for $SERVICE_USER"; exit 1; }
+      printf '%s' "$password" \
+        | jq -Rs --arg u "$SERVICE_USER" --arg r "$ROLE" \
+          '{name: "Redact Service User", username: $u, email: "redact@localhost", password: .,
+            group: {name: "Default"}, roles: [$r]}' \
+        | json "$as_admin" -o /dev/null -X POST "$MINER_URL/api/user"
+      unset password
+      service="$(find_service_user)"
+      [ -n "$service" ] || { log "created $SERVICE_USER, but Miner does not find it"; exit 1; }
+      log "created user $SERVICE_USER"
+    fi
+    user_id="$(jq -r '.id' <<<"$service")"
+
+    # 5. What Redact needs: the service user's id, its group, and its token. A token that still works is
+    #    kept; otherwise the admin makes a new one (which replaces any other the user had). The token is
+    #    written last: Redact takes it to mean the link is whole.
+    echo "$user_id" > "$LINK/miner-user"
+    jq -r '.group.id // 1' <<<"$service" > "$LINK/miner-group"
+    token_ok=false
+    if [ -s "$LINK/miner-token" ]; then
+      as_service="header = $(quote "PRIVATE-TOKEN: $(cat "$LINK/miner-token")")"
+      [ "$(api "$as_service" "$MINER_URL/api/user" 2>/dev/null | jq -r '.id' 2>/dev/null)" = "$user_id" ] && token_ok=true
+    fi
+    if [ "$token_ok" = false ]; then
+      api "$as_admin" -X POST "$MINER_URL/api/user/$user_id/token" > "$LINK/miner-token.tmp"
+      [ -s "$LINK/miner-token.tmp" ] || { log "Miner made an empty token for $SERVICE_USER"; exit 1; }
+      chmod 600 "$LINK/miner-token.tmp"
+      mv "$LINK/miner-token.tmp" "$LINK/miner-token"
+    fi
+    chmod 600 "$LINK"/*
+    log "done; Redact connects as $SERVICE_USER (user $(cat "$LINK/miner-user"), group $(cat "$LINK/miner-group"))"

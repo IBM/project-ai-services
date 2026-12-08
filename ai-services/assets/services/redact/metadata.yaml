@@ -1,0 +1,94 @@
+# Catalog entry of Redact in IBM AI services. The version must equal podman/metadata.yaml's.
+id: elinar-redact
+version: "1.0.2"
+name: "Elinar Redact"
+description: "Finds personal and sensitive data in documents with AI and lets reviewers check and redact it. Runs entirely on your own IBM Power servers, so documents never leave your environment."
+type: service
+# Who certifies the service, shown in the catalog (IBM's validator requires it and reserves "IBM").
+certified_by: "Elinar"
+
+# Everything Redact uses is deployed by this bundle.
+dependencies: []
+standalone: true
+
+# Shown in the catalog's detail panel. The deploy form shows only field titles, so what a customer
+# must know before deploying is here.
+about:
+  - title: "Service details"
+    sections:
+      - title: "Version"
+        value: "1.0.2"
+      - title: "Redact"
+        value: "1.10-043"
+      - title: "AI model"
+        value: "Elinar privacy model, on CPU"
+      - title: "Interfaces"
+        values:
+          - "Web application for reviewing and redacting documents, at https://<instance name>.<domain>"
+          - "REST API at the same address, documented at /docs (sign in first). Each user creates API tokens on their profile page"
+          - "Privacy Miner, for training and validating the AI suggestions, at /miner"
+      - title: "Platform"
+        values:
+          - "IBM Power (ppc64le), Podman runtime"
+
+  - title: "Inputs and outputs"
+    sections:
+      - title: "Inputs"
+        values:
+          - "PDF documents, Office files and scanned images"
+      - title: "Outputs"
+        values:
+          - "Redacted PDF documents"
+
+  - title: "Dependencies and integration"
+    sections:
+      - title: "External dependencies"
+        values:
+          - "The AI model, OCR, document conversion and sign-in all run inside the deployment, and documents are not sent elsewhere."
+          - "Usage metering: Redact reports its usage to Elinar at https://mothership.elinar.com over HTTPS (port 443)."
+
+  - title: "Before you deploy"
+    sections:
+      - title: "Image access"
+        values:
+          - "The images come from Elinar's registry, redact-distrib.elinar.com, and need no login."
+          - "Every image is signed by Elinar. The configuration guide shows how to check the signatures, and how to make the hosts refuse an image without one."
+          - "The first deploy downloads about 7 GB of images, which take about 11 GB on disk. The platform stops any single image pull after 10 minutes, so on a slow link pull the images on the host beforehand."
+      - title: "Usage metering"
+        values:
+          - "Redact reports usage to Elinar every 5 minutes, as the terms and conditions describe: page and word counts per action, with internal ids, times and the user group's e-mail domain (for example example.com) and the deployment's address. No document content, file names, names or e-mail addresses are sent."
+          - "Allow outbound HTTPS from the host to mothership.elinar.com, directly or through a proxy given in the form. The host clock must be correct to within 5 minutes."
+          - "Redact keeps working if the report cannot be sent, and sends what it kept once it can."
+      - title: "Address"
+        values:
+          - "Redact's address is https://<instance name>.<domain>. Sign-in only works at exactly that address, so the domain and HTTPS port must match your AI services addresses: copy them from this catalog's own address, https://catalog-ui.<domain>[:<port>]. The instance name must be unique on the platform."
+
+  - title: "Data"
+    sections:
+      - title: "Where it is kept"
+        values:
+          - "Documents, the database and Privacy Miner's data are in Podman volumes named after the deployment. Back them up with your usual volume backups."
+          - "Plan the disk for 50 GiB plus 5 times the peak daily document volume. The images take about 11 GB more."
+      - title: "Deleting and upgrading"
+        values:
+          - "Deleting a deployment removes all its data, documents included."
+          - "A new version is a new deployment, with its own empty volumes. An existing deployment is not upgraded in place."
+          - "Deleting with ai-services application delete --skip-cleanup (the catalog UI has no such option) leaves the volumes on the host for manual recovery only: a new deployment does not reattach them. They include the deployment's generated passwords, so remove them once they are no longer needed."
+
+  - title: "Expected resource consumption"
+    sections:
+      - title: "One deployment"
+        values:
+          - title: "Compute"
+            value: "16 CPU cores"
+          - title: "Memory"
+            value: "20 GiB"
+          - title: "Storage"
+            value: "50 GiB plus documents (see Data)"
+
+  - title: "Support"
+    sections:
+      - title: "Elinar"
+        value: "redact-help-desk@elinar.atlassian.net"
+      - title: "Website"
+        value: "https://www.elinar.com"

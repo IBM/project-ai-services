@@ -1,0 +1,27 @@
+# Container states for info.md. The platform sets each alias to "running" when the container is healthy
+# (its liveness probe passes) and to "" otherwise. Names are <pod>-<container>, with the instance slug.
+containers:
+  - name: "redact-app-{{ .InstanceSlug }}-redact"
+    format: ".Status"
+    alias: REDACT_STATUS
+  - name: "redact-app-{{ .InstanceSlug }}-keycloak"
+    format: ".Status"
+    alias: KEYCLOAK_STATUS
+  - name: "redact-miner-{{ .InstanceSlug }}-miner"
+    format: ".Status"
+    alias: MINER_STATUS
+  - name: "redact-extract-privacy-{{ .InstanceSlug }}-extract-ai"
+    format: ".Status"
+    alias: AI_STATUS
+  - name: "redact-minersetup-{{ .InstanceSlug }}-miner-setup"
+    format: ".Status"
+    alias: MINER_LINK_STATUS
+  - name: "redact-ocr-{{ .InstanceSlug }}-ocrservice"
+    format: ".Status"
+    alias: OCR_STATUS
+  - name: "redact-layout-{{ .InstanceSlug }}-layoutcreator"
+    format: ".Status"
+    alias: LAYOUT_STATUS
+  - name: "redact-gotenberg-{{ .InstanceSlug }}-gotenberg"
+    format: ".Status"
+    alias: GOTENBERG_STATUS
