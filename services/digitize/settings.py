@@ -169,7 +169,7 @@ class TableSummaryConfig(BaseSettings):
         """English-specific table summarization settings."""
         
         max_tokens: int = Field(
-            default=1024,
+            default=1500,
             ge=0,
             description="Maximum tokens for table summarization (English)",
         )
