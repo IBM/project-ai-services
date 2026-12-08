@@ -98,7 +98,7 @@ model_server_port = int(cfg.get("model_server_port", 8100))
 rag_chatbot_port = int(cfg.get("rag_chatbot_port", 5050))
 rag_similarity_port = int(cfg.get("rag_similarity_port", 7070))
 rag_ui_port = int(cfg.get("rag_ui_port", 3000))
-opensearch_img = str(cfg.get("opensearch_image", "docker.io/opensearchproject/opensearch:3.2.0"))
+opensearch_img = str(cfg.get("opensearch_image", "docker.io/opensearchproject/opensearch:3.10.1"))
 opensearch_port = int(cfg.get("opensearch_port", 9200))
 # Local development default only (matches assets/components/vector_db/opensearch/podman/values.yaml).
 opensearch_pass = str(cfg.get("opensearch_password", "AiServices@12345"))
