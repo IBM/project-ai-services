@@ -4,10 +4,12 @@ import MainLayout from "./layouts/MainLayout";
 import JobMonitorPage from "./pages/JobMonitorPage";
 import DocumentListPage from "./pages/DocumentListPage";
 import AuthCallbackPage from "./pages/AuthCallback";
+import LoginError from "./components/LoginError";
 
 function App() {
   return (
     <ThemeProvider>
+      <LoginError />
       <BrowserRouter>
         <Routes>
           <Route path="/" element={<Navigate to="/jobs" replace />} />

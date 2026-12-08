@@ -1,22 +1,24 @@
+@use "@carbon/react/scss/spacing" as *;
+
 .container {
   display: flex;
   justify-content: center;
   align-items: center;
   min-height: 100vh;
-  padding: 2rem;
+  padding: $spacing-07;
 }
 
 .content {
   display: flex;
   flex-direction: column;
-  gap: 1.5rem;
-  max-width: 500px;
+  gap: $spacing-06;
+  max-width: 32rem;
 }
 
 .loadingContainer {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 1rem;
-  padding: 2rem 0;
+  gap: $spacing-05;
+  padding: $spacing-07 0;
 }

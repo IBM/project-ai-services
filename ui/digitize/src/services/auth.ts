@@ -87,13 +87,27 @@ async function fetchConfiguredCatalogUiUrl(): Promise<string> {
   }
 }
 
+// startLoginFlow is called from axios interceptors, outside React, so a failure cannot be shown
+// from there. A component subscribes here and renders it.
+type LoginErrorListener = (message: string) => void;
+const loginErrorListeners = new Set<LoginErrorListener>();
+
+export function subscribeLoginError(listener: LoginErrorListener): () => void {
+  loginErrorListeners.add(listener);
+  return () => {
+    loginErrorListeners.delete(listener);
+  };
+}
+
 export async function startLoginFlow(): Promise<void> {
   if (isRedirecting) return;
   if (window.location.pathname === "/auth/callback") return;
 
   try {
     if (!window.crypto || !window.crypto.subtle) {
-      throw new Error("PKCE authentication requires a secure context (HTTPS or localhost).");
+      throw new Error(
+        "PKCE authentication requires a secure context (HTTPS or localhost).",
+      );
     }
 
     isRedirecting = true;
@@ -110,7 +124,9 @@ export async function startLoginFlow(): Promise<void> {
     const catalogBase =
       (await fetchConfiguredCatalogUiUrl()) || getCatalogUiBaseUrl();
     if (!catalogBase) {
-      throw new Error("Catalog UI URL is not configured. Please set VITE_CATALOG_UI_URL.");
+      throw new Error(
+        "Catalog UI URL is not configured. Please set VITE_CATALOG_UI_URL.",
+      );
     }
     const authorizeUrl = new URL("/authorize", catalogBase);
     authorizeUrl.searchParams.set("service", "digitize");
@@ -122,7 +138,9 @@ export async function startLoginFlow(): Promise<void> {
   } catch (err) {
     isRedirecting = false;
     console.error("Failed to start login flow:", err);
-    throw err;
+    const message =
+      err instanceof Error ? err.message : "Failed to start sign-in";
+    loginErrorListeners.forEach((listener) => listener(message));
   }
 }
 

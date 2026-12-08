@@ -102,7 +102,9 @@ export async function startLoginFlow() {
 
   try {
     if (!window.crypto || !window.crypto.subtle) {
-      throw new Error('PKCE authentication requires a secure context (HTTPS or localhost).');
+      throw new Error(
+        'PKCE authentication requires a secure context (HTTPS or localhost).',
+      );
     }
 
     isRedirecting = true;
@@ -119,7 +121,9 @@ export async function startLoginFlow() {
     const catalogUiUrl =
       (await fetchConfiguredCatalogUiUrl()) || getCatalogUiBaseUrl();
     if (!catalogUiUrl) {
-      throw new Error('Catalog UI URL is not configured. Please set VITE_CATALOG_UI_URL.');
+      throw new Error(
+        'Catalog UI URL is not configured. Please set VITE_CATALOG_UI_URL.',
+      );
     }
     const authorizeUrl = new URL('/authorize', catalogUiUrl);
     authorizeUrl.searchParams.set('service', SERVICE);

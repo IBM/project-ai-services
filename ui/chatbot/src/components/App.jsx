@@ -7,7 +7,13 @@ import {
   UserType,
 } from '@carbon/ai-chat';
 import './App.scss';
-import { Column, Content, Grid, Theme } from '@carbon/react';
+import {
+  Column,
+  Content,
+  Grid,
+  InlineNotification,
+  Theme,
+} from '@carbon/react';
 import {
   CALLBACK_PATH,
   clearServiceToken,
@@ -35,13 +41,22 @@ function App() {
   );
   const [isSignedIn, setIsSignedIn] = useState(!isTokenExpiringSoon());
   const [conversationHistory, setConversationHistory] = useState([]);
+  const [loginError, setLoginError] = useState(null);
   const chatInstanceRef = useRef(null);
+
+  // startLoginFlow rejects when it cannot send the user to the catalog (for example an
+  // unconfigured catalog UI URL). Show that instead of leaving a blank page.
+  const signIn = useCallback(() => {
+    startLoginFlow().catch((err) =>
+      setLoginError(err?.message || 'Failed to start sign-in'),
+    );
+  }, []);
 
   useEffect(() => {
     if (!isCallback && !isSignedIn) {
-      startLoginFlow();
+      signIn();
     }
-  }, [isCallback, isSignedIn]);
+  }, [isCallback, isSignedIn, signIn]);
 
   const handleCallbackDone = useCallback(() => {
     setIsCallback(false);
@@ -51,7 +66,7 @@ function App() {
   // Called after a 401 from the backend: the token is no longer accepted, sign in again.
   const handleAuthError = () => {
     clearServiceToken();
-    startLoginFlow();
+    signIn();
   };
 
   const handleResetChat = () => {
@@ -138,6 +153,18 @@ function App() {
                 />
               </Theme>
             </Column>
+            {loginError && (
+              <Column sm={4} md={8} lg={12}>
+                <InlineNotification
+                  kind="error"
+                  role="alert"
+                  title="Sign-in failed"
+                  subtitle={loginError}
+                  lowContrast
+                  hideCloseButton
+                />
+              </Column>
+            )}
             <Column sm={4} md={8} lg={12}>
               <div className="chat-container">
                 {isSignedIn && (

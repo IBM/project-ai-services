@@ -1,0 +1,9 @@
+@use "@carbon/react/scss/spacing" as *;
+
+.container {
+  position: fixed;
+  top: $spacing-09;
+  right: $spacing-05;
+  z-index: 9000;
+  max-width: 32rem;
+}
