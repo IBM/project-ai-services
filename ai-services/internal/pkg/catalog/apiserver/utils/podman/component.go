@@ -248,18 +248,19 @@ func FreeAccelerators(ctx context.Context, rt runtime.Runtime) (accelerator.Coun
 }
 
 // NewSpyreCardPool discovers the free Spyre cards on the target host and returns a pool of them.
-// Callers must only call this when required > 0.
+// It fails with the same *accelerator.InsufficientError as the deployers' preflight check when
+// there are fewer than required. Callers must only call this when required > 0.
 func NewSpyreCardPool(ctx context.Context, rt runtime.Runtime, required int) (*deploymenttypes.SpyreCardPool, error) {
 	pciAddresses, err := findFreeSpyreCards(ctx, rt)
 	if err != nil {
 		return nil, err
 	}
 
-	available := len(pciAddresses)
-	logger.InfofCtx(ctx, "Available Spyre cards: %d, required: %d\n", available, required)
+	logger.InfofCtx(ctx, "Available Spyre cards: %d, required: %d\n", len(pciAddresses), required)
 
-	if available < required {
-		return nil, fmt.Errorf("insufficient Spyre cards: required %d, available %d", required, available)
+	need := accelerator.Counts{accelerator.Spyre: required}
+	if err := need.Check(accelerator.Counts{accelerator.Spyre: len(pciAddresses)}); err != nil {
+		return nil, err
 	}
 
 	return &deploymenttypes.SpyreCardPool{Addresses: pciAddresses}, nil

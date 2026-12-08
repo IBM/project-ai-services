@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/project-ai-services/ai-services/internal/pkg/accelerator"
@@ -98,6 +99,36 @@ func TestPodmanDeployerCheck(t *testing.T) {
 		require.NoError(t, check(0))
 	})
 }
+
+func TestLockCards(t *testing.T) {
+	d := NewPodmanDeployer(nil)
+
+	unlock, err := d.lockCards(t.Context(), "w1")
+	require.NoError(t, err)
+
+	t.Run("a worker whose cards are being allocated is waited for until the context is done", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		defer cancel()
+
+		_, err := d.lockCards(ctx, "w1")
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+	})
+
+	t.Run("another worker is not blocked", func(t *testing.T) {
+		unlockOther, err := d.lockCards(t.Context(), "w2")
+		require.NoError(t, err)
+		unlockOther()
+	})
+
+	t.Run("the worker can be locked again once released, a failed wait having left it to its holder", func(t *testing.T) {
+		unlock()
+
+		unlockAgain, err := d.lockCards(t.Context(), "w1")
+		require.NoError(t, err)
+		unlockAgain()
+	})
+}
+
 
 func TestInternalEndpoint(t *testing.T) {
 	plan := &types.LocalPlan{

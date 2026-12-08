@@ -3,6 +3,7 @@ package podman
 import (
 	"context"
 	"fmt"
+	"sync"
 	texttemplate "text/template"
 
 	"github.com/google/uuid"
@@ -26,6 +27,10 @@ type RouteRegistrar interface {
 // PodmanDeployer deploys model pods on a Podman runtime, local or remote over the worker stream.
 type PodmanDeployer struct {
 	routes RouteRegistrar
+
+	// cardLocks serializes the Spyre card discovery and allocation per worker name
+	// (string -> chan struct{}, a lock that can be waited on with a context).
+	cardLocks sync.Map
 }
 
 // NewPodmanDeployer creates a new PodmanDeployer. routes registers the private routes of models
@@ -37,6 +42,8 @@ func NewPodmanDeployer(routes RouteRegistrar) *PodmanDeployer {
 // Check verifies that the worker has the accelerator cards all of plans need together. It only
 // discovers free cards; Start is what allocates them. Support for another accelerator vendor is
 // added where the cards are counted (below) and discovered (podmanutils.FreeAccelerators).
+// Discovery runs under the worker lock Start allocates under, so it never counts the cards of a
+// model that is being started as free.
 func (d *PodmanDeployer) Check(ctx context.Context, rt runtime.Runtime, plans []*types.LocalPlan) error {
 	required := accelerator.Counts{}
 
@@ -57,6 +64,12 @@ func (d *PodmanDeployer) Check(ctx context.Context, rt runtime.Runtime, plans []
 	if required.IsEmpty() {
 		return nil
 	}
+
+	unlock, err := d.lockCards(ctx, plans[0].WorkerName)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 
 	free, err := podmanutils.FreeAccelerators(ctx, rt)
 	if err != nil {
@@ -115,7 +128,23 @@ func (d *PodmanDeployer) Start(ctx context.Context, plan *types.LocalPlan) (type
 		return types.ModelEndpoints{}, err
 	}
 
-	spyrePool, err := allocateSpyreCards(ctx, plan, tmpls)
+	required, err := countSpyreCards(ctx, plan.Catalog, tmpls, plan.Values)
+	if err != nil {
+		return types.ModelEndpoints{}, err
+	}
+
+	// Models are started concurrently, and a card is only seen as taken once the pod that got it
+	// is up. Without serializing, two models on the same worker would discover the same free
+	// cards and be given the same PCI addresses. The lock is held until the pods are deployed.
+	if required > 0 {
+		unlock, err := d.lockCards(ctx, plan.WorkerName)
+		if err != nil {
+			return types.ModelEndpoints{}, err
+		}
+		defer unlock()
+	}
+
+	spyrePool, err := allocateSpyreCards(ctx, plan, required)
 	if err != nil {
 		return types.ModelEndpoints{}, err
 	}
@@ -165,6 +194,21 @@ func (d *PodmanDeployer) routeEndpoints(ctx context.Context, plan *types.LocalPl
 	return types.ModelEndpoints{Internal: internal, Egress: egress}, nil
 }
 
+// lockCards waits for the Spyre cards of the worker to be free and locks them, and returns the
+// function that unlocks them. It gives up when ctx is done, so a deleted or cancelled deployment
+// does not wait behind another model's startup. On error nothing is locked.
+func (d *PodmanDeployer) lockCards(ctx context.Context, workerName string) (func(), error) {
+	lock, _ := d.cardLocks.LoadOrStore(workerName, make(chan struct{}, 1))
+	slot := lock.(chan struct{})
+
+	select {
+	case slot <- struct{}{}:
+		return func() { <-slot }, nil
+	case <-ctx.Done():
+		return nil, fmt.Errorf("failed to wait for the Spyre cards of worker %q: %w", workerName, ctx.Err())
+	}
+}
+
 // loadTemplates loads the provider's pod templates from the plan's runtime-scoped catalog.
 func loadTemplates(plan *types.LocalPlan) (map[string]*texttemplate.Template, error) {
 	tmpls, err := plan.Catalog.LoadComponentTemplates(plan.Req.ComponentType, plan.Req.ProviderID)
@@ -175,18 +219,9 @@ func loadTemplates(plan *types.LocalPlan) (map[string]*texttemplate.Template, er
 	return tmpls, nil
 }
 
-// allocateSpyreCards builds a Spyre card pool when the provider templates declare spyre-card
-// annotations. It returns a nil pool for providers that need no cards.
-func allocateSpyreCards(
-	ctx context.Context,
-	plan *types.LocalPlan,
-	tmpls map[string]*texttemplate.Template,
-) (*deploymenttypes.SpyreCardPool, error) {
-	required, err := countSpyreCards(ctx, plan.Catalog, tmpls, plan.Values)
-	if err != nil {
-		return nil, err
-	}
-
+// allocateSpyreCards builds a Spyre card pool of the free cards of the plan's worker when the
+// model needs required cards. It returns a nil pool for providers that need no cards.
+func allocateSpyreCards(ctx context.Context, plan *types.LocalPlan, required int) (*deploymenttypes.SpyreCardPool, error) {
 	if required == 0 {
 		return nil, nil //nolint:nilnil // a nil pool means "no cards required".
 	}
