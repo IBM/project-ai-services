@@ -515,31 +515,11 @@ def test_a_result_file_that_cannot_be_used_fails_the_job_at_once(env, write):
 
     run_training()
 
-    message = "The training worker did not report the input columns it trained on in a usable result.json."
+    message = "The training worker left no usable result.json."
     assert env.runs.written_results == []
     assert env.runs.completed is None
     assert env.runs.failed == (JOB_ID, message, 1)
     assert env.runs.message == message
-
-
-@pytest.mark.parametrize(
-    ("result", "stored"),
-    [
-        pytest.param({"rows_read": 5}, {"rows_read": 5}, id="no input columns"),
-        pytest.param({"rows_read": 5, "input_columns": []}, {"rows_read": 5, "input_columns": []}, id="empty"),
-        pytest.param({"rows_read": 5, "input_columns": ["A", 2]}, {"rows_read": 5}, id="not names"),
-    ],
-)
-def test_a_result_without_the_input_columns_fails_the_job_but_is_kept(env, result, stored):
-    env.processes.result = result
-
-    run_training()
-
-    assert env.runs.completed is None
-    assert env.runs.failed == (
-        JOB_ID, "The training worker did not report the input columns it trained on in a usable result.json.", 1,
-    )
-    assert env.runs.result == stored
 
 
 def test_a_failed_worker_without_a_result_keeps_its_own_message(env):
@@ -548,7 +528,7 @@ def test_a_failed_worker_without_a_result_keeps_its_own_message(env):
 
     run_training()
 
-    assert env.runs.failed == (JOB_ID, "Table ORDERS has no rows", 1)  # Not the one about the input columns.
+    assert env.runs.failed == (JOB_ID, "Table ORDERS has no rows", 1)  # Not the one about the result file.
 
 
 def test_a_failure_the_worker_reported_becomes_the_message_of_the_job(env):

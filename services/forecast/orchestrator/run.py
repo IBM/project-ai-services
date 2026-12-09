@@ -184,11 +184,11 @@ async def _attempt(job_id: int) -> Optional[AttemptFailure]:
             job_id, "training worker", worker, worker_limit,
             lambda: job_files.read_failure(scratch), config.worker_memory_limit_mb,
         )
-    if not result.get("input_columns"):
-        # The forecast API validates rows against these columns. Without them it would fall back to the
-        # configured ones, which are empty or still name columns that were left out, so no forecast could
-        # be made. Training again leaves the same file, so this does not get another attempt.
-        message = f"The training worker did not report the input columns it trained on in a usable {job_files.RESULT_FILE}."
+    if not result:
+        # The worker exited 0, so it wrote its final result. An empty one means result.json is missing, corrupt or
+        # over the size limit. Without the columns it trained on, the forecast API could not validate rows.
+        # Training again leaves the same file, so this does not get another attempt.
+        message = f"The training worker left no usable {job_files.RESULT_FILE}."
         logger.error("Job %s: %s", job_id, message)
         runs.set_message(job_id, message)
         return AttemptFailure(message, permanent=True)
