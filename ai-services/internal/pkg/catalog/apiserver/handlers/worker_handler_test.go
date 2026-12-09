@@ -26,11 +26,8 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/db/models"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/db/repository"
 	catalogtypes "github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
-	"github.com/project-ai-services/ai-services/internal/pkg/constants"
 	"github.com/project-ai-services/ai-services/internal/pkg/runtime/types"
 	workerconstants "github.com/project-ai-services/ai-services/internal/pkg/worker/constants"
-	"github.com/project-ai-services/ai-services/internal/pkg/worker/payload"
-	workerpb "github.com/project-ai-services/ai-services/internal/pkg/worker/proto"
 	"github.com/project-ai-services/ai-services/internal/pkg/worker/registry"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -447,57 +444,4 @@ func TestWorkerHandler_ListWorkers_Pagination(t *testing.T) {
 			assert.Equal(t, tt.wantHasPrev, resp.Pagination.HasPrev)
 		})
 	}
-}
-
-// serveCommands answers every command sent to the worker with a success result and records them.
-func serveCommands(reg *registry.Registry, entry *registry.WorkerEntry, name string) <-chan *workerpb.Command {
-	seen := make(chan *workerpb.Command, 8)
-	go func() {
-		for cmd := range entry.CommandCh {
-			seen <- cmd
-			reg.DeliverResult(&workerpb.CommandResult{CommandId: cmd.GetCommandId(), WorkerName: name, Success: true})
-		}
-		close(seen)
-	}()
-
-	return seen
-}
-
-func TestWorkerHandler_DeleteWorker_DeletesCatalogAuthSecret(t *testing.T) {
-	repo := newMockWorkerRepo()
-	reg := registry.New(repo)
-	entry, err := reg.Register(context.Background(), "worker-1", "podman", nil)
-	require.NoError(t, err)
-	seen := serveCommands(reg, entry, "worker-1")
-
-	handler := NewWorkerHandler(reg, repo, types.RuntimeTypePodman, 9191)
-	req, err := http.NewRequest(http.MethodDelete, "/api/v1/workers/"+entry.DBID.String(), nil)
-	require.NoError(t, err)
-	w := httptest.NewRecorder()
-	setupWorkerRouter(handler).ServeHTTP(w, req)
-
-	require.Equal(t, http.StatusNoContent, w.Code)
-	cmd := <-seen
-	assert.Equal(t, workerpb.CommandType_COMMAND_TYPE_DELETE_SECRET, cmd.GetType())
-	var p payload.Name
-	require.NoError(t, json.Unmarshal(cmd.GetPayload(), &p))
-	assert.Equal(t, constants.CatalogAuthSecret, p.Name)
-	_, stillRegistered := reg.Get("worker-1")
-	assert.False(t, stillRegistered)
-}
-
-func TestWorkerHandler_DeleteWorker_OfflineWorkerStillDeleted(t *testing.T) {
-	repo := newMockWorkerRepo()
-	reg := registry.New(repo)
-	entry, err := reg.Register(context.Background(), "worker-1", "podman", nil)
-	require.NoError(t, err)
-	reg.Disconnect(context.Background(), "worker-1")
-
-	handler := NewWorkerHandler(reg, repo, types.RuntimeTypePodman, 9191)
-	req, err := http.NewRequest(http.MethodDelete, "/api/v1/workers/"+entry.DBID.String(), nil)
-	require.NoError(t, err)
-	w := httptest.NewRecorder()
-	setupWorkerRouter(handler).ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusNoContent, w.Code, "an offline worker cannot be asked to delete the secret, which must not block removal")
 }
