@@ -46,9 +46,7 @@ func (h *DatasourceHandler) CreateDatasource(c *gin.Context) {
 	var req models.CreateDatasourceRequest
 
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, ErrorResponse{
-			Error: fmt.Sprintf("Invalid request body: %v", err),
-		})
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: bindErrorMessage(err)})
 
 		return
 	}
@@ -74,9 +72,7 @@ func (h *DatasourceHandler) CreateDatasource(c *gin.Context) {
 		}
 
 		logger.ErrorfCtx(c.Request.Context(), "failed to create datasource: %v", err)
-		c.JSON(http.StatusInternalServerError, ErrorResponse{
-			Error: fmt.Sprintf("Failed to create datasource: %v", err),
-		})
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to create datasource"})
 
 		return
 	}
@@ -158,9 +154,7 @@ func (h *DatasourceHandler) GetDatasourceData(c *gin.Context) {
 
 	var req models.DatasourceDataRequest
 	if err := c.ShouldBindQuery(&req); err != nil {
-		c.JSON(http.StatusBadRequest, ErrorResponse{
-			Error: "Invalid query parameters",
-		})
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: queryErrorMessage(err)})
 
 		return
 	}
@@ -373,9 +367,7 @@ func (h *DatasourceHandler) UpdateDatasource(c *gin.Context) {
 
 	var req models.UpdateDatasourceRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, ErrorResponse{
-			Error: fmt.Sprintf("invalid request body: %v", err),
-		})
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: bindErrorMessage(err)})
 
 		return
 	}
@@ -496,9 +488,7 @@ func (h *DatasourceHandler) ConnectDatasourcesToApplication(c *gin.Context) {
 
 	var req models.ConnectDatasourcesRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, ErrorResponse{
-			Error: fmt.Sprintf("Invalid request body: %v", err),
-		})
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: bindErrorMessage(err)})
 
 		return
 	}
