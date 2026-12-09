@@ -210,6 +210,42 @@ func TestLoadServiceComponents(t *testing.T) {
 
 		require.ErrorIs(t, err, boom)
 	})
+
+	t.Run("lookup success", func(t *testing.T) {
+		id := uuid.New()
+		repo := &componentsByID{
+			components: map[uuid.UUID]*models.Component{
+				id: {
+					ID:       id,
+					Name:     "my-llm",
+					Type:     "llm",
+					Provider: "vllm-cpu",
+					Status:   models.ComponentStatusRunning,
+					Message:  "running",
+				},
+			},
+		}
+		// Create a provider
+		provider, err := catalog.NewCatalogProvider(nil)
+		require.NoError(t, err)
+
+		s := &ApplicationServiceBase{
+			ComponentRepo: repo,
+			Provider:      provider,
+		}
+
+		got, err := s.loadServiceComponents(t.Context(), []models.ServiceDependency{
+			{DependencyID: id, DependencyType: models.DependencyTypeComponent},
+		}, nil)
+
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.Equal(t, id.String(), got[0].ID)
+		assert.Equal(t, "my-llm", got[0].Name)
+		assert.Equal(t, "llm", got[0].Type)
+		assert.Equal(t, "vllm-cpu", got[0].Provider.ID)
+		assert.Equal(t, "Running", got[0].Status)
+	})
 }
 
 func TestResolveComponentType(t *testing.T) {

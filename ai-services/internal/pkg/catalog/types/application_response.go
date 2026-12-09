@@ -47,6 +47,7 @@ type ApplicationService struct {
 // ServiceComponentResp represents a service component in the get response.
 type ServiceComponentResp struct {
 	ID            string         `json:"id"`
+	Name          string         `json:"name"`
 	Type          string         `json:"type"`
 	ComponentType ComponentType  `json:"component_type"`
 	Provider      ProviderInfo   `json:"provider"`

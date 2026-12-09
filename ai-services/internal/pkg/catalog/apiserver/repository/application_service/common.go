@@ -444,6 +444,7 @@ func (s *ApplicationServiceBase) buildServiceComponentResp(ctx context.Context, 
 
 	return &types.ServiceComponentResp{
 		ID:            component.ID.String(),
+		Name:          component.Name,
 		Type:          component.Type,
 		ComponentType: componentType,
 		Provider: types.ProviderInfo{
