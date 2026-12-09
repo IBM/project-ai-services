@@ -45,7 +45,7 @@ import {
 const NOT_SET = "Not set";
 
 // Neutral card copy used when the service's metadata provides none
-const DEFAULT_SOURCE_CARD_TITLE = "Data source";
+const DEFAULT_SOURCE_CARD_TITLE = "Data connector";
 const DEFAULT_PREFS_CARD_TITLE = "Preferences";
 
 // Label for a field in the read-only view: the service's short label, else the schema title without "(optional)"
@@ -232,7 +232,7 @@ const DatasourceDataField: FC<{
   );
 };
 
-// Schema-driven "connect data sources" step: one connector plus the fields the service schema marks x-ui-datasource-param
+// Schema-driven "connect data connectors" step: one connector plus the fields the service schema marks x-ui-datasource-param
 export const ServiceDatasourceStep: FC<ServiceDatasourceStepProps> = ({
   title,
   formData,
@@ -270,7 +270,7 @@ export const ServiceDatasourceStep: FC<ServiceDatasourceStepProps> = ({
     deployOptions.id,
   );
 
-  // Open for editing until a data source has been applied
+  // Open for editing until a data connector has been applied
   const [editingSource, setEditingSource] = useState(!committedConnectorId);
   const [sourceDraft, setSourceDraft] = useState<SourceDraft>({
     connectorId: committedConnectorId,
@@ -486,7 +486,7 @@ export const ServiceDatasourceStep: FC<ServiceDatasourceStepProps> = ({
 
   const connectorLabel = (
     <div className={styles.labelWithInfo}>
-      <span>Data source</span>
+      <span>Data connector</span>
       {copy?.source_card_connector_tooltip && (
         <Toggletip align="top">
           <ToggletipButton label="Additional information">
@@ -509,7 +509,7 @@ export const ServiceDatasourceStep: FC<ServiceDatasourceStepProps> = ({
         <InlineNotification
           kind="error"
           role="alert"
-          title="Failed to load data sources"
+          title="Failed to load data connectors"
           subtitle={fetchError}
           lowContrast
           hideCloseButton
@@ -520,8 +520,8 @@ export const ServiceDatasourceStep: FC<ServiceDatasourceStepProps> = ({
       return (
         <InlineNotification
           kind="info"
-          title="No data sources available"
-          subtitle="Configure a data source connection in the Connectors panel that this service supports."
+          title="No data connectors available"
+          subtitle="Add a data connector that this service supports in the Connectors panel."
           lowContrast
           hideCloseButton
         />
@@ -536,7 +536,7 @@ export const ServiceDatasourceStep: FC<ServiceDatasourceStepProps> = ({
         itemToString={(item) => item?.label ?? ""}
         selectedItem={selectedItem}
         invalid={showSourceErrors && !sourceDraft.connectorId}
-        invalidText="Select a data source"
+        invalidText="Select a data connector"
         onChange={({ selectedItem: next }) =>
           handleConnectorChange(next?.id ?? "")
         }
@@ -555,7 +555,7 @@ export const ServiceDatasourceStep: FC<ServiceDatasourceStepProps> = ({
           title={copy?.source_card_title ?? DEFAULT_SOURCE_CARD_TITLE}
           description={
             copy?.source_card_description ??
-            `Connect a data source for ${deployOptions.name}.`
+            `Connect a data connector for ${deployOptions.name}.`
           }
           isEditing={editingSource}
           onEdit={handleEditSource}
@@ -564,7 +564,7 @@ export const ServiceDatasourceStep: FC<ServiceDatasourceStepProps> = ({
           summary={
             <>
               <SummaryRow
-                label="Data source"
+                label="Data connector"
                 value={committedItem?.label ?? NOT_SET}
               />
               {sourceFields.map((field) => (

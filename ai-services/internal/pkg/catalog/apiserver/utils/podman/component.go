@@ -247,22 +247,33 @@ func FreeAccelerators(ctx context.Context, rt runtime.Runtime) (accelerator.Coun
 	return accelerator.Counts{accelerator.Spyre: len(spyreCards)}, nil
 }
 
-// NewSpyreCardPool discovers the free Spyre cards on the target host and returns a pool of them.
-// Callers must only call this when required > 0.
-func NewSpyreCardPool(ctx context.Context, rt runtime.Runtime, required int) (*deploymenttypes.SpyreCardPool, error) {
-	pciAddresses, err := findFreeSpyreCards(ctx, rt)
+// NewSpyreCardPool discovers the free Spyre cards on the target host, leaves out the cards in
+// reserved (taken by a model that is starting, which the host does not report as taken yet), and
+// returns a pool of exactly required of the rest, so the caller knows which cards it takes. It
+// fails with the same *accelerator.InsufficientError as the deployers' preflight check when there
+// are fewer than required. Callers must only call this when required > 0.
+func NewSpyreCardPool(ctx context.Context, rt runtime.Runtime, required int, reserved map[string]struct{}) (*deploymenttypes.SpyreCardPool, error) {
+	discovered, err := findFreeSpyreCards(ctx, rt)
 	if err != nil {
 		return nil, err
 	}
 
-	available := len(pciAddresses)
-	logger.InfofCtx(ctx, "Available Spyre cards: %d, required: %d\n", available, required)
+	pciAddresses := make([]string, 0, len(discovered))
 
-	if available < required {
-		return nil, fmt.Errorf("insufficient Spyre cards: required %d, available %d", required, available)
+	for _, address := range discovered {
+		if _, taken := reserved[address]; !taken {
+			pciAddresses = append(pciAddresses, address)
+		}
 	}
 
-	return &deploymenttypes.SpyreCardPool{Addresses: pciAddresses}, nil
+	logger.InfofCtx(ctx, "Available Spyre cards: %d, required: %d\n", len(pciAddresses), required)
+
+	need := accelerator.Counts{accelerator.Spyre: required}
+	if err := need.Check(accelerator.Counts{accelerator.Spyre: len(pciAddresses)}); err != nil {
+		return nil, err
+	}
+
+	return &deploymenttypes.SpyreCardPool{Addresses: pciAddresses[:required]}, nil
 }
 
 // DeleteComponents deletes the given components (pods, secrets, volumes and DB records) and returns

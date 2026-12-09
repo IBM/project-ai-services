@@ -1,5 +1,5 @@
 digitize:
-  image: icr.io/ai-services-cicd/digitize-service:v0.0.100
+  image: icr.io/ai-services-cicd/digitize-service:v0.0.102
   log_level: "INFO"
   database: "digitize_metadata"
   numShards: 1
@@ -14,7 +14,7 @@ digitize:
       memory: "50Gi"
 
 digitizeUi:
-  image: icr.io/ai-services-cicd/digitize-ui:v0.0.53
+  image: icr.io/ai-services-cicd/digitize-ui:v0.0.54
   resources:
     requests:
       cpu: "50m"
@@ -45,3 +45,8 @@ mcp:
     limits:
       cpu: "250m"
       memory: "512Mi"
+
+# The catalog addresses (JWKS URL, API URL, UI URL, plaintext hosts) come from the shared
+# "catalog-auth" secret that the catalog creates in the namespace at deploy time.
+authAudience: "digitize"
+

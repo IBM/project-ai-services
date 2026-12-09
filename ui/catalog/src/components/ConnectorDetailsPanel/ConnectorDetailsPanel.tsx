@@ -651,7 +651,7 @@ const ConnectorDetailsPanel = ({
         {applications.length === 0 ? (
           <NoDataEmptyState
             title="No services"
-            subtitle="This data source has no connected services."
+            subtitle="This data connector has no connected services."
           />
         ) : (
           <DataTable rows={rows} headers={servicesHeaders} size="sm">

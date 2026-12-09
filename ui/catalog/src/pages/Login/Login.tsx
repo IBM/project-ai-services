@@ -20,6 +20,12 @@ import {
 } from "@/types/navigation.types";
 import axios, { type AxiosError } from "axios";
 
+function safeRoute(route: string | null): string {
+  return route && /^\/(?!\/)/.test(route) && route !== ROUTES.LOGIN
+    ? route
+    : ROUTES.DIGITAL_ASSISTANTS;
+}
+
 const LoginPage = () => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -61,7 +67,9 @@ const LoginPage = () => {
         password,
       });
 
-      navigate(ROUTES.DIGITAL_ASSISTANTS);
+      const searchParams = new URLSearchParams(location.search);
+      const returnTo = safeRoute(searchParams.get("return_to"));
+      navigate(returnTo);
     } catch (error) {
       const axiosError = axios.isAxiosError(error)
         ? error

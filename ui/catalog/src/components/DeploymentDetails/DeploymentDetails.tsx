@@ -42,7 +42,7 @@ interface DeploymentDetailsProps {
   onNameUpdate?: (newName: string) => void;
   /** Pre-select a side-nav section when the panel opens */
   defaultSection?: "details" | "services" | "integration" | "datasources";
-  /** Opens the deploy flow for a service's catalog id (used by the data sources notice) */
+  /** Opens the deploy flow for a service's catalog id (used by the data connectors notice) */
   onDeployService?: (catalogId: string) => void;
 }
 
@@ -82,7 +82,7 @@ const DeploymentDetails = ({
   const [workerInfo, setWorkerInfo] = useState<ApplicationWorker | null>(null);
   const [testAssistantUrl, setTestAssistantUrl] = useState<string | null>(null);
   const datasourceTabLabel =
-    datasource?.ui?.texts?.details_tab_label ?? "Data sources";
+    datasource?.ui?.texts?.details_tab_label ?? "Data connectors";
   const isDigitalAssistant =
     deploymentSource === PAGE_TITLES.DIGITAL_ASSISTANTS;
 
@@ -360,7 +360,7 @@ const DeploymentDetails = ({
       {datasourceSupportError && (
         <ToastNotification
           kind="error"
-          title="Failed to determine data sources support"
+          title="Failed to determine data connectors support"
           subtitle={datasourceSupportError}
           timeout={5000}
           onClose={clearDatasourceSupportError}

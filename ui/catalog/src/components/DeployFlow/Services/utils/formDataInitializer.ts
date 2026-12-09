@@ -50,8 +50,8 @@ export const initializeFormData = (
   }
 
   // Seed service-level params from schema defaults (Scenarios B / C).
-  // Fields loaded from the connected data source (x-datasource-data) start empty
-  // and are filled on the data-source step.
+  // Fields loaded from the connected data connector (x-datasource-data) start empty
+  // and are filled on the data-connector step.
   if (serviceSchema) {
     const fields = parseSchema(serviceSchema);
     const defaultParams: Record<string, unknown> = {};

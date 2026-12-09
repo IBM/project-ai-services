@@ -75,6 +75,16 @@ const (
 	// the worker egress keeps it.
 	LiteLLMPathPrefix = "/litellm"
 
+	// CatalogIngressRouteID is the Caddy @id of the control-plane route that exposes the
+	// catalog's service-auth endpoints (JWKS, code exchange, service-credential token) to remote
+	// workers: service -> worker Caddy egress :8080 -> mTLS -> CP Caddy ingress :9443 -> catalog.
+	CatalogIngressRouteID = "catalog"
+	// CatalogEgressRouteID is the Caddy @id of the worker-side route.
+	CatalogEgressRouteID = "catalog--egress"
+	// CatalogPathPrefix is the URL prefix both catalog routes match. The CP ingress
+	// strips it and the worker egress keeps it.
+	CatalogPathPrefix = "/catalog"
+
 	// MetaKeyBaseDir is the worker metadata key sent during Register and stored in worker.metadata JSON.
 	MetaKeyBaseDir = "baseDir"
 
@@ -88,6 +98,15 @@ const (
 	// at Register time; the gateway embeds it as the SAN of the worker's certificate and the control
 	// plane dials it, using it as the SNI. Empty for a worker without Caddy.
 	MetaKeyClusterHost = "clusterHost"
+
+	// IngressLabelSuffix is appended to a worker name when the name is used as
+	// the first label of a Podman worker's private ingress host, <label>.<domain suffix>.
+	IngressLabelSuffix = "-ingress"
+
+	// MetaKeyNamespace is the worker metadata key for the namespace an OpenShift worker, and so its
+	// Caddy Service, runs in. Services on the worker's cluster reach that Caddy at
+	// caddy.<namespace>.svc.cluster.local. Empty for a worker without Caddy.
+	MetaKeyNamespace = "namespace"
 
 	// MetaKeyPrivateIngressPort is the worker metadata key for the worker's private ingress port.
 	MetaKeyPrivateIngressPort = "privateIngressPort"
