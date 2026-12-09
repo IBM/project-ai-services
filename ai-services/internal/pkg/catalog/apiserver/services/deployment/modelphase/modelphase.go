@@ -12,6 +12,7 @@ package modelphase
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/deployment/types"
@@ -32,8 +33,22 @@ func New(models types.ModelManager) *Runner {
 	return &Runner{models: models}
 }
 
+// downloadError is the error Download returns when the download of some models failed, as opposed
+// to an error of the application's other steps. Those models are already in Error, each with its
+// own cause, and Fail leaves them alone.
+type downloadError struct {
+	failed map[string]bool // by component hash
+	err    error
+}
+
+func (e *downloadError) Error() string { return e.err.Error() }
+
+func (e *downloadError) Unwrap() error { return e.err }
+
 // Download is the download phase: every model of the plan is downloaded, while its component is
-// Downloading. It does not report a failure: the caller fails the plan's models with Fail.
+// Downloading. Models are independent: one whose download fails is moved to Error with its own
+// cause, and the others are still downloaded. The error returned then fails the application, and
+// the caller passes it to Fail, which starts the models that were downloaded.
 func (r *Runner) Download(ctx context.Context, plan *types.DeploymentPlan) error {
 	models := plan.ModelComponents()
 	if len(models) == 0 {
@@ -42,10 +57,23 @@ func (r *Runner) Download(ctx context.Context, plan *types.DeploymentPlan) error
 
 	logger.InfofCtx(ctx, "Downloading %d model(s) for application '%s'\n", len(models), plan.ApplicationName)
 
+	var (
+		errs   []error
+		failed = make(map[string]bool)
+	)
+
 	for _, comp := range models {
 		if err := r.models.DownloadLocalModel(ctx, comp.Model); err != nil {
-			return fmt.Errorf("failed to download model %s: %w", comp.Model.Req.Name, err)
+			err = fmt.Errorf("failed to download model %s: %w", comp.Model.Req.Name, err)
+			r.models.FailLocalModel(ctx, comp.Model, err)
+
+			errs = append(errs, err)
+			failed[comp.Hash] = true
 		}
+	}
+
+	if len(errs) > 0 {
+		return &downloadError{failed: failed, err: errors.Join(errs...)}
 	}
 
 	return nil
@@ -100,9 +128,50 @@ func (r *Runner) start(ctx context.Context, comp *types.ComponentPlan) error {
 	return nil
 }
 
-// Fail moves every model of the plan to Error, with cause as the message.
+// Fail settles the models of the plan after the application's deployment failed with cause, so
+// that none stays Downloading:
+//   - cause is the failed download of some models (see Download): those are already in Error with
+//     their own cause, and the others, which were downloaded, are started.
+//   - ctx was cancelled: the application is being deleted and cause only says one of its steps
+//     stopped, which is no failure of the models, as they outlive it. They are finished instead.
+//   - otherwise every model moves to Error, with cause as the message.
 func (r *Runner) Fail(ctx context.Context, plan *types.DeploymentPlan, cause error) {
+	var downloadErr *downloadError
+
+	switch {
+	case errors.As(cause, &downloadErr):
+		r.startDownloaded(ctx, plan, downloadErr)
+	case errors.Is(ctx.Err(), context.Canceled):
+		r.finish(ctx, plan)
+	default:
+		for _, comp := range plan.ModelComponents() {
+			r.models.FailLocalModel(ctx, comp.Model, cause)
+		}
+	}
+}
+
+// startDownloaded starts the models of the plan that Download downloaded, for an application whose
+// deployment failed because of the download of other models.
+func (r *Runner) startDownloaded(ctx context.Context, plan *types.DeploymentPlan, downloadErr *downloadError) {
 	for _, comp := range plan.ModelComponents() {
-		r.models.FailLocalModel(ctx, comp.Model, cause)
+		if !downloadErr.failed[comp.Hash] {
+			_ = r.start(ctx, comp)
+		}
+	}
+}
+
+// finish downloads and starts the models of the plan, for an application that was deleted before it
+// could start them. Each model fails on its own.
+func (r *Runner) finish(ctx context.Context, plan *types.DeploymentPlan) {
+	for _, comp := range plan.ModelComponents() {
+		logger.InfofCtx(ctx, "Application '%s' was deleted; finishing the deployment of model %s\n", plan.ApplicationName, comp.Model.Req.Name)
+
+		if err := r.models.DownloadLocalModel(ctx, comp.Model); err != nil {
+			r.models.FailLocalModel(ctx, comp.Model, fmt.Errorf("failed to download model %s: %w", comp.Model.Req.Name, err))
+
+			continue
+		}
+
+		_ = r.start(ctx, comp)
 	}
 }

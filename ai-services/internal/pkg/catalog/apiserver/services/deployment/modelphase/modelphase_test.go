@@ -91,14 +91,18 @@ func TestDownload(t *testing.T) {
 		assert.Equal(t, []string{"download:model-a", "download:model-b"}, fake.calls)
 	})
 
-	t.Run("stops at the first failure and leaves reporting to the caller", func(t *testing.T) {
+	t.Run("a failed model is failed with its own cause and the others are still downloaded", func(t *testing.T) {
 		fake := &fakeModels{failDown: "model-a"}
 		d := New(fake)
 
 		err := d.Download(t.Context(), plan)
 
 		require.ErrorContains(t, err, "disk full")
-		assert.Equal(t, []string{"download:model-a"}, fake.calls)
+		assert.Equal(t, []string{
+			"download:model-a",
+			"fail:model-a:failed to download model model-a: disk full",
+			"download:model-b",
+		}, fake.calls)
 	})
 
 	t.Run("nothing to do without models", func(t *testing.T) {
@@ -184,4 +188,68 @@ func TestFail(t *testing.T) {
 	New(fake).Fail(t.Context(), plan, errors.New("boom"))
 
 	assert.Equal(t, []string{"fail:model-a:boom", "fail:model-b:boom"}, fake.calls, "an existing instance is not failed")
+}
+
+func TestFail_Cancelled(t *testing.T) {
+	fake := &fakeModels{}
+	plan := &types.DeploymentPlan{Components: map[string]*types.ComponentPlan{
+		"a": modelComp("a", "model-a"),
+		"b": modelComp("b", "model-b"),
+	}}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	New(fake).Fail(ctx, plan, context.Canceled)
+
+	assert.Equal(t, []string{
+		"download:model-a", "deploy:model-a",
+		"download:model-b", "deploy:model-b",
+	}, fake.calls, "a deleted application does not fail its models, they proceed")
+}
+
+func TestFail_CancelledModelFailureIsItsOwn(t *testing.T) {
+	fake := &fakeModels{failDown: "model-a"}
+	plan := &types.DeploymentPlan{Components: map[string]*types.ComponentPlan{
+		"a": modelComp("a", "model-a"),
+		"b": modelComp("b", "model-b"),
+	}}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	New(fake).Fail(ctx, plan, context.Canceled)
+
+	assert.Equal(t, []string{
+		"download:model-a", "fail:model-a:failed to download model model-a: disk full",
+		"download:model-b", "deploy:model-b",
+	}, fake.calls, "a model that fails by itself is recorded, the others carry on")
+}
+
+// Models are independent: when one fails its download, only it is failed, and the others are
+// started although the application's deployment fails, with or without a cancellation.
+func TestFail_AfterModelDownloadFailure(t *testing.T) {
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	for name, ctx := range map[string]context.Context{"": t.Context(), " and the application is deleted": cancelled} {
+		t.Run("a model that cannot be downloaded does not fail the others"+name, func(t *testing.T) {
+			fake := &fakeModels{failDown: "model-a"}
+			plan := &types.DeploymentPlan{Components: map[string]*types.ComponentPlan{
+				"a": modelComp("a", "model-a"),
+				"b": modelComp("b", "model-b"),
+			}}
+			runner := New(fake)
+
+			err := runner.Download(ctx, plan)
+			require.ErrorContains(t, err, "disk full")
+
+			runner.Fail(ctx, plan, err)
+
+			assert.Equal(t, []string{
+				"download:model-a",
+				"fail:model-a:failed to download model model-a: disk full",
+				"download:model-b",
+				"deploy:model-b",
+			}, fake.calls, "model-a has its own cause, model-b is not downloaded twice, nor failed with model-a's cause")
+		})
+	}
 }

@@ -91,9 +91,12 @@ func (d *OpenShiftDeployer) ExecuteDeployment(
 	logger.InfofCtx(ctx, "Starting OpenShift deployment for '%s' in namespace '%s'\n",
 		plan.ApplicationName, ns)
 
-	// Update application status to Deploying
-	if err := catalogutils.UpdateApplicationStatus(ctx, d.appRepo, plan.ApplicationID, models.ApplicationStatusDeploying, catalogutils.DeployingStatusMessage(plan.IsArchitecture)); err != nil {
-		logger.ErrorfCtx(ctx, "Failed to update application status to Deploying: %v\n", err)
+	// Update application status to Deploying.
+	// Skip if the context was cancelled — deletion is now in charge of the status.
+	if ctx.Err() == nil {
+		if err := catalogutils.UpdateApplicationStatus(ctx, d.appRepo, plan.ApplicationID, models.ApplicationStatusDeploying, catalogutils.DeployingStatusMessage(plan.IsArchitecture)); err != nil {
+			logger.ErrorfCtx(ctx, "Failed to update application status to Deploying: %v\n", err)
+		}
 	}
 
 	// Phase 0: Deploy prerequisites (ServingRuntimes etc.), idempotent, once per namespace
@@ -121,12 +124,15 @@ func (d *OpenShiftDeployer) ExecuteDeployment(
 		return err
 	}
 
-	// Update application status to Running
-	if err := catalogutils.UpdateApplicationStatus(ctx, d.appRepo, plan.ApplicationID, models.ApplicationStatusRunning, "Deployment completed successfully"); err != nil {
-		logger.ErrorfCtx(ctx, "Failed to update application status to Running: %v\n", err)
-	}
+	// Update application status to Running.
+	// Skip if the context was cancelled — deletion is now in charge of the status.
+	if ctx.Err() == nil {
+		if err := catalogutils.UpdateApplicationStatus(ctx, d.appRepo, plan.ApplicationID, models.ApplicationStatusRunning, "Deployment completed successfully"); err != nil {
+			logger.ErrorfCtx(ctx, "Failed to update application status to Running: %v\n", err)
+		}
 
-	logger.InfofCtx(ctx, "OpenShift deployment completed successfully for '%s'\n", plan.ApplicationName)
+		logger.InfofCtx(ctx, "OpenShift deployment completed successfully for '%s'\n", plan.ApplicationName)
+	}
 
 	return nil
 }

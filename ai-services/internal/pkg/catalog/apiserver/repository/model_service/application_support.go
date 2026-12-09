@@ -108,21 +108,27 @@ func (s *ModelService) CheckLocalModels(ctx context.Context, workerName string, 
 	return s.planner.CheckLocal(ctx, workerName, plans)
 }
 
+// A model outlives the application that deploys it, so the three methods below never see the
+// cancellation of the context they are given (the application being deleted mid-deployment, or a
+// component of it failing). Once the model is recorded it runs to Running or Error on its own, and
+// a cancellation is never recorded as its failure. Values of the context, such as the request ID,
+// are kept.
+
 // DownloadLocalModel pulls the container images and downloads the model on the plan's worker.
 func (s *ModelService) DownloadLocalModel(ctx context.Context, plan *types.LocalPlan) error {
-	return s.executor.Prepare(ctx, plan)
+	return s.executor.Prepare(context.WithoutCancel(ctx), plan)
 }
 
 // DeployLocalModel starts the model, exposes it through the gateway and marks it Running.
 func (s *ModelService) DeployLocalModel(ctx context.Context, plan *types.LocalPlan) error {
-	_, err := s.executor.Start(ctx, plan)
+	_, err := s.executor.Start(context.WithoutCancel(ctx), plan)
 
 	return err
 }
 
 // FailLocalModel moves the plan's component to Error with cause as its message.
 func (s *ModelService) FailLocalModel(ctx context.Context, plan *types.LocalPlan, cause error) {
-	s.executor.Fail(ctx, plan, cause)
+	s.executor.Fail(context.WithoutCancel(ctx), plan, cause)
 }
 
 // Keys of the values GatewayValues returns, as the service templates read them.

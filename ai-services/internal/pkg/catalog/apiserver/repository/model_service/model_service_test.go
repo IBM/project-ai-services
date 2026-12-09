@@ -1773,3 +1773,50 @@ func TestDeleteModel_Local_CancelsDeploymentInFlight(t *testing.T) {
 	assert.Equal(t, []dbmodels.ComponentStatus{dbmodels.ComponentStatusDeleting}, repo.statusHistory(id),
 		"the cancelled deployment must not record Error or Deploying; only the deletion owns the status")
 }
+
+// ctxRecordingDeployer records the error of the context its phases are given.
+type ctxRecordingDeployer struct {
+	prepareErr error
+	startErr   error
+}
+
+func (*ctxRecordingDeployer) Check(context.Context, runtime.Runtime, []*types.LocalPlan) error {
+	return nil
+}
+
+func (d *ctxRecordingDeployer) Prepare(ctx context.Context, _ *types.LocalPlan) error {
+	d.prepareErr = ctx.Err()
+
+	return nil
+}
+
+func (d *ctxRecordingDeployer) Start(ctx context.Context, _ *types.LocalPlan) (types.ModelEndpoints, error) {
+	d.startErr = ctx.Err()
+
+	return types.ModelEndpoints{}, errors.New("stop after recording")
+}
+
+// A model outlives the application that deploys it: the cancellation of the context the
+// application flow gives the model service must not reach the model, nor be recorded as its failure.
+func TestApplicationModelPhases_IgnoreCancellation(t *testing.T) {
+	comps := newMockComponentRepo()
+	svc := newTestModelService(t, comps, newMockConnectorRepo(), &fakeWorkers{}, &mockLiteLLMClient{})
+
+	id := uuid.New()
+	require.NoError(t, comps.Insert(t.Context(), &dbmodels.Component{ID: id, Name: "m", Status: dbmodels.ComponentStatusDownloading}))
+
+	deployer := &ctxRecordingDeployer{}
+	plan := &types.LocalPlan{ComponentID: id, Deployer: deployer}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	require.NoError(t, svc.DownloadLocalModel(ctx, plan))
+	assert.NoError(t, deployer.prepareErr, "the download must not see the cancellation")
+
+	require.Error(t, svc.DeployLocalModel(ctx, plan))
+	assert.NoError(t, deployer.startErr, "the start must not see the cancellation")
+
+	svc.FailLocalModel(ctx, plan, errors.New("boom"))
+	assert.Equal(t, dbmodels.ComponentStatusError, comps.get(id).Status, "a failure is still recorded on a cancelled context")
+}
