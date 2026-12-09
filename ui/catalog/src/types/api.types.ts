@@ -120,7 +120,7 @@ export interface DeployOptionsComponent {
   providers: Provider[];
 }
 
-/** Display copy for a service's data source screens, declared in its metadata.yaml. All fields are optional. */
+/** Display copy for a service's data connector screens, declared in its metadata.yaml. All fields are optional. */
 export interface DatasourceUiCopy {
   source_card_title?: string;
   source_card_description?: string;
@@ -138,19 +138,19 @@ export interface DatasourceUiCopy {
   details_notice_action_label?: string;
 }
 
-/** One column of the data sources table; `key` is a dot path into a row of the list response, e.g. `service_details.total_files` */
+/** One column of the data connectors table; `key` is a dot path into a row of the list response, e.g. `service_details.total_files` */
 export interface DatasourceColumn {
   key: string;
   label: string;
 }
 
-/** A service's data source screens: display copy and the columns of its data sources table. */
+/** A service's data connector screens: display copy and the columns of its data connectors table. */
 export interface DatasourceUi {
   texts?: DatasourceUiCopy;
   columns?: DatasourceColumn[];
 }
 
-/** Datasource policy of a service (deploy options `datasource`), declared in its metadata.yaml. */
+/** Data connector policy of a service (deploy options `datasource`), declared in its metadata.yaml. */
 export interface DatasourceSettings {
   required: boolean;
   allow_connect?: boolean;

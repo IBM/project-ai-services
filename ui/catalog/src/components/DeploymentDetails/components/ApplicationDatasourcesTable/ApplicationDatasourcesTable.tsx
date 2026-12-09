@@ -68,7 +68,7 @@ interface RenderCellProps {
 
 // Neutral notice copy used when the service's metadata provides none
 const DEFAULT_FIXED_SOURCE_TITLE =
-  "This service uses the data source chosen at deploy time";
+  "This service uses the data connector chosen at deploy time";
 const DEFAULT_FIXED_SOURCE_ACTION_LABEL = "Deploy service";
 
 // Renders one table cell using the column's renderer, or plain text
@@ -112,7 +112,7 @@ export interface ApplicationDatasourcesTableProps {
   onDeployService?: () => void;
   /** Catalog service id; limits the Connect dialog to connectors the service supports */
   serviceType?: string;
-  /** Card title; defaults to "Data sources" */
+  /** Card title; defaults to "Data connectors" */
   title?: string;
 }
 
@@ -122,11 +122,11 @@ const ApplicationDatasourcesTable = ({
   datasource,
   onDeployService,
   serviceType,
-  title = "Data sources",
+  title = "Data connectors",
 }: ApplicationDatasourcesTableProps) => {
   const allowConnect = datasource?.allow_connect !== false;
   const allowDisconnect = datasource?.allow_disconnect !== false;
-  // The service fixes its data source at deploy time: the table lists what it
+  // The service fixes its data connector at deploy time: the table lists what it
   // built from that source rather than connections the user manages.
   const fixedSource = !allowConnect;
   const copy = datasource?.ui?.texts;
@@ -206,7 +206,7 @@ const ApplicationDatasourcesTable = ({
         const errorMessage =
           error instanceof Error
             ? error.message
-            : "Failed to load data sources";
+            : "Failed to load data connectors";
         dispatch({ type: "SHARED_SET_LOADING", payload: false });
         dispatch({ type: "SHARED_SET_FETCH_ERROR", payload: errorMessage });
       }
@@ -259,7 +259,7 @@ const ApplicationDatasourcesTable = ({
     if (!state.selectedRowId) {
       dispatch({
         type: "SHARED_SHOW_ERROR",
-        payload: { message: "No data source selected for removal" },
+        payload: { message: "No data connector selected for removal" },
       });
       return;
     }
@@ -273,7 +273,7 @@ const ApplicationDatasourcesTable = ({
       void refreshUnfilteredCount();
     } catch (err) {
       const msg =
-        err instanceof Error ? err.message : "Failed to remove data source";
+        err instanceof Error ? err.message : "Failed to remove data connector";
       const name =
         state.rowsData.find((r) => r.id === state.selectedRowId)?.name ?? "";
       dispatch({
@@ -361,7 +361,7 @@ const ApplicationDatasourcesTable = ({
         toastOpen={state.toastOpen}
         deleteErrorRowName={state.deleteErrorRowName}
         deleteErrorMessage={state.deleteErrorMessage}
-        entityLabel="data source"
+        entityLabel="data connector"
         onDeleteErrorClose={() => dispatch({ type: "SHARED_HIDE_ERROR" })}
         onDeleteErrorRetry={() => dispatch({ type: "SHARED_RETRY_DELETE" })}
         exportToastOpen={state.exportToastOpen}
@@ -399,7 +399,7 @@ const ApplicationDatasourcesTable = ({
                 }) => (
                   <>
                     <TableContainer title={title}>
-                      {/* The service fixes its data source at deploy time */}
+                      {/* The service fixes its data connector at deploy time */}
                       {fixedSource &&
                         (onDeployService ? (
                           <ActionableNotification
@@ -525,12 +525,12 @@ const ApplicationDatasourcesTable = ({
                         fetchError={state.fetchError}
                         noData={noData}
                         noSearchResults={noSearchResults}
-                        entityName="data source"
-                        noDataTitle="No data sources connected"
+                        entityName="data connector"
+                        noDataTitle="No data connectors connected"
                         noDataSubtitle={
                           allowConnect
-                            ? "Connect a data source to start ingesting files into the assistant."
-                            : "No data source is connected to this service."
+                            ? "Connect a data connector to start ingesting files into the assistant."
+                            : "No data connector is connected to this service."
                         }
                         className={styles.noDataContent}
                       />
@@ -584,16 +584,16 @@ const ApplicationDatasourcesTable = ({
               />
             )}
 
-            {/* Remove data source modal */}
+            {/* Remove data connector modal */}
             <DeleteConfirmNameModal
               isOpen={state.isDeleteDialogOpen}
               isDeleting={state.isDeleting}
               itemName={selectedItemName}
-              modalHeading="Remove data source"
+              modalHeading="Remove data connector"
               primaryButtonLabel="Remove"
               primaryButtonLoadingLabel="Removing..."
               showInfoNotification
-              warningText="Disconnecting this data source will remove it from this service and permanently delete its indexed data from this service's vector store. Syncing and ingestion will continue for any other services still connected to this data source."
+              warningText="Disconnecting this data connector will remove it from this service and permanently delete its indexed data from this service's vector store. Syncing and ingestion will continue for any other services still connected to this data connector."
               confirmValue={state.confirmValue}
               onConfirmValueChange={(value) =>
                 dispatch({

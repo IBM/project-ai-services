@@ -76,7 +76,7 @@ export const DEFAULT_STATUS_MAP: Record<string, StatusTone | StatusTagConfig> =
     deleting: "info",
     running: "success",
     error: "error",
-    // Data source connector statuses
+    // Data connector statuses
     connected: "success",
     offline: "error",
     // Worker statuses

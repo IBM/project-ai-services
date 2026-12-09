@@ -53,8 +53,8 @@ export interface DeployFormData {
   services: Record<string, ServiceConfig>; // e.g., { digitize: {...}, chat: {...} }
   deploymentType: DeploymentRuntimeType;
   workerName: string;
-  dataSources?: string[]; // selected data source connector IDs
-  uploadFromSourceEnabled?: boolean; // toggle for "Upload data from source locations"
+  dataSources?: string[]; // selected data connector IDs
+  uploadFromSourceEnabled?: boolean; // toggle for "Upload files from a data connector"
 }
 
 export interface BaseStepProps {

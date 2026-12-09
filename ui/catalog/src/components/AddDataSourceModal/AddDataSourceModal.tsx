@@ -311,7 +311,7 @@ const AddDataSourceModal = ({
       onSuccess?.();
     } catch (err: unknown) {
       const errorMessage =
-        err instanceof Error ? err.message : "Failed to add data source";
+        err instanceof Error ? err.message : "Failed to add data connector";
 
       // [NETWORK] has no matching section — top-level banner.
       const inner = errorMessage.replace(/^Connection test failed:\s*/i, "");
@@ -448,7 +448,7 @@ const AddDataSourceModal = ({
   return (
     <SidePanel
       open={open}
-      title="Add data source"
+      title="Add data connector"
       size="md"
       placement="right"
       includeOverlay
@@ -456,7 +456,7 @@ const AddDataSourceModal = ({
       onRequestClose={handleClose}
       actions={[
         {
-          label: isSubmitting ? "Adding data source..." : "Add",
+          label: isSubmitting ? "Adding data connector..." : "Add",
           onClick: () => void handleSubmit(),
           kind: "primary",
           disabled: isSubmitting || paramsLoading,
@@ -490,10 +490,10 @@ const AddDataSourceModal = ({
 
           <TextInput
             id="add-datasource-name"
-            labelText="Data source name"
+            labelText="Data connector name"
             value={dataSourceName}
             invalid={nameInvalid}
-            invalidText="Data source name is required"
+            invalidText="Data connector name is required"
             disabled={isSubmitting}
             onChange={(e) => {
               dispatch({
@@ -504,7 +504,7 @@ const AddDataSourceModal = ({
           />
 
           {connectorTypesLoading ? (
-            <InlineLoading description="Loading source types..." />
+            <InlineLoading description="Loading types..." />
           ) : connectorTypesError ? (
             <InlineNotification
               kind="error"
@@ -517,8 +517,8 @@ const AddDataSourceModal = ({
             <>
               <Dropdown
                 id="add-datasource-type"
-                titleText="Source type"
-                label="Select source type"
+                titleText="Type"
+                label="Select type"
                 items={connectorTypes ?? []}
                 itemToString={(item) => item?.provider.name ?? ""}
                 selectedItem={selectedType}
@@ -594,7 +594,7 @@ const AddDataSourceModal = ({
                     <InlineNotification
                       kind="info"
                       title="Need more precise control?"
-                      subtitle="The connector will use all files in this data source. If you need finer control, set up a separate data source with just the files you want."
+                      subtitle="The connector will use all files in this data connector. If you need finer control, set up a separate data connector with just the files you want."
                       lowContrast
                       hideCloseButton
                     />

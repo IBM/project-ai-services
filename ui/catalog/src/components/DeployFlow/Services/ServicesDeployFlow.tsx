@@ -56,14 +56,14 @@ const BASE_STEPS = [
 ];
 
 const DATASOURCE_STEP = {
-  label: "Select data sources",
-  description: "Connect data sources to your service",
+  label: "Connect data",
+  description: "Connect data connectors to your service",
 };
 
-// Used when the service marks its data source mandatory (datasource.required)
+// Used when the service marks its data connector mandatory (datasource.required)
 const REQUIRED_DATASOURCE_STEP = {
-  label: "Connect data sources",
-  description: "Connect the data source your service needs",
+  label: "Connect data",
+  description: "Connect the data connector your service needs",
 };
 
 const STEP_ONE = 1;
@@ -153,7 +153,7 @@ export const ServicesDeployFlow = ({
     () => hasDatasourceStep && getDatasourceFields(serviceSchema).length > 0,
     [hasDatasourceStep, serviceSchema],
   );
-  // A mandatory data source, or schema-driven data-source fields, replace the optional upload toggle step
+  // A mandatory data connector, or schema-driven data-connector fields, replace the optional upload toggle step
   const usesServiceDatasourceStep =
     hasDatasourceStep && (datasourceRequired || hasDatasourceFields);
   const configureSchema = useMemo(
@@ -330,7 +330,7 @@ export const ServicesDeployFlow = ({
       return;
     }
 
-    // If toggle is on but no data sources selected, show inline error and bail.
+    // If toggle is on but no data connectors selected, show inline error and bail.
     const uploadEnabled = state.formData.uploadFromSourceEnabled ?? false;
     const hasDataSources = (state.formData.dataSources ?? []).length > 0;
     if (hasDatasourceStep && uploadEnabled && !hasDataSources) {
@@ -496,7 +496,7 @@ export const ServicesDeployFlow = ({
       )}
       {isLastStep && hasDatasourceStep && !usesServiceDatasourceStep && (
         <SharedDatasourceStep
-          title="Select data sources"
+          title="Connect data"
           formData={state.formData}
           onChange={(updates) => {
             // Clear the selection error as soon as the user interacts

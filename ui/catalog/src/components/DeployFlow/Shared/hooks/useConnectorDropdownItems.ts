@@ -49,7 +49,7 @@ export interface UseConnectorDropdownItemsResult {
 }
 
 /**
- * Fetches the list of data source connectors when `enabled` flips to true.
+ * Fetches the list of data connectors when `enabled` flips to true.
  * Re-fetches every time `enabled` transitions from false → true, giving the
  * caller fresh data on each toggle-on. Cancels any in-flight request and
  * resets state when `enabled` flips back to false.
@@ -87,7 +87,7 @@ export function useConnectorDropdownItems(
             payload:
               err instanceof Error
                 ? err.message
-                : "Failed to load data sources",
+                : "Failed to load data connectors",
           });
         }
       });
