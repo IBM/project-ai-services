@@ -10,6 +10,7 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	catalogutils "github.com/project-ai-services/ai-services/internal/pkg/catalog/utils"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/validators"
+	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 	runtimeTypes "github.com/project-ai-services/ai-services/internal/pkg/runtime/types"
 )
 
@@ -49,7 +50,9 @@ func (g *StatusGetter) GetPS(ctx context.Context, row *dbrepo.ModelRow) (*types.
 
 	rt, err := g.workers.NewRuntime(ctx, workerName, catalogutils.ModelsNamespace())
 	if err != nil {
-		return nil, validators.Unprocessable("cannot reach worker %q: %v", workerName, err)
+		logger.ErrorfCtx(ctx, "failed to reach worker %q: %v", workerName, err)
+
+		return nil, validators.Unprocessable("cannot reach worker %q", workerName)
 	}
 
 	if runtimeTypes.RuntimeType(row.WorkerRuntimeType) == runtimeTypes.RuntimeTypeOpenShift {

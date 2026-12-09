@@ -34,7 +34,7 @@ type ModelServiceInterface interface {
 	// GetModelResources returns the CPU, memory and accelerator usage of a model, local or remote,
 	// owned by createdBy. A remote model runs no pods and reports zeros. A missing model is a
 	// *validators.ValidationError with 404, and another user's model one with 403.
-	GetModelResources(ctx context.Context, id uuid.UUID, createdBy string) (*types.ApplicationResourcesResponse, error)
+	GetModelResources(ctx context.Context, id uuid.UUID, createdBy string) (*apimodels.ModelResourcesResponse, error)
 }
 
 // DatasourceServiceInterface defines the contract for datasource connector business logic.

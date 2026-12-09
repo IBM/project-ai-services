@@ -32,15 +32,15 @@ type mockModelService struct {
 
 	generateModelKeyFunc  func(ctx context.Context, id uuid.UUID, createdBy string) (*models.GenerateModelKeyResponse, error)
 	getModelPSFunc        func(ctx context.Context, id uuid.UUID, createdBy string) (*models.ModelPSResponse, error)
-	getModelResourcesFunc func(ctx context.Context, id uuid.UUID, createdBy string) (*types.ApplicationResourcesResponse, error)
+	getModelResourcesFunc func(ctx context.Context, id uuid.UUID, createdBy string) (*models.ModelResourcesResponse, error)
 }
 
-func (m *mockModelService) GetModelResources(ctx context.Context, id uuid.UUID, createdBy string) (*types.ApplicationResourcesResponse, error) {
+func (m *mockModelService) GetModelResources(ctx context.Context, id uuid.UUID, createdBy string) (*models.ModelResourcesResponse, error) {
 	if m.getModelResourcesFunc != nil {
 		return m.getModelResourcesFunc(ctx, id, createdBy)
 	}
 
-	return &types.ApplicationResourcesResponse{Accelerators: map[string][]string{}}, nil
+	return &models.ModelResourcesResponse{Accelerators: map[string][]string{}}, nil
 }
 
 func (m *mockModelService) GetModelPS(ctx context.Context, id uuid.UUID, createdBy string) (*models.ModelPSResponse, error) {
@@ -1009,7 +1009,7 @@ func TestGetModelResources(t *testing.T) {
 			)
 
 			svc := &mockModelService{
-				getModelResourcesFunc: func(_ context.Context, _ uuid.UUID, createdBy string) (*types.ApplicationResourcesResponse, error) {
+				getModelResourcesFunc: func(_ context.Context, _ uuid.UUID, createdBy string) (*models.ModelResourcesResponse, error) {
 					called = true
 					gotOwner = createdBy
 
@@ -1017,7 +1017,7 @@ func TestGetModelResources(t *testing.T) {
 						return nil, tt.svcErr
 					}
 
-					return &types.ApplicationResourcesResponse{
+					return &models.ModelResourcesResponse{
 						CPU:          types.ApplicationCPUInfo{Total: 10, Used: 0.5},
 						Memory:       types.ApplicationMemInfo{TotalBytes: 1024, UsedBytes: 512},
 						Accelerators: map[string][]string{"ibm.com/spyre_pf": {"0000:01:00.0"}},

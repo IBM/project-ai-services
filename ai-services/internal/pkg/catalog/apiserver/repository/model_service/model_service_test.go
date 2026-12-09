@@ -684,13 +684,13 @@ func TestCreateModel_Local_Rejected(t *testing.T) {
 			workers:  worker.NewResolver(&mockWorkerRegistry{}),
 			mutate:   func(r *apimodels.CreateModelRequest) { r.WorkerName = "ghost" },
 			wantCode: http.StatusUnprocessableEntity,
-			wantMsg:  `worker "ghost" is not connected`,
+			wantMsg:  `cannot reach worker "ghost"`,
 		},
 		{
 			name:     "worker runtime cannot be resolved",
 			workers:  &fakeWorkers{err: errors.New("worker is not connected")},
 			wantCode: http.StatusUnprocessableEntity,
-			wantMsg:  "worker is not connected",
+			wantMsg:  `cannot reach worker "Local"`,
 		},
 		{
 			name: "runtime without a registered deployer",

@@ -24,7 +24,6 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 	dbmodels "github.com/project-ai-services/ai-services/internal/pkg/catalog/db/models"
 	dbrepo "github.com/project-ai-services/ai-services/internal/pkg/catalog/db/repository"
-	catalogtypes "github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/validators"
 )
 
@@ -221,7 +220,7 @@ func (s *ModelService) GetModelPS(ctx context.Context, id uuid.UUID, createdBy s
 }
 
 // GetModelResources returns the CPU, memory and accelerator usage of a model, local or remote.
-func (s *ModelService) GetModelResources(ctx context.Context, id uuid.UUID, createdBy string) (*catalogtypes.ApplicationResourcesResponse, error) {
+func (s *ModelService) GetModelResources(ctx context.Context, id uuid.UUID, createdBy string) (*apimodels.ModelResourcesResponse, error) {
 	row, err := s.ownedModel(ctx, id, createdBy)
 	if err != nil {
 		return nil, err
