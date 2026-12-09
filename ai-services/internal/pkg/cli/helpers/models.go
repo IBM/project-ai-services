@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 
 	spec "github.com/opencontainers/runtime-spec/specs-go"
@@ -48,6 +50,32 @@ func ListModels(template, appName string) ([]string, error) {
 	}
 
 	return modelList, nil
+}
+
+var exitCodeRe = regexp.MustCompile(`exited with code (\d+)`)
+
+// describeDownloadError adds the real cause to a download container failure when its exit code is
+// known, so callers (CLI, catalog status) show it instead of only "exited with code N".
+func describeDownloadError(err error) error {
+	if err == nil {
+		return nil
+	}
+
+	m := exitCodeRe.FindStringSubmatch(err.Error())
+	if m == nil {
+		return err
+	}
+
+	switch m[1] {
+	case strconv.Itoa(constants.ModelDownloadExitNoSpace):
+		return fmt.Errorf("insufficient disk space: %w", err)
+	case strconv.Itoa(constants.ModelDownloadExitPermissionDenied):
+		return fmt.Errorf("permission denied writing to the models directory: %w", err)
+	case strconv.Itoa(constants.ModelDownloadExitNoLocalCopy):
+		return fmt.Errorf("download failed and no complete local copy of the model exists: %w", err)
+	}
+
+	return err
 }
 
 func DownloadModel(ctx context.Context, model, targetDir string) error {
@@ -103,16 +131,8 @@ func StartModelDownloadContainer(ctx context.Context, model, targetDir string) (
 	stdin := true
 	s.Terminal = &terminal
 	s.Stdin = &stdin
-	// If the online download fails (for example no route to the Hub in an air-gapped environment),
-	// retry once with HF_HUB_OFFLINE=1 so hf uses the files already in the model directory.
 	// The model name is passed as $0 so it is never interpreted by the shell.
-	s.Command = []string{
-		"sh", "-c",
-		`hf download "$0" --local-dir "/models/$0" || ` +
-			`{ echo "hf download failed, retrying in offline mode" >&2; ` +
-			`HF_HUB_OFFLINE=1 hf download "$0" --local-dir "/models/$0"; }`,
-		model,
-	}
+	s.Command = []string{"sh", "-c", constants.ModelDownloadScript, model}
 	// Not auto-removed: the completion check must read the exit code first, then removes
 	// the container itself. With Remove=true the container vanishes on exit and a failed
 	// download would be indistinguishable from a successful one.
@@ -144,7 +164,9 @@ func PollModelDownload(containerID string) (bool, error) {
 		return false, fmt.Errorf("failed to create podman client: %w", err)
 	}
 
-	return runtimeClient.CheckContainerExit(containerID)
+	done, err := runtimeClient.CheckContainerExit(containerID)
+
+	return done, describeDownloadError(err)
 }
 
 // AbortModelDownload force-removes the download container, which stops it.
@@ -170,7 +192,7 @@ func WaitForModelDownload(ctx context.Context, containerID string) error {
 	defer stop()
 
 	if err := runtimeClient.WaitForContainerExit(ctx, containerID, constants.ModelDownloadPollInterval); err != nil {
-		return fmt.Errorf("model download failed: %w", err)
+		return fmt.Errorf("model download failed: %w", describeDownloadError(err))
 	}
 
 	logger.InfolnCtx(ctx, "Model downloaded successfully")
