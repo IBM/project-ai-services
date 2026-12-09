@@ -26,14 +26,17 @@ import (
 )
 
 const (
-	// dirPerm lets the Caddy container user (a different uid from the worker
-	// process) reach the files in the TLS directory.
-	dirPerm  = 0o755
-	certPerm = 0o644
+	// dirPerm lets the Caddy container (a different uid from the worker process,
+	// but in the worker's group) reach the files in the TLS directory. Other users
+	// get no access. Podman Caddy joins the worker's group (gid 0) through
+	// supplementalGroups; on OpenShift both pods share the volume's fsGroup.
+	dirPerm  = 0o750
+	certPerm = 0o640
 	// keyPerm is the mode of the AES-GCM encrypted tls.key. The Caddy container
-	// user must be able to read it so the encrypted_file Caddy module can decrypt
-	// it in memory; the file never holds a plaintext key.
-	keyPerm = 0o644
+	// must be able to read it, as a member of the file's group, so the
+	// encrypted_file Caddy module can decrypt it in memory; the file never holds a
+	// plaintext key.
+	keyPerm = 0o640
 
 	tlsCertFile = "tls.crt"
 	tlsKeyFile  = "tls.key"

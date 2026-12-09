@@ -17,6 +17,10 @@ metadata:
     ai-services.io/ports: "127.0.0.1:{{ .Values.caddy.adminPort }}:2019, {{ .Values.caddy.httpsPort }}:443, {{ .Values.caddy.privateIngressPort }}:9443"
 spec:
   restartPolicy: always
+  # The worker writes tls.crt, the encrypted tls.key and ca.crt as uid 1001, group 0, mode 0640/0750.
+  # Caddy runs as a different uid, so it joins group 0 to read them without the files being world-readable.
+  securityContext:
+    supplementalGroups: [0]
   # Caddy dials the control plane (LiteLLM egress), so it needs the same host aliases as the worker pod.
   {{- if .Values.hostAliases }}
   hostAliases:
