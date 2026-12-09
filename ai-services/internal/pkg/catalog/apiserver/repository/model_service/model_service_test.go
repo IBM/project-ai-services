@@ -939,7 +939,7 @@ func TestPlanLocal(t *testing.T) {
 			mutate: func(*apimodels.CreateModelRequest) {},
 			check: func(t *testing.T, _ apimodels.CreateModelRequest, plan *types.LocalPlan) {
 				assert.Equal(t, "standard", plan.Values["profile"])
-				assert.Equal(t, 8096, plan.Values["maxModelLen"])
+				assert.Equal(t, 32768, plan.Values["maxModelLen"])
 				assert.Contains(t, plan.Values, "resources")
 			},
 		},
