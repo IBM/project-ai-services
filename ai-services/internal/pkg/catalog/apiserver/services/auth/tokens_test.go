@@ -135,6 +135,12 @@ func newFixture(t *testing.T, resolver func(*auth.ServiceRegistry) auth.ScopeRes
 // verify parses a token against the JWKS the signer publishes, the way a service would.
 func (f *fixture) verify(t *testing.T, raw string) (*auth.ServiceClaims, *jwt.Token) {
 	t.Helper()
+	return f.verifyFor(t, raw, "digitize")
+}
+
+// verifyFor is verify for a token issued for the given audience.
+func (f *fixture) verifyFor(t *testing.T, raw, audience string) (*auth.ServiceClaims, *jwt.Token) {
+	t.Helper()
 	set, err := f.signer.JWKS(context.Background())
 	require.NoError(t, err)
 	claims := &auth.ServiceClaims{}
@@ -147,7 +153,7 @@ func (f *fixture) verify(t *testing.T, raw string) (*auth.ServiceClaims, *jwt.To
 			}
 		}
 		return nil, assert.AnError
-	}, jwt.WithValidMethods([]string{"ES256"}), jwt.WithAudience("digitize"), jwt.WithIssuer(auth.ServiceTokenIssuer))
+	}, jwt.WithValidMethods([]string{"ES256"}), jwt.WithAudience(audience), jwt.WithIssuer(auth.ServiceTokenIssuer))
 	require.NoError(t, err)
 	return claims, tok
 }
@@ -614,6 +620,17 @@ func TestIssueInternalToken_DigitizeGetsWriteNeverAdmin(t *testing.T) {
 	assert.Equal(t, []string{"digitize"}, []string(claims.Audience))
 	assert.NotEmpty(t, claims.ID)
 	assert.WithinDuration(t, time.Now().Add(auth.DefaultServiceTokenTTL), exp, 5*time.Second)
+}
+
+func TestIssueInternalToken_ForecastGetsWriteNeverAdmin(t *testing.T) {
+	f := newFixture(t, nil)
+	raw, _, err := f.svc.IssueInternalToken(context.Background(), "forecast")
+	require.NoError(t, err)
+
+	claims, _ := f.verifyFor(t, raw, "forecast")
+	assert.Equal(t, "forecast:write", claims.Scope)
+	assert.NotContains(t, claims.Scope, "admin")
+	assert.Equal(t, []string{"forecast"}, []string(claims.Audience))
 }
 
 func TestIssueInternalToken_OnlyListedServices(t *testing.T) {
