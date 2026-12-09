@@ -474,7 +474,7 @@ func (s *ApplicationServiceBase) resolveComponentType(typeID string, componentMe
 }
 
 // loadServiceConnectors returns model connectors referenced by a service's dependencies.
-func (s *ApplicationServiceBase) loadServiceConnectors(ctx context.Context, dependencies []models.ServiceDependency, providers map[string]string, componentTypes map[string]types.ComponentType) ([]types.ServiceModelConnectorResp, error) {
+func (s *ApplicationServiceBase) loadServiceConnectors(ctx context.Context, dependencies []models.ServiceDependency, providers map[string]string, componentTypes map[string]types.ComponentType) ([]types.ServiceComponentResp, error) {
 	connectorIDs := make([]uuid.UUID, 0, len(dependencies))
 	for _, dependency := range dependencies {
 		if dependency.DependencyType == models.DependencyTypeConnector {
@@ -482,7 +482,7 @@ func (s *ApplicationServiceBase) loadServiceConnectors(ctx context.Context, depe
 		}
 	}
 
-	connectors := make([]types.ServiceModelConnectorResp, 0, len(connectorIDs))
+	connectors := make([]types.ServiceComponentResp, 0, len(connectorIDs))
 	if len(connectorIDs) == 0 {
 		return connectors, nil
 	}
@@ -500,9 +500,10 @@ func (s *ApplicationServiceBase) loadServiceConnectors(ctx context.Context, depe
 		if !ok || connector.Type != string(constants.ConnectorTypeModels) {
 			// Connectors not found in the DB or not of type models are intentionally skipped
 			logger.DebugfCtx(ctx, "Connector %s not found or is not of type models; skipping", id)
+
 			continue
 		}
-		connectors = append(connectors, modelhelpers.ToServiceModelConnectorResp(connector, providers, componentTypes))
+		connectors = append(connectors, modelhelpers.ToServiceConnectorResp(connector, providers, componentTypes))
 	}
 
 	return connectors, nil

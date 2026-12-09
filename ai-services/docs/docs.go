@@ -5012,7 +5012,7 @@ const docTemplate = `{
                 "connectors": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_types.ServiceModelConnectorResp"
+                        "$ref": "#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_types.ServiceComponentResp"
                     }
                 },
                 "created_at": {
@@ -5746,29 +5746,6 @@ const docTemplate = `{
                 "metadata": {
                     "type": "object",
                     "additionalProperties": {}
-                },
-                "provider": {
-                    "$ref": "#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_types.ProviderInfo"
-                },
-                "status": {
-                    "type": "string"
-                },
-                "type": {
-                    "type": "string"
-                }
-            }
-        },
-        "github_com_project-ai-services_ai-services_internal_pkg_catalog_types.ServiceModelConnectorResp": {
-            "type": "object",
-            "properties": {
-                "component_type": {
-                    "$ref": "#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_types.ComponentType"
-                },
-                "id": {
-                    "type": "string"
-                },
-                "message": {
-                    "type": "string"
                 },
                 "name": {
                     "type": "string"

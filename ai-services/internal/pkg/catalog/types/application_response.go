@@ -31,20 +31,20 @@ type Application struct {
 
 // ApplicationService represents an application service in the list/get response.
 type ApplicationService struct {
-	ID         string                      `json:"id"`
-	Type       string                      `json:"type"`
-	CatalogID  string                      `json:"catalog_id,omitempty"`
-	Status     string                      `json:"status,omitempty"`
-	Message    string                      `json:"message"`
-	Endpoints  []map[string]any            `json:"endpoints,omitempty"`
-	Version    string                      `json:"version,omitempty"`
-	Components []ServiceComponentResp      `json:"components,omitempty"`
-	Connectors []ServiceModelConnectorResp `json:"connectors,omitempty"`
-	CreatedAt  string                      `json:"created_at,omitempty"`
-	UpdatedAt  string                      `json:"updated_at,omitempty"`
+	ID         string                 `json:"id"`
+	Type       string                 `json:"type"`
+	CatalogID  string                 `json:"catalog_id,omitempty"`
+	Status     string                 `json:"status,omitempty"`
+	Message    string                 `json:"message"`
+	Endpoints  []map[string]any       `json:"endpoints,omitempty"`
+	Version    string                 `json:"version,omitempty"`
+	Components []ServiceComponentResp `json:"components,omitempty"`
+	Connectors []ServiceComponentResp `json:"connectors,omitempty"`
+	CreatedAt  string                 `json:"created_at,omitempty"`
+	UpdatedAt  string                 `json:"updated_at,omitempty"`
 }
 
-// ServiceComponentResp represents a service component in the get response.
+// ServiceComponentResp represents a component or connector used by a service in the get response.
 type ServiceComponentResp struct {
 	ID            string         `json:"id"`
 	Name          string         `json:"name"`
@@ -60,17 +60,6 @@ type ServiceComponentResp struct {
 type ProviderInfo struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
-}
-
-// ServiceModelConnectorResp represents a model connector used by a service.
-type ServiceModelConnectorResp struct {
-	ID            string        `json:"id"`
-	Name          string        `json:"name"`
-	Type          string        `json:"type"`
-	ComponentType ComponentType `json:"component_type"`
-	Provider      ProviderInfo  `json:"provider"`
-	Status        string        `json:"status,omitempty"`
-	Message       string        `json:"message,omitempty"`
 }
 
 // ApplicationResourcesResponse represents the resource usage response for an application.

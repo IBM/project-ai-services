@@ -288,9 +288,9 @@ func TestBuildConnectorResp(t *testing.T) {
 	}
 
 	t.Run("the provider display name is used when known", func(t *testing.T) {
-		got := modelhelpers.ToServiceModelConnectorResp(connector, map[string]string{"remote/openai": "OpenAI"}, componentTypes)
+		got := modelhelpers.ToServiceConnectorResp(connector, map[string]string{"remote/openai": "OpenAI"}, componentTypes)
 
-		assert.Equal(t, types.ServiceModelConnectorResp{
+		assert.Equal(t, types.ServiceComponentResp{
 			ID:            id.String(),
 			Name:          "my-model",
 			Type:          constants.ConnectorTypeModels,
@@ -302,7 +302,7 @@ func TestBuildConnectorResp(t *testing.T) {
 	})
 
 	t.Run("an unknown provider falls back to its id", func(t *testing.T) {
-		got := modelhelpers.ToServiceModelConnectorResp(connector, map[string]string{}, componentTypes)
+		got := modelhelpers.ToServiceConnectorResp(connector, map[string]string{}, componentTypes)
 
 		assert.Equal(t, types.ProviderInfo{ID: "openai", Name: "openai"}, got.Provider)
 	})
@@ -381,7 +381,7 @@ func TestLoadServiceConnectors(t *testing.T) {
 
 		require.NoError(t, err)
 		require.Len(t, got, 1)
-		assert.Equal(t, types.ServiceModelConnectorResp{
+		assert.Equal(t, types.ServiceComponentResp{
 			ID:            id.String(),
 			Name:          "openai-connector",
 			Type:          constants.ConnectorTypeModels,
