@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -21,8 +20,6 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	catalogutils "github.com/project-ai-services/ai-services/internal/pkg/catalog/utils"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/validators"
-	clitemplates "github.com/project-ai-services/ai-services/internal/pkg/cli/templates"
-	consts "github.com/project-ai-services/ai-services/internal/pkg/constants"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 	"github.com/project-ai-services/ai-services/internal/pkg/runtime"
 	runtimeTypes "github.com/project-ai-services/ai-services/internal/pkg/runtime/types"
@@ -55,15 +52,6 @@ type DeleteApplicationResponse struct {
 	ID      string `json:"id"`
 	Status  string `json:"status"`
 	Message string `json:"message"`
-}
-
-// resourceTotals holds aggregated resource information.
-type resourceTotals struct {
-	allocatedCPU    int
-	allocatedMemory int
-	usedCPU         float64
-	usedMemory      uint64
-	spyreCards      map[string]bool
 }
 
 // ValidatePaginationParams validates and returns pagination parameters with defaults.
@@ -1086,7 +1074,7 @@ func (s *ApplicationServiceBase) GetApplicationResources(ctx context.Context, id
 		return nil, fmt.Errorf("failed to collect application resources: %w", err)
 	}
 
-	return buildResourcesResponse(resourceTotals), nil
+	return resourceTotals.Response(), nil
 }
 
 func (s *ApplicationServiceBase) collectResources(
@@ -1094,8 +1082,8 @@ func (s *ApplicationServiceBase) collectResources(
 	app *models.Application,
 	runtimeClient runtime.Runtime,
 	catalogProvider *catalog.CatalogProvider,
-) (*resourceTotals, error) {
-	totals := &resourceTotals{spyreCards: make(map[string]bool)}
+) (*catalogutils.ResourceTotals, error) {
+	totals := catalogutils.NewResourceTotals()
 	countedComponents := make(map[uuid.UUID]bool)
 
 	for _, service := range app.Services {
@@ -1112,7 +1100,7 @@ func (s *ApplicationServiceBase) processServiceResources(
 	service models.Service,
 	runtimeClient runtime.Runtime,
 	catalogProvider *catalog.CatalogProvider,
-	totals *resourceTotals,
+	totals *catalogutils.ResourceTotals,
 	countedComponents map[uuid.UUID]bool,
 ) error {
 	if err := s.addServiceResources(ctx, service, catalogProvider, runtimeClient, totals); err != nil {
@@ -1126,19 +1114,12 @@ func (s *ApplicationServiceBase) processServiceResources(
 	return nil
 }
 
-func addAllocatedResources(runtimeMetadata *clitemplates.AppMetadata, totals *resourceTotals) {
-	if runtimeMetadata.Resources != nil {
-		totals.allocatedCPU += runtimeMetadata.Resources.CPU
-		totals.allocatedMemory += runtimeMetadata.Resources.Memory
-	}
-}
-
 func (s *ApplicationServiceBase) addServiceResources(
 	ctx context.Context,
 	service models.Service,
 	catalogProvider *catalog.CatalogProvider,
 	runtimeClient runtime.Runtime,
-	totals *resourceTotals,
+	totals *catalogutils.ResourceTotals,
 ) error {
 	scopedProvider, err := catalogProvider.WithRuntime(runtimeClient.Type().String())
 	if err != nil {
@@ -1150,9 +1131,9 @@ func (s *ApplicationServiceBase) addServiceResources(
 		return fmt.Errorf("failed to load service runtime metadata for catalog ID %s: %w", service.CatalogID, err)
 	}
 
-	addAllocatedResources(runtimeMetadata, totals)
+	totals.AddAllocated(runtimeMetadata)
 
-	if err := addUsedResourcesByTemplateID(ctx, service.ID.String(), runtimeClient, totals); err != nil {
+	if err := totals.AddUsedByTemplateID(ctx, runtimeClient, service.ID.String()); err != nil {
 		return fmt.Errorf("failed to get service used resources: %w", err)
 	}
 
@@ -1164,7 +1145,7 @@ func (s *ApplicationServiceBase) addComponentResources(
 	serviceID uuid.UUID,
 	catalogProvider *catalog.CatalogProvider,
 	runtimeClient runtime.Runtime,
-	totals *resourceTotals,
+	totals *catalogutils.ResourceTotals,
 	countedComponents map[uuid.UUID]bool,
 ) error {
 	dependencies, err := s.ServiceDependencyRepo.GetDependenciesByServiceID(ctx, serviceID)
@@ -1192,7 +1173,7 @@ func (s *ApplicationServiceBase) processComponentResources(
 	componentID uuid.UUID,
 	catalogProvider *catalog.CatalogProvider,
 	runtimeClient runtime.Runtime,
-	totals *resourceTotals,
+	totals *catalogutils.ResourceTotals,
 ) error {
 	component, err := s.ComponentRepo.GetByID(ctx, componentID)
 	if err != nil {
@@ -1209,72 +1190,13 @@ func (s *ApplicationServiceBase) processComponentResources(
 		return fmt.Errorf("failed to load runtime metadata for component %s/%s: %w", component.Type, component.Provider, err)
 	}
 
-	addAllocatedResources(runtimeMetadata, totals)
+	totals.AddAllocated(runtimeMetadata)
 
-	if err := addUsedResourcesByTemplateID(ctx, component.ID.String(), runtimeClient, totals); err != nil {
+	if err := totals.AddUsedByTemplateID(ctx, runtimeClient, component.ID.String()); err != nil {
 		return fmt.Errorf("failed to get component used resources for %s: %w", component.ID, err)
 	}
 
 	return nil
-}
-
-func addUsedResourcesByTemplateID(ctx context.Context, templateID string, runtimeClient runtime.Runtime, totals *resourceTotals) error {
-	filters := map[string][]string{
-		"label": {fmt.Sprintf("%s=%s", consts.ApplicationTemplateKey, templateID)},
-	}
-
-	pods, err := runtimeClient.ListPods(ctx, filters)
-	if err != nil {
-		return fmt.Errorf("failed to list pods for template %s: %w", templateID, err)
-	}
-
-	for _, pod := range pods {
-		if err := collectPodResources(ctx, pod.Name, runtimeClient, totals); err != nil {
-			return fmt.Errorf("failed to get used resources for pod %s: %w", pod.Name, err)
-		}
-	}
-
-	return nil
-}
-
-func collectPodResources(ctx context.Context, podName string, runtimeClient runtime.Runtime, totals *resourceTotals) error {
-	resources, err := runtimeClient.GetPodResources(ctx, podName)
-	if err != nil {
-		return fmt.Errorf("failed to get resources for pod %s: %w", podName, err)
-	}
-
-	for _, card := range resources.SpyreCards {
-		totals.spyreCards[card] = true
-	}
-
-	totals.usedCPU += resources.CPU
-	totals.usedMemory += resources.MemUsage
-
-	return nil
-}
-
-func buildResourcesResponse(totals *resourceTotals) *types.ApplicationResourcesResponse {
-	totalSpyreCards := make([]string, 0, len(totals.spyreCards))
-	for card := range totals.spyreCards {
-		totalSpyreCards = append(totalSpyreCards, card)
-	}
-
-	accelerators := make(map[string][]string)
-	if len(totalSpyreCards) > 0 {
-		accelerators[consts.SpyreResourceName] = totalSpyreCards
-	}
-
-	return &types.ApplicationResourcesResponse{
-		CPU: types.ApplicationCPUInfo{
-			Total: float64(totals.allocatedCPU),
-			Used:  math.Round(totals.usedCPU*consts.PercentageDivisor) / consts.PercentageDivisor,
-		},
-		Memory: types.ApplicationMemInfo{
-			TotalBytes: int64(totals.allocatedMemory),
-			UsedBytes:  int64(totals.usedMemory),
-		},
-		Accelerators: accelerators,
-	}
 }
 
 // ApplicationsPs returns runtime pod/container status for an application by querying the configured runtime.

@@ -227,6 +227,50 @@ func (h *ModelHandler) ModelPS(c *gin.Context) {
 	c.JSON(http.StatusOK, resp)
 }
 
+// GetModelResources godoc
+//
+//	@Summary		Get model resources
+//	@Description	Retrieves used and total allocated CPU (in cores) and memory usage (in bytes), along with the hardware accelerator cards of a model. A remote model runs no pods on a worker, so it reports zeros. Accessing a model created by another user returns 403 Forbidden.
+//	@Tags			Models
+//	@Produce		json
+//	@Security		BearerAuth
+//	@Param			id	path		string	true	"Model ID"
+//	@Success		200	{object}	models.ModelResourcesResponse
+//	@Failure		400	{object}	ErrorResponse	"Invalid model ID format"
+//	@Failure		401	{object}	ErrorResponse	"Unauthorized"
+//	@Failure		403	{object}	ErrorResponse	"User does not own the model"
+//	@Failure		404	{object}	ErrorResponse	"Model not found"
+//	@Failure		422	{object}	ErrorResponse	"Worker unreachable (local models only)"
+//	@Failure		500	{object}	ErrorResponse	"Internal Server Error"
+//	@Router			/models/{id}/resources [get]
+func (h *ModelHandler) GetModelResources(c *gin.Context) {
+	ctx := c.Request.Context()
+
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "Invalid model ID format"})
+
+		return
+	}
+
+	resp, err := h.modelService.GetModelResources(ctx, id, c.GetString(middleware.CtxUserIDKey))
+	if err != nil {
+		var valErr *validators.ValidationError
+		if errors.As(err, &valErr) {
+			c.JSON(valErr.Code, ErrorResponse{Error: valErr.Message})
+
+			return
+		}
+
+		logger.ErrorfCtx(ctx, "failed to get model resources for %s: %v", id, err)
+		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "Failed to get model resources"})
+
+		return
+	}
+
+	c.JSON(http.StatusOK, resp)
+}
+
 // GenerateModelKey godoc
 //
 //	@Summary		Generate a public key for a model

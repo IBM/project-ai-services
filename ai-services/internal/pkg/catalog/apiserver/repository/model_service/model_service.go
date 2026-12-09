@@ -18,11 +18,13 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/models/list"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/models/litellm"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/models/ps"
+	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/models/resources"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/worker"
 	catalogclient "github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 	dbmodels "github.com/project-ai-services/ai-services/internal/pkg/catalog/db/models"
 	dbrepo "github.com/project-ai-services/ai-services/internal/pkg/catalog/db/repository"
+	catalogtypes "github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/validators"
 )
 
@@ -58,6 +60,7 @@ type ModelService struct {
 	getter           *get.Getter
 	keys             *keys.Manager
 	psGetter         *ps.StatusGetter
+	resourcesGetter  *resources.Getter
 	deletionPlanner  *deletion.Planner
 	deletionExecutor *deletion.Executor
 	// deployments tracks the in-flight local-model deployments, keyed by component ID, so a
@@ -93,6 +96,7 @@ func NewModelService(
 		getter:           get.New(svcDepRepo, catalogProvider, gatewayPublicEndpoint),
 		keys:             keys.NewManager(litellmClient),
 		psGetter:         ps.New(workers),
+		resourcesGetter:  resources.New(workers, catalogProvider),
 		deletionPlanner:  deletion.NewPlanner(catalogProvider, workers),
 		deletionExecutor: deletion.NewExecutor(componentRepo, connectorRepo, litellmClient),
 		deployments:      appservice.NewDeploymentRegistry(),
@@ -214,6 +218,16 @@ func (s *ModelService) GetModelPS(ctx context.Context, id uuid.UUID, createdBy s
 	}
 
 	return s.psGetter.GetPS(ctx, row)
+}
+
+// GetModelResources returns the CPU, memory and accelerator usage of a model, local or remote.
+func (s *ModelService) GetModelResources(ctx context.Context, id uuid.UUID, createdBy string) (*catalogtypes.ApplicationResourcesResponse, error) {
+	row, err := s.ownedModel(ctx, id, createdBy)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.resourcesGetter.GetResources(ctx, row)
 }
 
 // GenerateModelKey generates the public LiteLLM key of the model identified by id, aliased
