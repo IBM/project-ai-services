@@ -2,7 +2,6 @@ package resources
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/worker"
@@ -46,20 +45,8 @@ func (g *Getter) GetResources(ctx context.Context, row *dbrepo.ModelRow) (*types
 		return nil, validators.Unprocessable("cannot reach worker %q: %v", workerName, err)
 	}
 
-	scopedProvider, err := g.catalogProvider.WithRuntime(rt.Type().String())
-	if err != nil {
-		return nil, fmt.Errorf("failed to scope catalog provider for runtime %q: %w", rt.Type().String(), err)
-	}
-
-	runtimeMetadata, err := scopedProvider.LoadComponentRuntimeMetadata(row.ComponentType, row.Provider)
-	if err != nil {
-		return nil, fmt.Errorf("failed to load runtime metadata for model %s/%s: %w", row.ComponentType, row.Provider, err)
-	}
-
-	totals.AddAllocated(runtimeMetadata)
-
-	if err := totals.AddUsedByTemplateID(ctx, rt, row.ID.String()); err != nil {
-		return nil, fmt.Errorf("failed to get used resources for model %s: %w", row.ID, err)
+	if err := totals.AddComponent(ctx, rt, g.catalogProvider, row.ComponentType, row.Provider, row.ID.String()); err != nil {
+		return nil, err
 	}
 
 	return totals.Response(), nil

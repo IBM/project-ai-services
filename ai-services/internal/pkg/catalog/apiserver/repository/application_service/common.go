@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/google/uuid"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog"
@@ -1180,23 +1181,43 @@ func (s *ApplicationServiceBase) processComponentResources(
 		return fmt.Errorf("failed to get component %s: %w", componentID, err)
 	}
 
-	scopedProvider, err := catalogProvider.WithRuntime(runtimeClient.Type().String())
+	componentRuntime, err := s.componentRuntime(ctx, component, catalogProvider, runtimeClient)
 	if err != nil {
-		return fmt.Errorf("failed to scope catalog provider for runtime %q: %w", runtimeClient.Type().String(), err)
+		return err
 	}
 
-	runtimeMetadata, err := scopedProvider.LoadComponentRuntimeMetadata(component.Type, component.Provider)
-	if err != nil {
-		return fmt.Errorf("failed to load runtime metadata for component %s/%s: %w", component.Type, component.Provider, err)
-	}
-
-	totals.AddAllocated(runtimeMetadata)
-
-	if err := totals.AddUsedByTemplateID(ctx, runtimeClient, component.ID.String()); err != nil {
-		return fmt.Errorf("failed to get component used resources for %s: %w", component.ID, err)
+	if err := totals.AddComponent(ctx, componentRuntime, catalogProvider, component.Type, component.Provider, component.ID.String()); err != nil {
+		return fmt.Errorf("failed to get component resources for %s: %w", component.ID, err)
 	}
 
 	return nil
+}
+
+// componentRuntime returns the runtime a component's pods run on. Most components run next to the
+// application, so appRuntime is used. A model can be shared by applications and deployed on another
+// worker, in the models namespace rather than the application's, so it is reached through its own
+// worker, as the models API does; otherwise its usage and accelerators would be missing.
+func (s *ApplicationServiceBase) componentRuntime(
+	ctx context.Context,
+	component *models.Component,
+	catalogProvider *catalog.CatalogProvider,
+	appRuntime runtime.Runtime,
+) (runtime.Runtime, error) {
+	if component.WorkerID == nil || !slices.Contains(modelhelpers.New(catalogProvider).ComponentTypes(), component.Type) {
+		return appRuntime, nil
+	}
+
+	workerName, _, err := s.Workers.Info(ctx, *component.WorkerID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to resolve worker of model %s: %w", component.ID, err)
+	}
+
+	rt, err := s.Workers.NewRuntime(ctx, workerName, catalogutils.ModelsNamespace())
+	if err != nil {
+		return nil, fmt.Errorf("failed to create runtime for model %s on worker %q: %w", component.ID, workerName, err)
+	}
+
+	return rt, nil
 }
 
 // ApplicationsPs returns runtime pod/container status for an application by querying the configured runtime.

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/project-ai-services/ai-services/internal/pkg/catalog"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	clitemplates "github.com/project-ai-services/ai-services/internal/pkg/cli/templates"
 	consts "github.com/project-ai-services/ai-services/internal/pkg/constants"
@@ -33,6 +34,34 @@ func (t *ResourceTotals) AddAllocated(runtimeMetadata *clitemplates.AppMetadata)
 		t.allocatedCPU += runtimeMetadata.Resources.CPU
 		t.allocatedMemory += runtimeMetadata.Resources.Memory
 	}
+}
+
+// AddComponent adds one component (a model, a vector store, ...): its allocation, read from the
+// provider's runtime metadata for the runtime type of rt, and the usage of the pods labelled with
+// its ID that run on rt. rt must therefore be the runtime of the worker the component runs on.
+func (t *ResourceTotals) AddComponent(
+	ctx context.Context,
+	rt runtime.Runtime,
+	catalogProvider *catalog.CatalogProvider,
+	componentType, providerID, componentID string,
+) error {
+	scopedProvider, err := catalogProvider.WithRuntime(rt.Type().String())
+	if err != nil {
+		return fmt.Errorf("failed to scope catalog provider for runtime %q: %w", rt.Type().String(), err)
+	}
+
+	runtimeMetadata, err := scopedProvider.LoadComponentRuntimeMetadata(componentType, providerID)
+	if err != nil {
+		return fmt.Errorf("failed to load runtime metadata for component %s/%s: %w", componentType, providerID, err)
+	}
+
+	t.AddAllocated(runtimeMetadata)
+
+	if err := t.AddUsedByTemplateID(ctx, rt, componentID); err != nil {
+		return fmt.Errorf("failed to get used resources for component %s: %w", componentID, err)
+	}
+
+	return nil
 }
 
 // AddUsedByTemplateID adds the live usage of every pod labelled with the given catalog resource ID.
