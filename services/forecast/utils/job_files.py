@@ -46,7 +46,7 @@ RESULT_KEYS: dict[str, tuple[type, ...]] = {
     "validation_score": _NUMBER,
     "test_score": _NUMBER,
     "training_seconds": _NUMBER,
-    "input_columns": (list,),  # Only reported when the worker chose them, and only a list of names is kept.
+    "input_columns": (list,),  # What the worker trained on. Only a list of names is kept.
 }
 
 

@@ -76,8 +76,10 @@ def validate_version(session: Session, cid: str, version: Optional[int]) -> Fore
 def resolve_connector(cid: str, version: Optional[int]) -> tuple[int, list[str]]:
     """Return the version to use and its input columns.
 
-    The columns are the ones the forecaster was trained on when the training chose them (the connector
-    has no input columns configured), else the connector's configured ones.
+    The columns are the ones the forecaster was trained on, which the training reports: they differ from the
+    connector's when it has no input columns configured, or when the training left some out (a binary type
+    cannot be read). A forecaster that was trained before the training reported them gets the connector's
+    configured ones.
 
     Blocking (database), so the endpoints call it through ``run_in_threadpool``.
     """

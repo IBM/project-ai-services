@@ -179,14 +179,19 @@ async def _attempt(job_id: int) -> Optional[AttemptFailure]:
     result = await asyncio.to_thread(job_files.read_result, scratch)
     if result:
         runs.set_training_metrics(job_id, result)
-    elif worker.ok:
-        # The job still completes, but without metrics: say so, because nothing else shows it.
-        logger.warning("Job %s: the training worker exited 0 but left no usable %s", job_id, job_files.RESULT_FILE)
     if not worker.ok:
         return _failed(
             job_id, "training worker", worker, worker_limit,
             lambda: job_files.read_failure(scratch), config.worker_memory_limit_mb,
         )
+    if not result.get("input_columns"):
+        # The forecast API validates rows against these columns. Without them it would fall back to the
+        # configured ones, which are empty or still name columns that were left out, so no forecast could
+        # be made. Training again leaves the same file, so this does not get another attempt.
+        message = f"The training worker did not report the input columns it trained on in a usable {job_files.RESULT_FILE}."
+        logger.error("Job %s: %s", job_id, message)
+        runs.set_message(job_id, message)
+        return AttemptFailure(message, permanent=True)
     return None
 
 

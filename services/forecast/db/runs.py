@@ -183,7 +183,7 @@ def mark_completed(job_id: int, version: int, attempts: int) -> None:
             "validation_score": "validation_score",
             "test_score": "test_score",
             "training_seconds": "training_seconds",
-            "input_columns": "input_columns",  # Reported when the worker chose them: the forecast API reads them back.
+            "input_columns": "input_columns",  # What the worker trained on: the forecast API reads it back.
         }
         # The version that this job published, so the run history says which forecaster a job produced.
         job.training_metrics = {**result, "model_version": version}
