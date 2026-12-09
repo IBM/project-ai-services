@@ -414,7 +414,7 @@ def add_service(ctx, name):
             set -e
             {env}
             cd services
-            exec ../{venv}/bin/python -m uvicorn {name}.app:app \
+            DEV_APP={name}.app:app exec ../{venv}/bin/python -m uvicorn --app-dir ../hack/tilt dev_app:app \
                 --host 0.0.0.0 --port {port} --reload \
                 --reload-dir {name} --reload-dir common
         """.format(env=env, venv=ctx["venv"], name=name, port=port),
