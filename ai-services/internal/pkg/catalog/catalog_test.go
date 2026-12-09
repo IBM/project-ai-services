@@ -252,7 +252,7 @@ func TestLoadComponentValuesForModel(t *testing.T) {
 		v, err := p.LoadComponentValuesForModel("llm", "vllm-cpu", granite33, "", nil)
 		require.NoError(t, err)
 
-		assert.Equal(t, 8096, v["maxNumBatchedTokens"])
+		assert.Equal(t, 32768, v["maxNumBatchedTokens"])
 		assert.NotContains(t, v["resources"], "accelerators")
 	})
 
