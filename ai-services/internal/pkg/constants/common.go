@@ -53,6 +53,40 @@ const (
 	ExpectedNofileConfig  = "@sentient hard nofile 134217728"
 )
 
+// Exit codes of ModelDownloadScript for failures it recognises. Any other code is hf's own.
+// Keep them in sync with the "exit N" statements in the script.
+const (
+	ModelDownloadExitNoLocalCopy      = 7
+	ModelDownloadExitPermissionDenied = 13
+	ModelDownloadExitNoSpace          = 28
+)
+
+// ModelDownloadScript downloads the model. If the download fails it is NOT blindly retried offline:
+// offline mode makes hf return the local directory as-is, which turns a failed or partial
+// download into a reported success.
+//   - disk full and permission errors are hard failures with their own exit code.
+//   - for any other failure (for example no route to the Hub in an air-gapped environment) the
+//     offline retry is used only if a complete local copy exists: the directory has files and
+//     no hf "*.incomplete" partial files. Otherwise it exits with ModelDownloadExitNoLocalCopy.
+//
+// The model name is passed as $0. The hf output is kept in /dev/shm (tmpfs) because /tmp is on
+// the disk that may be full.
+const ModelDownloadScript = `d="/models/$0"
+{ hf download "$0" --local-dir "$d"; echo $? > /dev/shm/hf.rc; } 2>&1 | tee /dev/shm/hf.log
+[ "$(cat /dev/shm/hf.rc)" = 0 ] && exit 0
+if grep -qiE "no space left on device|os error 28" /dev/shm/hf.log; then
+  echo "Model download failed: insufficient disk space" >&2; exit 28
+fi
+if grep -qiE "permission denied|os error 13" /dev/shm/hf.log; then
+  echo "Model download failed: permission denied writing to $d" >&2; exit 13
+fi
+set -- "$0" "$d"/.cache/huggingface/download/*.incomplete
+if [ -e "$2" ] || [ -z "$(ls -A "$d" 2>/dev/null | grep -v '^\.')" ]; then
+  echo "Model download failed and no complete local copy exists, not using offline mode" >&2; exit 7
+fi
+echo "hf download failed, retrying in offline mode with the complete local copy" >&2
+HF_HUB_OFFLINE=1 hf download "$0" --local-dir "$d"`
+
 const (
 	PercentageDivisor = 100.0
 )
