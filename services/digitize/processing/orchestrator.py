@@ -561,8 +561,15 @@ def process_documents(
 
     # Build task_id → path lookup from the rows already in conversion_tasks.
     tasks = db_manager.get_conversion_tasks_by_job_id(job_id)
-    # Align by insertion order: tasks were inserted in the same order as input_paths.
-    task_id_to_path: dict = {t.task_id: str(p) for t, p in zip(tasks, input_paths)}
+    # Match each task to its input file by name (cached_file is staging_dir/<filename>).
+    # Do not pair by position: a batch insert gives every row the same queued_at, so
+    # the DB's ORDER BY queued_at order is arbitrary and would mix up files and doc_ids.
+    path_by_name = {Path(p).name: str(p) for p in input_paths}
+    task_id_to_path: dict = {
+        t.task_id: path_by_name[Path(t.cached_file).name]
+        for t in tasks
+        if Path(t.cached_file).name in path_by_name
+    }
 
     # CHECK 1: abort before launching pipeline if cancellation was requested
     if job_id and db_manager.is_job_cancelled(job_id):

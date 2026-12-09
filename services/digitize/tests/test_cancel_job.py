@@ -618,7 +618,7 @@ def _make_task_stub(task_id: str, status: str, result_path: str = "conv.json",
     t.status = status
     t.result_path = result_path
     t.error = None
-    t.cached_file = f"/staging/{task_id}.pdf"
+    t.cached_file = "/staging/fake.pdf"
     t.started_at = started_at
     t.completed_at = completed_at
     return t
@@ -1173,6 +1173,57 @@ class TestOrchestratorHappyPath:
         assert any("fake.pdf" in k for k in pdf_stats)
         # cancel_tasks_for_job must never be called on a healthy run
         mock_db.cancel_tasks_for_job.assert_not_called()
+
+    def test_tasks_matched_to_paths_by_filename_not_db_order(self):
+        """A batch insert gives all rows the same queued_at, so the DB may return
+        tasks in any order.  Each task must still be processed with its own file."""
+        from digitize.processing.orchestrator import process_documents
+
+        task_a = _make_task_stub("t-a", "completed", result_path="a.json")
+        task_a.cached_file = "/staging/a.pdf"
+        task_b = _make_task_stub("t-b", "completed", result_path="b.json")
+        task_b.cached_file = "/staging/b.pdf"
+
+        mock_db = Mock()
+        # DB returns tasks in the opposite order to input_paths.
+        mock_db.get_conversion_tasks_by_job_id = Mock(return_value=[task_b, task_a])
+        mock_db.is_job_cancelled = Mock(return_value=False)
+        mock_db.cancel_tasks_for_job = Mock()
+        mock_db.get_conversion_task = Mock(side_effect=lambda tid: {"t-a": task_a, "t-b": task_b}[tid])
+
+        done: Future = Future()
+        done.set_result((None, None, None, None, None, None))  # processing "fails" -> stops pipeline
+
+        with (
+            patch("digitize.processing.orchestrator.db_manager", mock_db),
+            patch("digitize.processing.orchestrator.get_status_manager", return_value=Mock()),
+            patch("digitize.processing.orchestrator.ContextAwareThreadPoolExecutor") as mock_tpe,
+            patch("digitize.processing.orchestrator.time.sleep"),
+        ):
+            tpe_inst = MagicMock()
+            tpe_inst.__enter__ = Mock(return_value=tpe_inst)
+            tpe_inst.__exit__ = Mock(return_value=False)
+            tpe_inst.submit = Mock(return_value=done)
+            mock_tpe.return_value = tpe_inst
+
+            process_documents(
+                input_paths=["/in/a.pdf", "/in/b.pdf"],
+                out_path="/tmp/out",
+                llm_model="m", llm_endpoint="e",
+                emb_endpoint="emb",
+                max_tokens=512,
+                job_id="job-order",
+                doc_id_dict={"a.pdf": "doc-a", "b.pdf": "doc-b"},
+            )
+
+        # submit(fn, result_path, path, out_path, ..., doc_id=...)
+        submitted = {
+            c.args[1]: (c.args[2], c.kwargs["doc_id"]) for c in tpe_inst.submit.call_args_list
+        }
+        assert submitted == {
+            "a.json": ("/in/a.pdf", "doc-a"),
+            "b.json": ("/in/b.pdf", "doc-b"),
+        }
 
 
 # ===========================================================================
