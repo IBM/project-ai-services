@@ -636,6 +636,9 @@ const DeployedServicesTable = ({
               primaryButtonLabel="Delete"
               primaryButtonLoadingLabel="Deleting..."
               warningText="Deleting a service deployment permanently removes all associated components, including connected services, runtime metadata, and configurations, and cannot be undone."
+              showInfoNotification
+              infoNotificationTitle="Models will not be deleted."
+              infoNotificationSubtitle="Models used by this deployment are kept. To remove them, delete them from the Models page."
               onConfirmValueChange={(value) =>
                 dispatch({ type: "SHARED_SET_CONFIRM_VALUE", payload: value })
               }
