@@ -17,9 +17,11 @@ spec:
     - name: dev-kfd
       hostPath:
         path: /dev/kfd
+        type: CharDevice
     - name: dev-dri
       hostPath:
         path: /dev/dri
+        type: Directory
     - name: dshm
       emptyDir:
         medium: Memory
@@ -28,10 +30,6 @@ spec:
     - name: llm
       image: "{{ .Values.image }}"
       workingDir: /opt/vllm
-      securityContext:
-        privileged: true
-        seccompProfile:
-          type: Unconfined
       args:
         - --model
         - /models/{{ .Values.model }}
