@@ -156,3 +156,24 @@ func ToModelBase(row dbrepo.ModelRow, providers map[string]string, componentType
 		UpdatedAt:         row.UpdatedAt,
 	}
 }
+
+// ToServiceModelConnectorResp maps a database Connector row to its ServiceModelConnectorResp shape.
+func ToServiceModelConnectorResp(conn dbmodels.Connector, providers map[string]string, componentTypes map[string]types.ComponentType) types.ServiceModelConnectorResp {
+	componentTypeID, _ := conn.Metadata[catalogconstants.MetadataKeyComponentType].(string)
+
+	row := dbrepo.ModelRow{
+		DeploymentType: catalogconstants.DeploymentTypeRemote,
+		ComponentType:  componentTypeID,
+		Provider:       conn.Provider,
+	}
+
+	return types.ServiceModelConnectorResp{
+		ID:            conn.ID.String(),
+		Name:          conn.Name,
+		Type:          conn.Type,
+		ComponentType: componentTypeInfo(row, componentTypes),
+		Provider:      providerInfo(row, providers),
+		Status:        string(conn.Status),
+		Message:       conn.Message,
+	}
+}

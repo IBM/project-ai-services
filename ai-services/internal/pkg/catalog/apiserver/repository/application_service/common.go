@@ -342,6 +342,15 @@ func (s *ApplicationServiceBase) buildGetApplicationResponse(ctx context.Context
 
 // loadApplicationServices transforms service models to API response objects with components and model connectors.
 func (s *ApplicationServiceBase) loadApplicationServices(ctx context.Context, services []models.Service) ([]types.ApplicationService, error) {
+	allComponents, err := s.Provider.ListComponents()
+	if err != nil {
+		return nil, fmt.Errorf("failed to load component type metadata: %w", err)
+	}
+
+	modelCatalog := modelhelpers.New(s.Provider)
+	providers := modelCatalog.ProviderNames()
+	componentTypes := modelCatalog.ComponentTypeInfos()
+
 	appServices := []types.ApplicationService{}
 	for _, service := range services {
 		// Build application service response
@@ -368,12 +377,12 @@ func (s *ApplicationServiceBase) loadApplicationServices(ctx context.Context, se
 		}
 
 		// Load component details from dependencies
-		appService.Component, err = s.loadServiceComponents(ctx, serviceDependencies)
+		appService.Components, err = s.loadServiceComponents(ctx, serviceDependencies, allComponents)
 		if err != nil {
 			return nil, err
 		}
 
-		appService.Connectors, err = s.loadServicesConnector(ctx, serviceDependencies)
+		appService.Connectors, err = s.loadServiceConnectors(ctx, serviceDependencies, providers, componentTypes)
 		if err != nil {
 			return nil, err
 		}
@@ -384,7 +393,7 @@ func (s *ApplicationServiceBase) loadApplicationServices(ctx context.Context, se
 }
 
 // loadServiceComponents extracts component details from service dependencies.
-func (s *ApplicationServiceBase) loadServiceComponents(ctx context.Context, sd []models.ServiceDependency) ([]types.ServiceComponentResp, error) {
+func (s *ApplicationServiceBase) loadServiceComponents(ctx context.Context, sd []models.ServiceDependency, allComponents []types.Component) ([]types.ServiceComponentResp, error) {
 	components := []types.ServiceComponentResp{}
 	for _, dependency := range sd {
 		// Only process component-type dependencies
@@ -392,7 +401,7 @@ func (s *ApplicationServiceBase) loadServiceComponents(ctx context.Context, sd [
 			continue
 		}
 
-		resp, err := s.buildServiceComponentResp(ctx, dependency.DependencyID)
+		resp, err := s.buildServiceComponentResp(ctx, dependency.DependencyID, allComponents)
 		if err != nil {
 			return nil, err
 		}
@@ -407,7 +416,7 @@ func (s *ApplicationServiceBase) loadServiceComponents(ctx context.Context, sd [
 
 // buildServiceComponentResp builds the response object for a component dependency.
 // Returns nil (without error) when the component no longer exists.
-func (s *ApplicationServiceBase) buildServiceComponentResp(ctx context.Context, componentID uuid.UUID) (*types.ServiceComponentResp, error) {
+func (s *ApplicationServiceBase) buildServiceComponentResp(ctx context.Context, componentID uuid.UUID, allComponents []types.Component) (*types.ServiceComponentResp, error) {
 	// Fetch component details from database
 	component, err := s.ComponentRepo.GetByID(ctx, componentID)
 	if err != nil {
@@ -423,7 +432,7 @@ func (s *ApplicationServiceBase) buildServiceComponentResp(ctx context.Context, 
 		return nil, fmt.Errorf("failed to load component metadata for %s/%s: %w", component.Type, component.Provider, err)
 	}
 
-	componentType, err := s.resolveComponentType(component.Type, componentMetadata)
+	componentType, err := s.resolveComponentType(component.Type, componentMetadata, allComponents)
 	if err != nil {
 		return nil, err
 	}
@@ -448,7 +457,7 @@ func (s *ApplicationServiceBase) buildServiceComponentResp(ctx context.Context, 
 }
 
 // resolveComponentType returns the component type info with ID and display names populated.
-func (s *ApplicationServiceBase) resolveComponentType(typeID string, componentMetadata *types.Component) (types.ComponentType, error) {
+func (s *ApplicationServiceBase) resolveComponentType(typeID string, componentMetadata *types.Component, allComponents []types.Component) (types.ComponentType, error) {
 	var componentType types.ComponentType
 	if componentMetadata != nil {
 		componentType = componentMetadata.ComponentType
@@ -457,18 +466,14 @@ func (s *ApplicationServiceBase) resolveComponentType(typeID string, componentMe
 		componentType.ID = typeID
 	}
 	if componentType.Name == "" || componentType.ShortName == "" {
-		componentTypes, err := s.Provider.ListComponents()
-		if err != nil {
-			return componentType, fmt.Errorf("failed to load component type metadata: %w", err)
-		}
-		catalogmodels.SetComponentTypeNames(&componentType, componentTypes)
+		catalogmodels.SetComponentTypeNames(&componentType, allComponents)
 	}
 
 	return componentType, nil
 }
 
-// loadServicesConnector returns model connectors referenced by a service's dependencies.
-func (s *ApplicationServiceBase) loadServicesConnector(ctx context.Context, dependencies []models.ServiceDependency) ([]types.ServiceModelConnectorResp, error) {
+// loadServiceConnectors returns model connectors referenced by a service's dependencies.
+func (s *ApplicationServiceBase) loadServiceConnectors(ctx context.Context, dependencies []models.ServiceDependency, providers map[string]string, componentTypes map[string]types.ComponentType) ([]types.ServiceModelConnectorResp, error) {
 	connectorIDs := make([]uuid.UUID, 0, len(dependencies))
 	for _, dependency := range dependencies {
 		if dependency.DependencyType == models.DependencyTypeConnector {
@@ -481,61 +486,25 @@ func (s *ApplicationServiceBase) loadServicesConnector(ctx context.Context, depe
 		return connectors, nil
 	}
 	if s.ConnectorRepo == nil {
-		return nil, fmt.Errorf("connector repository is not configured")
+		return connectors, nil
 	}
 
-	connectorByID, err := s.ConnectorRepo.GetModelConnectorsByIDs(ctx, connectorIDs)
+	connectorByID, err := s.ConnectorRepo.GetByIDs(ctx, connectorIDs)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load model connectors: %w", err)
 	}
 
-	componentTypes, err := s.Provider.ListComponents()
-	if err != nil {
-		return nil, fmt.Errorf("failed to load component type metadata: %w", err)
-	}
-
-	providerNames := s.remoteModelProviderNames()
-
 	for _, id := range connectorIDs {
 		connector, ok := connectorByID[id]
-		if !ok {
+		if !ok || connector.Type != string(constants.ConnectorTypeModels) {
+			// Connectors not found in the DB or not of type models are intentionally skipped
+			logger.DebugfCtx(ctx, "Connector %s not found or is not of type models; skipping", id)
 			continue
 		}
-		connectors = append(connectors, buildConnectorResp(connector, componentTypes, providerNames))
+		connectors = append(connectors, modelhelpers.ToServiceModelConnectorResp(connector, providers, componentTypes))
 	}
 
 	return connectors, nil
-}
-
-// remoteModelProviderNames returns a map of remote model provider ID to display name.
-func (s *ApplicationServiceBase) remoteModelProviderNames() map[string]string {
-	providerNames := make(map[string]string)
-	for _, provider := range s.Provider.GetModelProviders(constants.DeploymentTypeRemote) {
-		providerNames[provider.ID] = provider.Name
-	}
-
-	return providerNames
-}
-
-// buildConnectorResp transforms a model connector to its API response object.
-func buildConnectorResp(connector dbrepo.ModelConnectorDetails, componentTypes []types.Component, providerNames map[string]string) types.ServiceModelConnectorResp {
-	componentType := types.ComponentType{ID: connector.ComponentType}
-	catalogmodels.SetComponentTypeNames(&componentType, componentTypes)
-
-	providerName, ok := providerNames[connector.Provider]
-	if !ok {
-		providerName = connector.Provider
-	}
-
-	return types.ServiceModelConnectorResp{
-		ID:            connector.ID.String(),
-		Name:          connector.Name,
-		Type:          connector.Type,
-		ComponentType: componentType,
-		Provider:      types.ProviderInfo{ID: connector.Provider, Name: providerName},
-		Status:        string(connector.Status),
-		Message:       connector.Message,
-	}
 }
 
 // filterComponentMetadata filters component parameters to exclude sensitive data.

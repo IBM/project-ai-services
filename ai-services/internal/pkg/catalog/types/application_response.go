@@ -38,7 +38,7 @@ type ApplicationService struct {
 	Message    string                      `json:"message"`
 	Endpoints  []map[string]any            `json:"endpoints,omitempty"`
 	Version    string                      `json:"version,omitempty"`
-	Component  []ServiceComponentResp      `json:"components,omitempty"`
+	Components []ServiceComponentResp      `json:"components,omitempty"`
 	Connectors []ServiceModelConnectorResp `json:"connectors,omitempty"`
 	CreatedAt  string                      `json:"created_at,omitempty"`
 	UpdatedAt  string                      `json:"updated_at,omitempty"`

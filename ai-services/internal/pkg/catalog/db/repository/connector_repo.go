@@ -11,7 +11,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/db/models"
 )
 
@@ -49,18 +48,6 @@ type ConnectorUpdateFields struct {
 	Message  string
 }
 
-// ModelConnectorDetails contains the API-safe fields needed to identify a model connector.
-// ComponentType is projected from metadata separately so credentials are never loaded.
-type ModelConnectorDetails struct {
-	ID            uuid.UUID
-	Name          string
-	Type          string
-	Provider      string
-	ComponentType string
-	Status        models.ConnectorStatus
-	Message       string
-}
-
 // ConnectorRepository defines the interface for connector data operations.
 type ConnectorRepository interface {
 	// Insert creates a new connector, populating the ID, CreatedAt, and UpdatedAt fields on success.
@@ -79,9 +66,6 @@ type ConnectorRepository interface {
 	// as a map keyed by connector ID. Connectors not found in the DB are simply absent from
 	// the map. Sensitive metadata is never included.
 	GetByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]models.Connector, error)
-	// GetModelConnectorsByIDs fetches API-safe model connector details by ID, including
-	// component_type from metadata without selecting credentials.
-	GetModelConnectorsByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]ModelConnectorDetails, error)
 	// List returns a page of connectors matching the optional filters.
 	// Sensitive metadata is never included in the returned structs.
 	List(ctx context.Context, filters *ConnectorFilters) ([]models.Connector, error)
@@ -263,13 +247,14 @@ func (r *connectorRepo) GetByID(ctx context.Context, id uuid.UUID, includeCreds 
 
 // GetByIDs fetches all connectors whose IDs are in ids in a single query.
 // Returns a map keyed by connector ID; IDs absent from the DB are simply not present.
-// Sensitive metadata is never selected.
+// Metadata is populated to support API mapping (e.g., retrieving component_type) but is
+// sanitized in-memory to ensure no sensitive datasource or model credentials can be returned.
 func (r *connectorRepo) GetByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]models.Connector, error) {
 	if len(ids) == 0 {
 		return make(map[uuid.UUID]models.Connector), nil
 	}
 
-	query := `SELECT ` + nonSensitiveColumns + ` FROM connectors WHERE id = ANY($1)`
+	query := `SELECT ` + allColumns + ` FROM connectors WHERE id = ANY($1)`
 
 	rows, err := r.pool.Query(ctx, query, ids)
 	if err != nil {
@@ -280,9 +265,18 @@ func (r *connectorRepo) GetByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid
 	result := make(map[uuid.UUID]models.Connector, len(ids))
 
 	for rows.Next() {
-		c, err := scanConnector(rows)
+		c, err := scanConnectorWithCreds(rows)
 		if err != nil {
 			return nil, err
+		}
+
+		// Sanitize Metadata in-memory to ensure no sensitive datasource or model credentials can be returned
+		if c.Metadata != nil {
+			compType := c.Metadata["component_type"]
+			c.Metadata = map[string]any{}
+			if compType != nil {
+				c.Metadata["component_type"] = compType
+			}
 		}
 
 		result[c.ID] = *c
@@ -290,55 +284,6 @@ func (r *connectorRepo) GetByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid
 
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("error iterating connectors by IDs: %w", err)
-	}
-
-	return result, nil
-}
-
-// GetModelConnectorsByIDs returns only model connectors and projects just their
-// component_type from metadata; credential fields are never selected.
-func (r *connectorRepo) GetModelConnectorsByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]ModelConnectorDetails, error) {
-	if len(ids) == 0 {
-		return make(map[uuid.UUID]ModelConnectorDetails), nil
-	}
-
-	query := `
-		SELECT id, name, type, provider,
-		       COALESCE(metadata->>'component_type', ''),
-		       status::text, message
-		FROM connectors
-		WHERE id = ANY($1) AND type = $2
-	`
-
-	rows, err := r.pool.Query(ctx, query, ids, constants.ConnectorTypeModels)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get model connectors by IDs: %w", err)
-	}
-	defer rows.Close()
-
-	result := make(map[uuid.UUID]ModelConnectorDetails, len(ids))
-	for rows.Next() {
-		var connector ModelConnectorDetails
-		var message sql.NullString
-		if err := rows.Scan(
-			&connector.ID,
-			&connector.Name,
-			&connector.Type,
-			&connector.Provider,
-			&connector.ComponentType,
-			&connector.Status,
-			&message,
-		); err != nil {
-			return nil, fmt.Errorf("failed to scan model connector: %w", err)
-		}
-		if message.Valid {
-			connector.Message = message.String
-		}
-
-		result[connector.ID] = connector
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("error iterating model connectors: %w", err)
 	}
 
 	return result, nil

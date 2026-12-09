@@ -7,8 +7,10 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/project-ai-services/ai-services/internal/pkg/catalog"
 	apimodels "github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/models"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/deployment"
+	modelhelpers "github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/models/helpers"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/db/models"
 	dbrepo "github.com/project-ai-services/ai-services/internal/pkg/catalog/db/repository"
@@ -181,7 +183,7 @@ func TestLoadServiceComponents(t *testing.T) {
 
 		got, err := s.loadServiceComponents(t.Context(), []models.ServiceDependency{
 			{DependencyID: connector, DependencyType: models.DependencyTypeConnector},
-		})
+		}, nil)
 
 		require.NoError(t, err)
 		assert.Empty(t, got)
@@ -192,7 +194,7 @@ func TestLoadServiceComponents(t *testing.T) {
 
 		got, err := s.loadServiceComponents(t.Context(), []models.ServiceDependency{
 			{DependencyID: uuid.New(), DependencyType: models.DependencyTypeComponent},
-		})
+		}, nil)
 
 		require.NoError(t, err)
 		assert.Empty(t, got)
@@ -204,7 +206,7 @@ func TestLoadServiceComponents(t *testing.T) {
 
 		_, err := s.loadServiceComponents(t.Context(), []models.ServiceDependency{
 			{DependencyID: uuid.New(), DependencyType: models.DependencyTypeComponent},
-		})
+		}, nil)
 
 		require.ErrorIs(t, err, boom)
 	})
@@ -216,7 +218,7 @@ func TestResolveComponentType(t *testing.T) {
 	t.Run("complete metadata is returned as is", func(t *testing.T) {
 		metadata := &types.Component{ComponentType: types.ComponentType{ID: "llm", Name: "LLM", ShortName: "LLM"}}
 
-		got, err := s.resolveComponentType("llm", metadata)
+		got, err := s.resolveComponentType("llm", metadata, nil)
 
 		require.NoError(t, err)
 		assert.Equal(t, metadata.ComponentType, got)
@@ -225,7 +227,7 @@ func TestResolveComponentType(t *testing.T) {
 	t.Run("a missing id falls back to the component's type", func(t *testing.T) {
 		metadata := &types.Component{ComponentType: types.ComponentType{Name: "Embedding", ShortName: "Emb"}}
 
-		got, err := s.resolveComponentType("embedding", metadata)
+		got, err := s.resolveComponentType("embedding", metadata, nil)
 
 		require.NoError(t, err)
 		assert.Equal(t, types.ComponentType{ID: "embedding", Name: "Embedding", ShortName: "Emb"}, got)
@@ -234,21 +236,23 @@ func TestResolveComponentType(t *testing.T) {
 
 func TestBuildConnectorResp(t *testing.T) {
 	id := uuid.New()
-	componentTypes := []types.Component{
-		{ComponentType: types.ComponentType{ID: "llm", Name: "Large Language Model", ShortName: "LLM"}},
+	connector := models.Connector{
+		ID:       id,
+		Name:     "my-model",
+		Type:     constants.ConnectorTypeModels,
+		Provider: "openai",
+		Status:   models.ConnectorStatusConnected,
+		Message:  "ok",
+		Metadata: map[string]any{
+			constants.MetadataKeyComponentType: "llm",
+		},
 	}
-	connector := dbrepo.ModelConnectorDetails{
-		ID:            id,
-		Name:          "my-model",
-		Type:          constants.ConnectorTypeModels,
-		Provider:      "openai",
-		ComponentType: "llm",
-		Status:        models.ConnectorStatus("ready"),
-		Message:       "ok",
+	componentTypes := map[string]types.ComponentType{
+		"llm": {ID: "llm", Name: "Large Language Model", ShortName: "LLM"},
 	}
 
 	t.Run("the provider display name is used when known", func(t *testing.T) {
-		got := buildConnectorResp(connector, componentTypes, map[string]string{"openai": "OpenAI"})
+		got := modelhelpers.ToServiceModelConnectorResp(connector, map[string]string{"remote/openai": "OpenAI"}, componentTypes)
 
 		assert.Equal(t, types.ServiceModelConnectorResp{
 			ID:            id.String(),
@@ -256,14 +260,219 @@ func TestBuildConnectorResp(t *testing.T) {
 			Type:          constants.ConnectorTypeModels,
 			ComponentType: types.ComponentType{ID: "llm", Name: "Large Language Model", ShortName: "LLM"},
 			Provider:      types.ProviderInfo{ID: "openai", Name: "OpenAI"},
-			Status:        "ready",
+			Status:        string(models.ConnectorStatusConnected),
 			Message:       "ok",
 		}, got)
 	})
 
 	t.Run("an unknown provider falls back to its id", func(t *testing.T) {
-		got := buildConnectorResp(connector, componentTypes, map[string]string{})
+		got := modelhelpers.ToServiceModelConnectorResp(connector, map[string]string{}, componentTypes)
 
 		assert.Equal(t, types.ProviderInfo{ID: "openai", Name: "openai"}, got.Provider)
 	})
+}
+
+type mockConnectorRepo struct {
+	dbrepo.ConnectorRepository
+	getByIDsFunc func(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]models.Connector, error)
+}
+
+func (m *mockConnectorRepo) GetByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]models.Connector, error) {
+	if m.getByIDsFunc != nil {
+		return m.getByIDsFunc(ctx, ids)
+	}
+	return nil, nil
+}
+
+func TestLoadServiceConnectors(t *testing.T) {
+	provider, err := catalog.NewCatalogProvider(nil)
+	require.NoError(t, err)
+
+	providers := map[string]string{"remote/openai": "OpenAI"}
+	componentTypes := map[string]types.ComponentType{
+		"llm": {ID: "llm", Name: "Large Language Model", ShortName: "LLM"},
+	}
+
+	t.Run("no connector IDs (empty dependencies)", func(t *testing.T) {
+		s := &ApplicationServiceBase{Provider: provider}
+		got, err := s.loadServiceConnectors(t.Context(), []models.ServiceDependency{}, providers, componentTypes)
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	})
+
+	t.Run("no connector IDs (only component dependencies)", func(t *testing.T) {
+		s := &ApplicationServiceBase{Provider: provider}
+		got, err := s.loadServiceConnectors(t.Context(), []models.ServiceDependency{
+			{DependencyID: uuid.New(), DependencyType: models.DependencyTypeComponent},
+		}, providers, componentTypes)
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	})
+
+	t.Run("a missing connector / connector repo is nil", func(t *testing.T) {
+		s := &ApplicationServiceBase{Provider: provider, ConnectorRepo: nil}
+		got, err := s.loadServiceConnectors(t.Context(), []models.ServiceDependency{
+			{DependencyID: uuid.New(), DependencyType: models.DependencyTypeConnector},
+		}, providers, componentTypes)
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	})
+
+	t.Run("lookup success", func(t *testing.T) {
+		id := uuid.New()
+		mockRepo := &mockConnectorRepo{
+			getByIDsFunc: func(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]models.Connector, error) {
+				return map[uuid.UUID]models.Connector{
+					id: {
+						ID:       id,
+						Type:     constants.ConnectorTypeModels,
+						Name:     "openai-connector",
+						Provider: "openai",
+						Status:   models.ConnectorStatusConnected,
+						Message:  "ok",
+						Metadata: map[string]any{
+							constants.MetadataKeyComponentType: "llm",
+						},
+					},
+				}, nil
+			},
+		}
+
+		s := &ApplicationServiceBase{Provider: provider, ConnectorRepo: mockRepo}
+		got, err := s.loadServiceConnectors(t.Context(), []models.ServiceDependency{
+			{DependencyID: id, DependencyType: models.DependencyTypeConnector},
+		}, providers, componentTypes)
+
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.Equal(t, types.ServiceModelConnectorResp{
+			ID:            id.String(),
+			Name:          "openai-connector",
+			Type:          constants.ConnectorTypeModels,
+			ComponentType: types.ComponentType{ID: "llm", Name: "Large Language Model", ShortName: "LLM"},
+			Provider:      types.ProviderInfo{ID: "openai", Name: "OpenAI"},
+			Status:        "connected",
+			Message:       "ok",
+		}, got[0])
+	})
+
+	t.Run("connector missing from database (skipped)", func(t *testing.T) {
+		mockRepo := &mockConnectorRepo{
+			getByIDsFunc: func(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]models.Connector, error) {
+				return map[uuid.UUID]models.Connector{}, nil
+			},
+		}
+
+		s := &ApplicationServiceBase{Provider: provider, ConnectorRepo: mockRepo}
+		got, err := s.loadServiceConnectors(t.Context(), []models.ServiceDependency{
+			{DependencyID: uuid.New(), DependencyType: models.DependencyTypeConnector},
+		}, providers, componentTypes)
+
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	})
+
+	t.Run("connector of wrong type is skipped", func(t *testing.T) {
+		id := uuid.New()
+		mockRepo := &mockConnectorRepo{
+			getByIDsFunc: func(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]models.Connector, error) {
+				return map[uuid.UUID]models.Connector{
+					id: {
+						ID:       id,
+						Type:     "datasource", // not "models"
+						Name:     "datasource-connector",
+						Provider: "opensearch",
+						Status:   models.ConnectorStatusConnected,
+					},
+				}, nil
+			},
+		}
+
+		s := &ApplicationServiceBase{Provider: provider, ConnectorRepo: mockRepo}
+		got, err := s.loadServiceConnectors(t.Context(), []models.ServiceDependency{
+			{DependencyID: id, DependencyType: models.DependencyTypeConnector},
+		}, providers, componentTypes)
+
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	})
+
+	t.Run("database error is returned", func(t *testing.T) {
+		boom := errors.New("database lookup failed")
+		mockRepo := &mockConnectorRepo{
+			getByIDsFunc: func(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]models.Connector, error) {
+				return nil, boom
+			},
+		}
+
+		s := &ApplicationServiceBase{Provider: provider, ConnectorRepo: mockRepo}
+		_, err := s.loadServiceConnectors(t.Context(), []models.ServiceDependency{
+			{DependencyID: uuid.New(), DependencyType: models.DependencyTypeConnector},
+		}, providers, componentTypes)
+
+		require.ErrorIs(t, err, boom)
+	})
+}
+
+func TestLoadApplicationServices(t *testing.T) {
+	provider, err := catalog.NewCatalogProvider(nil)
+	require.NoError(t, err)
+
+	svcID := uuid.New()
+	connID := uuid.New()
+
+	depRepo := &dependenciesByService{
+		deps: map[uuid.UUID][]models.ServiceDependency{
+			svcID: {
+				{ServiceID: svcID, DependencyID: connID, DependencyType: models.DependencyTypeConnector},
+			},
+		},
+	}
+
+	connectorRepo := &mockConnectorRepo{
+		getByIDsFunc: func(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]models.Connector, error) {
+			return map[uuid.UUID]models.Connector{
+				connID: {
+					ID:       connID,
+					Type:     constants.ConnectorTypeModels,
+					Name:     "my-model-connector",
+					Provider: "openai",
+					Status:   models.ConnectorStatusConnected,
+					Message:  "ok",
+					Metadata: map[string]any{
+						constants.MetadataKeyComponentType: "llm",
+					},
+				},
+			}, nil
+		},
+	}
+
+	compRepo := &componentsByID{components: map[uuid.UUID]*models.Component{}}
+
+	s := &ApplicationServiceBase{
+		Provider:              provider,
+		ServiceDependencyRepo: depRepo,
+		ConnectorRepo:         connectorRepo,
+		ComponentRepo:         compRepo,
+	}
+
+	services := []models.Service{
+		{
+			ID:        svcID,
+			CatalogID: "forecast",
+			Status:    models.ServiceStatusRunning,
+			Version:   "v1",
+		},
+	}
+
+	got, err := s.loadApplicationServices(t.Context(), services)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+
+	appSvc := got[0]
+	assert.Equal(t, svcID.String(), appSvc.ID)
+	assert.Equal(t, "forecast", appSvc.CatalogID)
+	require.Len(t, appSvc.Connectors, 1)
+	assert.Equal(t, "my-model-connector", appSvc.Connectors[0].Name)
+	assert.Equal(t, "connected", appSvc.Connectors[0].Status)
 }
