@@ -17,6 +17,7 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/db/models"
 	dbrepo "github.com/project-ai-services/ai-services/internal/pkg/catalog/db/repository"
+	catalogmodels "github.com/project-ai-services/ai-services/internal/pkg/catalog/models"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	catalogutils "github.com/project-ai-services/ai-services/internal/pkg/catalog/utils"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/validators"
@@ -95,6 +96,7 @@ type ApplicationServiceBase struct {
 	AppRepo               dbrepo.ApplicationRepository
 	ServiceRepo           dbrepo.ServiceRepository
 	ComponentRepo         dbrepo.ComponentRepository
+	ConnectorRepo         dbrepo.ConnectorRepository
 	ServiceDependencyRepo dbrepo.ServiceDependencyRepository
 	Provider              *catalog.CatalogProvider
 	DeploymentPlanner     *deployment.DeploymentPlanner
@@ -338,8 +340,17 @@ func (s *ApplicationServiceBase) buildGetApplicationResponse(ctx context.Context
 	return appresponse, nil
 }
 
-// loadApplicationServices transforms service models to API response objects with components.
+// loadApplicationServices transforms service models to API response objects with components and model connectors.
 func (s *ApplicationServiceBase) loadApplicationServices(ctx context.Context, services []models.Service) ([]types.ApplicationService, error) {
+	allComponents, err := s.Provider.ListComponents()
+	if err != nil {
+		return nil, fmt.Errorf("failed to load component type metadata: %w", err)
+	}
+
+	modelCatalog := modelhelpers.New(s.Provider)
+	providers := modelCatalog.ProviderNames()
+	componentTypes := modelCatalog.ComponentTypeInfos()
+
 	appServices := []types.ApplicationService{}
 	for _, service := range services {
 		// Build application service response
@@ -366,7 +377,12 @@ func (s *ApplicationServiceBase) loadApplicationServices(ctx context.Context, se
 		}
 
 		// Load component details from dependencies
-		appService.Component, err = s.loadServiceComponents(ctx, serviceDependencies)
+		appService.Components, err = s.loadServiceComponents(ctx, serviceDependencies, allComponents)
+		if err != nil {
+			return nil, err
+		}
+
+		appService.Connectors, err = s.loadServiceConnectors(ctx, serviceDependencies, providers, componentTypes)
 		if err != nil {
 			return nil, err
 		}
@@ -377,48 +393,120 @@ func (s *ApplicationServiceBase) loadApplicationServices(ctx context.Context, se
 }
 
 // loadServiceComponents extracts component details from service dependencies.
-func (s *ApplicationServiceBase) loadServiceComponents(ctx context.Context, sd []models.ServiceDependency) ([]types.ServiceComponentResp, error) {
+func (s *ApplicationServiceBase) loadServiceComponents(ctx context.Context, sd []models.ServiceDependency, allComponents []types.Component) ([]types.ServiceComponentResp, error) {
 	components := []types.ServiceComponentResp{}
 	for _, dependency := range sd {
 		// Only process component-type dependencies
-		if dependency.DependencyType == models.DependencyTypeComponent {
-			// Fetch component details from database
-			component, err := s.ComponentRepo.GetByID(ctx, dependency.DependencyID)
-			if err != nil {
-				return nil, fmt.Errorf("failed to get component: %w", err)
-			}
-			if component == nil {
-				continue
-			}
-
-			// Get provider name from catalog metadata using existing LoadComponent helper
-			componentMetadata, err := s.Provider.LoadComponent(component.Type, component.Provider)
-			if err != nil {
-				return nil, fmt.Errorf("failed to load component metadata for %s/%s: %w", component.Type, component.Provider, err)
-			}
-
-			providerName := component.Provider // Default to provider ID
-			if componentMetadata != nil && componentMetadata.Name != "" {
-				providerName = componentMetadata.Name
-			}
-
-			// Transform to response object
-			temp := types.ServiceComponentResp{
-				ID:   component.ID.String(),
-				Type: component.Type,
-				Provider: types.ProviderInfo{
-					ID:   component.Provider,
-					Name: providerName,
-				},
-				Status:   string(component.Status),
-				Message:  component.Message,
-				Metadata: component.Metadata,
-			}
-			components = append(components, temp)
+		if dependency.DependencyType != models.DependencyTypeComponent {
+			continue
 		}
+
+		resp, err := s.buildServiceComponentResp(ctx, dependency.DependencyID, allComponents)
+		if err != nil {
+			return nil, err
+		}
+		if resp == nil {
+			continue
+		}
+		components = append(components, *resp)
 	}
 
 	return components, nil
+}
+
+// buildServiceComponentResp builds the response object for a component dependency.
+// Returns nil (without error) when the component no longer exists.
+func (s *ApplicationServiceBase) buildServiceComponentResp(ctx context.Context, componentID uuid.UUID, allComponents []types.Component) (*types.ServiceComponentResp, error) {
+	// Fetch component details from database
+	component, err := s.ComponentRepo.GetByID(ctx, componentID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get component: %w", err)
+	}
+	if component == nil {
+		return nil, nil
+	}
+
+	// Get provider name from catalog metadata using existing LoadComponent helper
+	componentMetadata, err := s.Provider.LoadComponent(component.Type, component.Provider)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load component metadata for %s/%s: %w", component.Type, component.Provider, err)
+	}
+
+	componentType, err := s.resolveComponentType(component.Type, componentMetadata, allComponents)
+	if err != nil {
+		return nil, err
+	}
+
+	providerName := component.Provider // Default to provider ID
+	if componentMetadata != nil && componentMetadata.Name != "" {
+		providerName = componentMetadata.Name
+	}
+
+	return &types.ServiceComponentResp{
+		ID:            component.ID.String(),
+		Name:          component.Name,
+		Type:          component.Type,
+		ComponentType: componentType,
+		Provider: types.ProviderInfo{
+			ID:   component.Provider,
+			Name: providerName,
+		},
+		Status:   string(component.Status),
+		Message:  component.Message,
+		Metadata: component.Metadata,
+	}, nil
+}
+
+// resolveComponentType returns the component type info with ID and display names populated.
+func (s *ApplicationServiceBase) resolveComponentType(typeID string, componentMetadata *types.Component, allComponents []types.Component) (types.ComponentType, error) {
+	var componentType types.ComponentType
+	if componentMetadata != nil {
+		componentType = componentMetadata.ComponentType
+	}
+	if componentType.ID == "" {
+		componentType.ID = typeID
+	}
+	if componentType.Name == "" || componentType.ShortName == "" {
+		catalogmodels.SetComponentTypeNames(&componentType, allComponents)
+	}
+
+	return componentType, nil
+}
+
+// loadServiceConnectors returns model connectors referenced by a service's dependencies.
+func (s *ApplicationServiceBase) loadServiceConnectors(ctx context.Context, dependencies []models.ServiceDependency, providers map[string]string, componentTypes map[string]types.ComponentType) ([]types.ServiceComponentResp, error) {
+	connectorIDs := make([]uuid.UUID, 0, len(dependencies))
+	for _, dependency := range dependencies {
+		if dependency.DependencyType == models.DependencyTypeConnector {
+			connectorIDs = append(connectorIDs, dependency.DependencyID)
+		}
+	}
+
+	connectors := make([]types.ServiceComponentResp, 0, len(connectorIDs))
+	if len(connectorIDs) == 0 {
+		return connectors, nil
+	}
+	if s.ConnectorRepo == nil {
+		return connectors, nil
+	}
+
+	connectorByID, err := s.ConnectorRepo.GetByIDs(ctx, connectorIDs)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load model connectors: %w", err)
+	}
+
+	for _, id := range connectorIDs {
+		connector, ok := connectorByID[id]
+		if !ok || connector.Type != string(constants.ConnectorTypeModels) {
+			// Connectors not found in the DB or not of type models are intentionally skipped
+			logger.DebugfCtx(ctx, "Connector %s not found or is not of type models; skipping", id)
+
+			continue
+		}
+		connectors = append(connectors, modelhelpers.ToServiceConnectorResp(connector, providers, componentTypes))
+	}
+
+	return connectors, nil
 }
 
 // filterComponentMetadata filters component parameters to exclude sensitive data.

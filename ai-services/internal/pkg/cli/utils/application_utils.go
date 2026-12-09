@@ -59,7 +59,7 @@ func GetAppDetailsWithComponents(ctx context.Context, appName string) (*types.Ap
 func GetComponentID(appDetails *types.Application, target string) (string, error) {
 	// Search through services and their components
 	for _, service := range appDetails.Services {
-		for _, component := range service.Component {
+		for _, component := range service.Components {
 			if component.Provider.ID == target {
 				return component.ID, nil
 			}
