@@ -1,154 +1,447 @@
 - id: ibm-granite/granite-3.3-8b-instruct
   name: Granite 3.3 8B Instruct
-  description: "An 8b-parameter instruction-tuned LLM for reasoning, summarization, and tool-use."
+  description: "An 8B-parameter instruction-tuned LLM used for natural language understanding and generation tasks across chat, reasoning, and document analysis. Trained on 12 trillion tokens of curated enterprise datasets, it delivers stable, predictable performance across classification, question answering, and text condensation with broad hardware and remote endpoint support."
   license: Apache-2.0
   certified_by: IBM
   component_type: llm
   about:
-    - title: "Model strengths"
+    - title: "Platform Services & Workflow Integration"
       sections:
-        - title: "Strengths"
+        - title: "Services"
+          layout: full
           values:
-            - Reliable instruction-following
-            - Natural conversation and dialogue
-            - Strong reasoning and tool calling
-            - Enterprise-grade accuracy
-    - title: "Supported languages"
+            - "Extract information: Compatible — General entity extraction from emails and invoices."
+            - "Summarize: Compatible — Concise long-form content summarization."
+            - "Question and answer: Compatible — Automated customer support and internal Q&A."
+            - "Translate: Compatible — Paragraph-level text translation."
+            - "Digitize documents: Compatible — Post-OCR text formatting."
+            - "Redact: Compatible — PII identification."
+            - "Find similar items: Incompatible — Requires dense embedding model."
+
+    - title: "Capabilities"
       sections:
-        - title: "Languages"
+        - title: "Primary Supported Tasks"
           values:
-            - English
-            - Spanish
-            - French
-            - German
-            - Portuguese
-            - Italian
-            - Japanese
-            - Korean
-            - Chinese
-            - Arabic
+            - Text Summarization
+            - Entity Classification
+            - Conversational Chat
+            - Document Q&A
+        - title: "Supported Natural Languages"
+          layout: column
+          value: "12 core languages."
+
+    - title: "Parameters and Limits"
+      sections:
+        - title: "Context Window (context_window)"
+          value: "131,072 tokens (128k)"
+        - title: "Max Completion Tokens (max_completion_tokens)"
+          value: "16,384 tokens"
+        - title: "Parameter Count"
+          value: "8 Billion"
+        - title: "Precision"
+          value: "BF16 / FP16"
+
+    - title: "Concurrency & Performance SLA"
+      sections:
+        - title: "Base Serving Profile (5 Concurrent Users)"
+          values:
+            - "Rated Concurrency: 5 active streams"
+            - "TTFT: < 450 ms"
+            - "Generation Speed: 35–45 tokens/sec"
+            - "SLA: < 4.2s"
+        - title: "High-Density Serving Profile (15 Concurrent Users)"
+          values:
+            - "Rated Concurrency: 15 active streams"
+            - "TTFT: < 950 ms"
+            - "Generation Speed: 18–25 tokens/sec"
+            - "SLA: < 7.0s"
+
+    - title: "Hardware compatibility"
+      sections:
+        - title: "IBM Power10 / Power11 On-Chip (MMA)"
+          value: "Supported"
+        - title: "IBM Spyre™ for Power"
+          value: "Supported"
+        - title: "AMD Instinct MI350P"
+          value: "Supported"
+        - title: "IBM watsonx.ai (Remote)"
+          value: "Supported (ibm/granite-3-3-8b-instruct)"
+
+    - title: "Governance, Security & Licensing"
+      sections:
+        - title: "License"
+          value: "Apache 2.0"
+        - title: "Validation"
+          value: "Validated by IBM"
+
+    - title: "Technical Assets & Integration"
+      sections:
+        - title: "Model Registry ID"
+          layout: full
+          value: "ibm-granite/granite-3.3-8b-instruct"
+        - title: "Inference Protocol"
+          layout: full
+          value: "OpenAI Chat Completions API (POST /v1/chat/completions)"
+        - title: "Links & Resources"
+          layout: full
+          links:
+            - label: "View Model Card & Evaluation Benchmarks"
+              url: "https://example.com/granite-3.3-8b-instruct/model-card"
+            - label: "API Schema & Endpoint Documentation"
+              url: "https://example.com/granite-3.3-8b-instruct/api-docs"
 
 - id: ibm-granite/granite-4.1-8b
   name: Granite 4.1 8B
-  description: "An 8b-parameter instruction-tuned LLM used for natural language understanding and generation tasks."
+  description: "The full-precision 8B-parameter model from the Granite 4.1 series, delivering high-fidelity instruction following and complex reasoning on CPU. Trained by IBM Research on curated enterprise domains, it serves as the baseline reference model for high-accuracy text extraction, complex multi-step summarization, and fine-tuning workflows where unquantized 16-bit weight representation is required."
   license: Apache-2.0
   certified_by: IBM
   component_type: llm
   about:
-    - title: "Model strengths"
+    - title: "Platform Services & Workflow Integration"
       sections:
-        - title: "Strengths"
+        - title: "Services"
+          layout: full
           values:
-            - Reliable instruction-following
-            - Natural conversation and dialogue
-            - Strong reasoning and tool calling
-            - Enterprise-grade accuracy
-    - title: "Supported languages"
+            - "Extract information: Compatible (Default 16-bit) — High-fidelity entity extraction and complex JSON schema population."
+            - "Summarize: Compatible (Default 16-bit) — High-precision long-form document condensation."
+            - "Question and answer: Compatible — Primary conversational reasoning engine."
+            - "Translate: Compatible — Accurate multilingual document and paragraph translation."
+            - "Digitize documents: Compatible — Post-OCR structured markdown formatting."
+            - "Redact: Compatible — Context-aware PII detection and structured redaction."
+            - "Find similar items: Incompatible — Requires dense embedding model."
+        - title: "Business workflows"
+          layout: full
+          values:
+            - "Mission-critical document compliance extraction requiring unquantized precision."
+            - "Highly detailed legal contract summarization and clause comparison."
+
+    - title: "Capabilities"
       sections:
-        - title: "Languages"
+        - title: "Primary Supported Tasks"
           values:
-            - English
-            - Spanish
-            - French
-            - German
-            - Portuguese
-            - Italian
-            - Japanese
-            - Korean
-            - Chinese
-            - Arabic
+            - Instruction Following
+            - Text Summarization
+            - JSON Data Extraction
+            - Complex Document QA
+            - Translation
+        - title: "Key Architectural Strengths"
+          values:
+            - Full-precision 16-bit fidelity
+            - optimal execution on multi-core Power10 CPU configurations
+        - title: "Supported Natural Languages"
+          layout: full
+          value: "12 core languages (English, German, Spanish, French, Japanese, Portuguese, Arabic, Czech, Italian, Korean, Dutch, Chinese)."
+
+    - title: "Parameters and Limits"
+      sections:
+        - title: "Context Window (context_window)"
+          value: "131,072 tokens (128k)"
+        - title: "Max Completion Tokens (max_completion_tokens)"
+          value: "16,384 tokens"
+        - title: "Parameter Count"
+          value: "8 Billion Dense Parameters"
+        - title: "Precision / Format"
+          value: "FP16 / BF16 (Full Precision)"
+
+    - title: "Concurrency & Performance SLA"
+      sections:
+        - title: "Base Serving Profile (5 Concurrent Users)"
+          values:
+            - "Rated Concurrency: 5 active streams"
+            - "Time to First Token (TTFT): < 420 ms"
+            - "Generation Speed: 38–50 tokens/sec per user stream"
+            - "End-to-End SLA (150-token response): < 3.8 seconds"
+        - title: "High-Density Serving Profile (15 Concurrent Users)"
+          values:
+            - "Rated Concurrency: 15 active streams"
+            - "Time to First Token (TTFT): < 880 ms"
+            - "Generation Speed: 20–30 tokens/sec per user stream"
+            - "End-to-End SLA (150-token response): < 6.5 seconds"
+
+    - title: "Hardware compatibility"
+      sections:
+        - title: "IBM Power10 / Power11 On-Chip (MMA)"
+          value: "Supported (Optimal CPU execution)"
+        - title: "IBM Spyre™ for Power"
+          value: "Supported"
+        - title: "AMD Instinct MI350P"
+          value: "Supported"
+        - title: "IBM watsonx.ai (Remote)"
+          value: "Supported"
+
+    - title: "Governance, Security & Licensing"
+      sections:
+        - title: "License"
+          value: "Apache 2.0"
+        - title: "Validation"
+          value: "Validated by IBM"
+
+    - title: "Technical Assets & Integration"
+      sections:
+        - title: "Model Registry ID"
+          layout: full
+          value: "ibm-granite/granite-4.1-8b"
+        - title: "Inference Protocol"
+          layout: full
+          value: "OpenAI Chat Completions API (POST /v1/chat/completions)"
+        - title: "Links & Resources"
+          layout: full
+          links:
+            - label: "View Model Card & Evaluation Benchmarks"
+              url: "https://example.com/granite-4.1-8b/model-card"
+            - label: "API Schema & Endpoint Documentation"
+              url: "https://example.com/granite-4.1-8b/api-docs"
 
 - id: ibm-granite/granite-4.1-8b-fp8
   name: Granite 4.1 8B FP8
-  description: "An 8b-parameter instruction-tuned LLM used for natural language understanding and generation tasks."
+  description: "An FP8-quantized variant of the Granite 4.1 8B model offering reduced memory footprint and faster inference while preserving accuracy. Validated for high-throughput inferencing on IBM Spyre and on-chip Power10/11 Matrix Math Accelerators (MMA). By leveraging native 8-bit floating point precision, this dense 8-billion parameter instruction-tuned model reduces memory consumption by 50% compared to FP16, delivering high token throughput for low-latency enterprise summarization, structured extraction, and automated workflow pipelines."
   license: Apache-2.0
   certified_by: IBM
   component_type: llm
   about:
-    - title: "Model strengths"
+    - title: "Platform Services & Workflow Integration"
       sections:
-        - title: "Strengths"
+        - title: "Services"
+          layout: full
           values:
-            - Reliable instruction-following
-            - Natural conversation and dialogue
-            - Strong reasoning and tool calling
-            - Enterprise-grade accuracy
-    - title: "Supported languages"
+            - "Extract information: Compatible (Recommended) — Parses unstructured text into user-supplied JSON schemas (emails, invoices, contracts)."
+            - "Summarize: Compatible (Recommended) — Condenses long-form content into concise, accurate summaries."
+            - "Question and answer: Compatible (Recommended) — Context-aware responses for knowledge base Q&A and digital assistants."
+            - "Translate: Compatible — Synchronous and asynchronous token-aware multilingual translation."
+            - "Digitize documents: Compatible — Post-OCR text formatting, section abstracting, and markdown conversion."
+            - "Redact: Compatible — Contextual detection and structured extraction of sensitive PII entities."
+            - "Find similar items: Incompatible — Requires dense embedding model (use Granite Embedding 278M)."
+        - title: "Business workflows"
+          layout: full
+          values:
+            - "Ingesting multi-page commercial contracts, parsing contractual clauses, and populating enterprise JSON schemas."
+            - "High-throughput summarization of customer service communications and financial disclosures."
+            - "Context-aware natural language question answering over internal corporate document repositories."
+
+    - title: "Capabilities"
       sections:
-        - title: "Languages"
+        - title: "Primary Supported Tasks"
           values:
-            - English
-            - Spanish
-            - French
-            - German
-            - Portuguese
-            - Italian
-            - Japanese
-            - Korean
-            - Chinese
-            - Arabic
+            - Text Summarization
+            - Entity & Key-Value Extraction
+            - Structured JSON Generation
+            - Question Answering
+            - Language Translation
+            - Instruction Following
+            - Tool Calling
+        - title: "Key Architectural Strengths"
+          values:
+            - Native FP8 optimization for IBM Spyre
+            - enterprise-curated pre-training with zero IP infringement
+            - high token generation efficiency per watt
+        - title: "Supported Natural Languages"
+          layout: full
+          value: "English, German, Spanish, French, Japanese, Portuguese, Arabic, Czech, Italian, Korean, Dutch, Chinese (12 core enterprise languages; extensible via tuning)."
+
+    - title: "Parameters and Limits"
+      sections:
+        - title: "Context Window (context_window)"
+          value: "131,072 tokens (128k input + output tokens)"
+        - title: "Max Completion Tokens (max_completion_tokens)"
+          value: "16,384 tokens (Maximum output tokens generated per request)"
+        - title: "Parameter Count"
+          value: "8 Billion Dense Parameters"
+        - title: "Precision / Format"
+          value: "FP8 (8-bit floating point)"
+        - title: "API Request Protocol"
+          value: "OpenAI Chat Completions compatible (POST /v1/chat/completions)"
+
+    - title: "Concurrency & Performance SLA"
+      sections:
+        - title: "Base Serving Profile (5 Concurrent Users)"
+          values:
+            - "Rated Concurrency: 5 active parallel streams"
+            - "Time to First Token (TTFT): < 350 ms"
+            - "Generation Speed: 45–60 tokens/sec per user stream"
+            - "Aggregate Model Throughput: ~250 tokens/sec"
+            - "End-to-End SLA (150-token response): < 3.2 seconds"
+        - title: "High-Density Serving Profile (20 Concurrent Users)"
+          values:
+            - "Rated Concurrency: 20 active parallel streams"
+            - "Time to First Token (TTFT): < 750 ms"
+            - "Generation Speed: 25–35 tokens/sec per user stream"
+            - "Aggregate Model Throughput: ~550 tokens/sec"
+            - "End-to-End SLA (150-token response): < 5.5 seconds"
+
+    - title: "Hardware compatibility"
+      sections:
+        - title: "IBM Power10 / Power11 On-Chip (MMA)"
+          value: "Supported (Native CPU inferencing without dedicated GPU)"
+        - title: "IBM Spyre™ for Power"
+          value: "Optimized (Recommended deployment for high concurrent stream density)"
+        - title: "AMD Instinct MI350P"
+          value: "Supported"
+        - title: "IBM watsonx.ai (Remote)"
+          value: "Supported"
+
+    - title: "Governance, Security & Licensing"
+      sections:
+        - title: "License"
+          value: "Apache 2.0 (Open source, unrestricted enterprise commercial use)"
+        - title: "Validation"
+          value: "Validated by IBM"
+
+    - title: "Technical Assets & Integration"
+      sections:
+        - title: "Model Registry ID"
+          layout: full
+          value: "ibm-granite/granite-4.1-8b-fp8"
+        - title: "Inference Protocol"
+          layout: full
+          values:
+            - "OpenAI Chat Completions API (POST /v1/chat/completions)"
+            - "watsonx REST API"
+        - title: "Links & Resources"
+          layout: full
+          links:
+            - label: "View Model Card & Evaluation Benchmarks"
+              url: "https://example.com/granite-4.1-8b-fp8/model-card"
+            - label: "API Schema & Endpoint Documentation"
+              url: "https://example.com/granite-4.1-8b-fp8/api-docs"
 
 - id: mistralai/Mistral-Small-3.2-24B-Instruct-2506
-  name: Mistral Small 3.2 24B Instruct
-  description: "A 24b-parameter instruction-tuned LLM used for natural language understanding and generation tasks."
+  name: Mistral Small 3.2 24B Instruct 2506
+  description: "A 24-billion parameter dense foundation model optimized for strict instruction following, elimination of repetition errors, and deterministic function calling."
   license: Apache-2.0
   certified_by: Mistral AI
   component_type: llm
   about:
-    - title: "Model strengths"
+    - title: "Platform Services & Workflow Integration"
       sections:
-        - title: "Strengths"
-          values:
-            - Reliable instruction-following
-            - Natural conversation and dialogue
-            - Strong reasoning and function calling
-            - Robust long-context understanding
-    - title: "Supported languages"
+        - title: "Services"
+          value: "TBD (In Planning / Roadmap Release)"
+
+    - title: "Capabilities"
       sections:
-        - title: "Languages"
+        - title: "Primary Supported Tasks"
+          layout: full
           values:
-            - English
-            - Spanish
-            - French
-            - German
-            - Portuguese
-            - Italian
-            - Japanese
-            - Korean
-            - Chinese
-            - Arabic
-            - And more
+            - Strict Instruction Following
+            - Function Calling
+            - Structured Output Generation
+
+    - title: "Parameters and Limits"
+      sections:
+        - title: "Context Window (context_window)"
+          value: "32,768 tokens"
+        - title: "Max Completion Tokens"
+          value: "4,096"
+        - title: "Parameters"
+          value: "24 Billion (BF16 / FP8)"
+
+    - title: "Concurrency & Performance SLA"
+      sections:
+        - title: "Base Serving Profile"
+          layout: full
+          values:
+            - "Rated Concurrency: 15 active streams"
+            - "TTFT: < 420 ms"
+            - "Generation Speed: 35–50 tokens/sec"
+
+    - title: "Hardware compatibility"
+      sections:
+        - title: "IBM Power10/11 MMA"
+          value: "Supported"
+        - title: "IBM Spyre™"
+          value: "Supported"
+        - title: "AMD MI350P"
+          value: "Supported"
+        - title: "IBM watsonx.ai"
+          value: "Supported"
+
+    - title: "Governance, Security & Licensing"
+      sections:
+        - title: "License"
+          value: "Apache 2.0"
+        - title: "Validation"
+          value: "Validated by IBM"
+
+    - title: "Technical Assets & Integration"
+      sections:
+        - title: "Registry ID"
+          layout: full
+          value: "mistralai/Mistral-Small-3.2-24B-Instruct-2506"
+        - title: "Links & Resources"
+          layout: full
+          links:
+            - label: "View Model Card & Evaluation Benchmarks"
+              url: "https://example.com/mistral-small-3.2-24b-instruct-2506/model-card"
+            - label: "API Schema & Endpoint Documentation"
+              url: "https://example.com/mistral-small-3.2-24b-instruct-2506/api-docs"
 
 - id: mistralai/Ministral-3-14B-Instruct-2512-BF16
-  name: Ministral 3 14B Instruct
-  description: "A 14b-parameter instruction-tuned LLM used for natural language understanding and generation tasks."
+  name: Ministral 3 14B Instruct 2512 BF16
+  description: "A 14-billion parameter dense multimodal model with native image understanding, tool calling, and an expansive 256K context window under an Apache 2.0 license."
   license: Apache-2.0
   certified_by: Mistral AI
   component_type: llm
   about:
-    - title: "Model strengths"
+    - title: "Platform Services & Workflow Integration"
       sections:
-        - title: "Strengths"
-          values:
-            - Reliable instruction-following
-            - Natural conversation and dialogue
-            - Strong reasoning and function calling
-            - Efficient inference for its size
-    - title: "Supported languages"
+        - title: "Services"
+          value: "TBD (In Planning / Roadmap Release)"
+
+    - title: "Capabilities"
       sections:
-        - title: "Languages"
+        - title: "Primary Supported Tasks"
+          layout: full
           values:
-            - English
-            - Spanish
-            - French
-            - German
-            - Portuguese
-            - Italian
-            - Japanese
-            - Korean
-            - Chinese
-            - Arabic
-            - And more
+            - Multimodal Document Understanding
+            - Image QA
+            - Long-Context Summarization
+            - Tool Calling
+
+    - title: "Parameters and Limits"
+      sections:
+        - title: "Context Window (context_window)"
+          value: "262,144 tokens (256k)"
+        - title: "Max Completion Tokens"
+          value: "8,192"
+        - title: "Parameters"
+          value: "14 Billion (BF16 / FP8)"
+
+    - title: "Concurrency & Performance SLA"
+      sections:
+        - title: "Base Serving Profile"
+          layout: full
+          values:
+            - "Rated Concurrency: 15 active streams"
+            - "TTFT: < 350 ms"
+            - "Generation Speed: 40–55 tokens/sec"
+
+    - title: "Hardware compatibility"
+      sections:
+        - title: "IBM Power10/11 MMA"
+          value: "Supported"
+        - title: "IBM Spyre™"
+          value: "Supported"
+        - title: "AMD MI350P"
+          value: "Supported"
+
+    - title: "Governance, Security & Licensing"
+      sections:
+        - title: "License"
+          value: "Apache 2.0"
+        - title: "Validation"
+          value: "Validated by IBM"
+
+    - title: "Technical Assets & Integration"
+      sections:
+        - title: "Registry ID"
+          layout: full
+          value: "mistralai/Ministral-3-14B-Instruct-2512-BF16"
+        - title: "Links & Resources"
+          layout: full
+          links:
+            - label: "View Model Card & Evaluation Benchmarks"
+              url: "https://example.com/ministral-3-14b-instruct-2512-bf16/model-card"
+            - label: "API Schema & Endpoint Documentation"
+              url: "https://example.com/ministral-3-14b-instruct-2512-bf16/api-docs"
 
 - id: BAAI/bge-reranker-v2-m3
   name: BGE Reranker v2 M3
@@ -182,25 +475,101 @@
 
 - id: ibm-granite/granite-embedding-278m-multilingual
   name: Granite Embedding 278M Multilingual
-  description: "A 278M parameter multilingual embedding model for semantic search and document retrieval across 100+ languages."
+  description: "A lightweight multilingual embedding model designed for efficient vector generation and dense semantic search across 100+ languages. Developed by IBM Research using contrastive fine-tuning and model distillation, it converts queries and document chunks into 768-dimensional dense vector embeddings with sub-5ms latency, powering similarity search, recommendation, and clustering."
   license: Apache-2.0
   certified_by: IBM
   component_type: embedding
   about:
-    - title: "Model strengths"
+    - title: "Platform Services & Workflow Integration"
       sections:
-        - title: "Strengths"
+        - title: "Services"
+          layout: full
           values:
-            - Excellent multilingual support
-            - Efficient 278M parameter model
-            - Strong performance across diverse languages
-        - title: "Use cases"
+            - "Find similar items: Compatible (Core Engine) — Generates dense embeddings to identify similar items, recommendations, and duplicates."
+            - "Digitize documents: Compatible (Indexing) — Embeds parsed document text chunks for instant vector searchability."
+            - "Question and answer: Compatible (Retriever) — Powers first-stage semantic retrieval over document repositories."
+            - "Extract information / Summarize / Translate / Redact: Incompatible — Requires generative language model."
+        - title: "Business workflows"
+          layout: full
           values:
-            - Cross-lingual semantic search
-            - Multilingual document retrieval
-            - International content matching
-    - title: "Supported languages"
+            - "Cross-lingual document search across international enterprise repositories."
+            - "Duplicate record detection across customer databases and product catalogs."
+
+    - title: "Capabilities"
       sections:
-        - title: "Languages"
+        - title: "Primary Supported Tasks"
           values:
-            - Multilingual (100+ languages)
+            - Dense Vector Retrieval
+            - Cross-Lingual Semantic Search
+            - Duplicate Detection
+            - Document Clustering
+        - title: "Key Architectural Strengths"
+          values:
+            - Sub-5ms embedding speed
+            - top MTEB multilingual retrieval benchmarks
+            - 100+ language parity
+        - title: "Supported Natural Languages"
+          layout: full
+          value: "Multilingual (100+ languages)."
+
+    - title: "Parameters and Limits"
+      sections:
+        - title: "Max Input Tokens (max_input_tokens)"
+          value: "8,192 tokens (Context sequence length)"
+        - title: "Embedding Dimensions"
+          value: "768 dimensions (Float32 / Float16 dense vector output)"
+        - title: "Parameter Count"
+          value: "278 Million"
+        - title: "Vocabulary Size"
+          value: "250,002 tokens"
+
+    - title: "Concurrency & Performance SLA"
+      sections:
+        - title: "Base Profile (10 Concurrent Queries)"
+          layout: full
+          values:
+            - "Rated Concurrency: 10 active query streams"
+            - "Latency per Request: < 12 ms"
+            - "Vector Throughput: ~800 queries/sec"
+            - "SLA: < 25 ms"
+        - title: "High-Throughput Ingestion Profile (50 Concurrent Chunks)"
+          layout: full
+          values:
+            - "Rated Concurrency: 50 parallel vectorization requests"
+            - "Latency per Request: < 28 ms"
+            - "Vector Throughput: ~2,500 chunks/sec"
+            - "SLA: < 50 ms"
+
+    - title: "Hardware compatibility"
+      sections:
+        - title: "IBM Power10 / Power11 On-Chip (MMA)"
+          value: "Supported (Optimal CPU execution)"
+        - title: "IBM Spyre™ for Power"
+          value: "Supported"
+        - title: "AMD Instinct MI350P"
+          value: "Supported"
+        - title: "IBM watsonx.ai (Remote)"
+          value: "Supported (ibm/granite-embedding-278m-multilingual)"
+
+    - title: "Governance, Security & Licensing"
+      sections:
+        - title: "License"
+          value: "Apache 2.0"
+        - title: "Validation"
+          value: "Validated by IBM"
+
+    - title: "Technical Assets & Integration"
+      sections:
+        - title: "Model Registry ID"
+          layout: full
+          value: "ibm-granite/granite-embedding-278m-multilingual"
+        - title: "Inference Protocol"
+          layout: full
+          value: "OpenAI Embeddings API (POST /v1/embeddings)"
+        - title: "Links & Resources"
+          layout: full
+          links:
+            - label: "View Model Card & Evaluation Benchmarks"
+              url: "https://example.com/granite-embedding-278m-multilingual/model-card"
+            - label: "API Schema & Endpoint Documentation"
+              url: "https://example.com/granite-embedding-278m-multilingual/api-docs"

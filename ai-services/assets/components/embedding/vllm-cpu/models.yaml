@@ -1,28 +1,103 @@
 - id: ibm-granite/granite-embedding-278m-multilingual
   name: Granite Embedding 278M Multilingual
   default: true
-  description: |-
-    A multilingual embedding model used to generate vector representations of text for semantic search and document retrieval.
+  description: "A lightweight multilingual embedding model designed for efficient vector generation and dense semantic search across 100+ languages. Developed by IBM Research using contrastive fine-tuning and model distillation, it converts queries and document chunks into 768-dimensional dense vector embeddings with sub-5ms latency, powering similarity search, recommendation, and clustering."
   license: Apache-2.0
   certified_by: IBM
   about:
-    - title: "Model strengths"
+    - title: "Platform Services & Workflow Integration"
       sections:
-        - title: "Strengths"
+        - title: "Services"
+          layout: full
           values:
-            - Excellent multilingual support
-            - Efficient 278M parameter model
-            - Strong performance across diverse languages
-        - title: "Use cases"
+            - "Find similar items: Compatible (Core Engine) — Generates dense embeddings to identify similar items, recommendations, and duplicates."
+            - "Digitize documents: Compatible (Indexing) — Embeds parsed document text chunks for instant vector searchability."
+            - "Question and answer: Compatible (Retriever) — Powers first-stage semantic retrieval over document repositories."
+            - "Extract information / Summarize / Translate / Redact: Incompatible — Requires generative language model."
+        - title: "Business workflows"
+          layout: full
           values:
-            - Cross-lingual semantic search
-            - Multilingual document retrieval
-            - International content matching
-    - title: "Supported languages"
+            - "Cross-lingual document search across international enterprise repositories."
+            - "Duplicate record detection across customer databases and product catalogs."
+
+    - title: "Capabilities"
       sections:
-        - title: "Languages"
+        - title: "Primary Supported Tasks"
           values:
-            - Multilingual (100+ languages)
+            - Dense Vector Retrieval
+            - Cross-Lingual Semantic Search
+            - Duplicate Detection
+            - Document Clustering
+        - title: "Key Architectural Strengths"
+          values:
+            - Sub-5ms embedding speed
+            - top MTEB multilingual retrieval benchmarks
+            - 100+ language parity
+        - title: "Supported Natural Languages"
+          layout: full
+          value: "Multilingual (100+ languages)."
+
+    - title: "Parameters and Limits"
+      sections:
+        - title: "Max Input Tokens (max_input_tokens)"
+          value: "8,192 tokens (Context sequence length)"
+        - title: "Embedding Dimensions"
+          value: "768 dimensions (Float32 / Float16 dense vector output)"
+        - title: "Parameter Count"
+          value: "278 Million"
+        - title: "Vocabulary Size"
+          value: "250,002 tokens"
+
+    - title: "Concurrency & Performance SLA"
+      sections:
+        - title: "Base Profile (10 Concurrent Queries)"
+          layout: full
+          values:
+            - "Rated Concurrency: 10 active query streams"
+            - "Latency per Request: < 12 ms"
+            - "Vector Throughput: ~800 queries/sec"
+            - "SLA: < 25 ms"
+        - title: "High-Throughput Ingestion Profile (50 Concurrent Chunks)"
+          layout: full
+          values:
+            - "Rated Concurrency: 50 parallel vectorization requests"
+            - "Latency per Request: < 28 ms"
+            - "Vector Throughput: ~2,500 chunks/sec"
+            - "SLA: < 50 ms"
+
+    - title: "Hardware compatibility"
+      sections:
+        - title: "IBM Power10 / Power11 On-Chip (MMA)"
+          value: "Supported (Optimal CPU execution)"
+        - title: "IBM Spyre™ for Power"
+          value: "Supported"
+        - title: "AMD Instinct MI350P"
+          value: "Supported"
+        - title: "IBM watsonx.ai (Remote)"
+          value: "Supported (ibm/granite-embedding-278m-multilingual)"
+
+    - title: "Governance, Security & Licensing"
+      sections:
+        - title: "License"
+          value: "Apache 2.0"
+        - title: "Validation"
+          value: "Validated by IBM"
+
+    - title: "Technical Assets & Integration"
+      sections:
+        - title: "Model Registry ID"
+          layout: full
+          value: "ibm-granite/granite-embedding-278m-multilingual"
+        - title: "Inference Protocol"
+          layout: full
+          value: "OpenAI Embeddings API (POST /v1/embeddings)"
+        - title: "Links & Resources"
+          layout: full
+          links:
+            - label: "View Model Card & Evaluation Benchmarks"
+              url: "https://example.com/granite-embedding-278m-multilingual/model-card"
+            - label: "API Schema & Endpoint Documentation"
+              url: "https://example.com/granite-embedding-278m-multilingual/api-docs"
   default_profile: standard
   profiles:
     - standard

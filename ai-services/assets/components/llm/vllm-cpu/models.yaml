@@ -1,33 +1,94 @@
 - id: ibm-granite/granite-3.3-8b-instruct
   name: Granite 3.3 8B Instruct
   default: false
-  description: |-
-    An 8b-parameter instruction-tuned LLM used for natural language understanding and generation tasks. In this project, it powers tasks such as prompt-based reasoning, summarization, answer generation, and other LLM-driven functionalities.
+  description: "An 8B-parameter instruction-tuned LLM used for natural language understanding and generation tasks across chat, reasoning, and document analysis. Trained on 12 trillion tokens of curated enterprise datasets, it delivers stable, predictable performance across classification, question answering, and text condensation with broad hardware and remote endpoint support."
   license: Apache-2.0
   certified_by: IBM
   about:
-    - title: "Model strengths"
+    - title: "Platform Services & Workflow Integration"
       sections:
-        - title: "Strengths"
+        - title: "Services"
+          layout: full
           values:
-            - Reliable instruction-following
-            - Natural conversation and dialogue
-            - Strong reasoning and tool calling
-            - Enterprise-grade accuracy
-    - title: "Supported languages"
+            - "Extract information: Compatible — General entity extraction from emails and invoices."
+            - "Summarize: Compatible — Concise long-form content summarization."
+            - "Question and answer: Compatible — Automated customer support and internal Q&A."
+            - "Translate: Compatible — Paragraph-level text translation."
+            - "Digitize documents: Compatible — Post-OCR text formatting."
+            - "Redact: Compatible — PII identification."
+            - "Find similar items: Incompatible — Requires dense embedding model."
+
+    - title: "Capabilities"
       sections:
-        - title: "Languages"
+        - title: "Primary Supported Tasks"
           values:
-            - English
-            - Spanish
-            - French
-            - German
-            - Portuguese
-            - Italian
-            - Japanese
-            - Korean
-            - Chinese
-            - Arabic
+            - Text Summarization
+            - Entity Classification
+            - Conversational Chat
+            - Document Q&A
+        - title: "Supported Natural Languages"
+          layout: column
+          value: "12 core languages."
+
+    - title: "Parameters and Limits"
+      sections:
+        - title: "Context Window (context_window)"
+          value: "131,072 tokens (128k)"
+        - title: "Max Completion Tokens (max_completion_tokens)"
+          value: "16,384 tokens"
+        - title: "Parameter Count"
+          value: "8 Billion"
+        - title: "Precision"
+          value: "BF16 / FP16"
+
+    - title: "Concurrency & Performance SLA"
+      sections:
+        - title: "Base Serving Profile (5 Concurrent Users)"
+          values:
+            - "Rated Concurrency: 5 active streams"
+            - "TTFT: < 450 ms"
+            - "Generation Speed: 35–45 tokens/sec"
+            - "SLA: < 4.2s"
+        - title: "High-Density Serving Profile (15 Concurrent Users)"
+          values:
+            - "Rated Concurrency: 15 active streams"
+            - "TTFT: < 950 ms"
+            - "Generation Speed: 18–25 tokens/sec"
+            - "SLA: < 7.0s"
+
+    - title: "Hardware compatibility"
+      sections:
+        - title: "IBM Power10 / Power11 On-Chip (MMA)"
+          value: "Supported"
+        - title: "IBM Spyre™ for Power"
+          value: "Supported"
+        - title: "AMD Instinct MI350P"
+          value: "Supported"
+        - title: "IBM watsonx.ai (Remote)"
+          value: "Supported (ibm/granite-3-3-8b-instruct)"
+
+    - title: "Governance, Security & Licensing"
+      sections:
+        - title: "License"
+          value: "Apache 2.0"
+        - title: "Validation"
+          value: "Validated by IBM"
+
+    - title: "Technical Assets & Integration"
+      sections:
+        - title: "Model Registry ID"
+          layout: full
+          value: "ibm-granite/granite-3.3-8b-instruct"
+        - title: "Inference Protocol"
+          layout: full
+          value: "OpenAI Chat Completions API (POST /v1/chat/completions)"
+        - title: "Links & Resources"
+          layout: full
+          links:
+            - label: "View Model Card & Evaluation Benchmarks"
+              url: "https://example.com/granite-3.3-8b-instruct/model-card"
+            - label: "API Schema & Endpoint Documentation"
+              url: "https://example.com/granite-3.3-8b-instruct/api-docs"
   default_profile: standard
   profiles:
     - standard
@@ -35,33 +96,104 @@
 - id: ibm-granite/granite-4.1-8b
   name: Granite 4.1 8B
   default: true
-  description: |-
-    An 8b-parameter instruction-tuned LLM used for natural language understanding and generation tasks. In this project, it powers tasks such as prompt-based reasoning, summarization, answer generation, and other LLM-driven functionalities.
+  description: "The full-precision 8B-parameter model from the Granite 4.1 series, delivering high-fidelity instruction following and complex reasoning on CPU. Trained by IBM Research on curated enterprise domains, it serves as the baseline reference model for high-accuracy text extraction, complex multi-step summarization, and fine-tuning workflows where unquantized 16-bit weight representation is required."
   license: Apache-2.0
   certified_by: IBM
   about:
-    - title: "Model strengths"
+    - title: "Platform Services & Workflow Integration"
       sections:
-        - title: "Strengths"
+        - title: "Services"
+          layout: full
           values:
-            - Reliable instruction-following
-            - Natural conversation and dialogue
-            - Strong reasoning and tool calling
-            - Enterprise-grade accuracy
-    - title: "Supported languages"
+            - "Extract information: Compatible (Default 16-bit) — High-fidelity entity extraction and complex JSON schema population."
+            - "Summarize: Compatible (Default 16-bit) — High-precision long-form document condensation."
+            - "Question and answer: Compatible — Primary conversational reasoning engine."
+            - "Translate: Compatible — Accurate multilingual document and paragraph translation."
+            - "Digitize documents: Compatible — Post-OCR structured markdown formatting."
+            - "Redact: Compatible — Context-aware PII detection and structured redaction."
+            - "Find similar items: Incompatible — Requires dense embedding model."
+        - title: "Business workflows"
+          layout: full
+          values:
+            - "Mission-critical document compliance extraction requiring unquantized precision."
+            - "Highly detailed legal contract summarization and clause comparison."
+
+    - title: "Capabilities"
       sections:
-        - title: "Languages"
+        - title: "Primary Supported Tasks"
           values:
-            - English
-            - Spanish
-            - French
-            - German
-            - Portuguese
-            - Italian
-            - Japanese
-            - Korean
-            - Chinese
-            - Arabic
+            - Instruction Following
+            - Text Summarization
+            - JSON Data Extraction
+            - Complex Document QA
+            - Translation
+        - title: "Key Architectural Strengths"
+          values:
+            - Full-precision 16-bit fidelity
+            - optimal execution on multi-core Power10 CPU configurations
+        - title: "Supported Natural Languages"
+          layout: full
+          value: "12 core languages (English, German, Spanish, French, Japanese, Portuguese, Arabic, Czech, Italian, Korean, Dutch, Chinese)."
+
+    - title: "Parameters and Limits"
+      sections:
+        - title: "Context Window (context_window)"
+          value: "131,072 tokens (128k)"
+        - title: "Max Completion Tokens (max_completion_tokens)"
+          value: "16,384 tokens"
+        - title: "Parameter Count"
+          value: "8 Billion Dense Parameters"
+        - title: "Precision / Format"
+          value: "FP16 / BF16 (Full Precision)"
+
+    - title: "Concurrency & Performance SLA"
+      sections:
+        - title: "Base Serving Profile (5 Concurrent Users)"
+          values:
+            - "Rated Concurrency: 5 active streams"
+            - "Time to First Token (TTFT): < 420 ms"
+            - "Generation Speed: 38–50 tokens/sec per user stream"
+            - "End-to-End SLA (150-token response): < 3.8 seconds"
+        - title: "High-Density Serving Profile (15 Concurrent Users)"
+          values:
+            - "Rated Concurrency: 15 active streams"
+            - "Time to First Token (TTFT): < 880 ms"
+            - "Generation Speed: 20–30 tokens/sec per user stream"
+            - "End-to-End SLA (150-token response): < 6.5 seconds"
+
+    - title: "Hardware compatibility"
+      sections:
+        - title: "IBM Power10 / Power11 On-Chip (MMA)"
+          value: "Supported (Optimal CPU execution)"
+        - title: "IBM Spyre™ for Power"
+          value: "Supported"
+        - title: "AMD Instinct MI350P"
+          value: "Supported"
+        - title: "IBM watsonx.ai (Remote)"
+          value: "Supported"
+
+    - title: "Governance, Security & Licensing"
+      sections:
+        - title: "License"
+          value: "Apache 2.0"
+        - title: "Validation"
+          value: "Validated by IBM"
+
+    - title: "Technical Assets & Integration"
+      sections:
+        - title: "Model Registry ID"
+          layout: full
+          value: "ibm-granite/granite-4.1-8b"
+        - title: "Inference Protocol"
+          layout: full
+          value: "OpenAI Chat Completions API (POST /v1/chat/completions)"
+        - title: "Links & Resources"
+          layout: full
+          links:
+            - label: "View Model Card & Evaluation Benchmarks"
+              url: "https://example.com/granite-4.1-8b/model-card"
+            - label: "API Schema & Endpoint Documentation"
+              url: "https://example.com/granite-4.1-8b/api-docs"
   default_profile: standard
   profiles:
     - standard

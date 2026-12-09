@@ -147,6 +147,16 @@
   gap: $spacing-05;
 }
 
+.fullWidthStack {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-05;
+
+  &:not(:first-child) {
+    margin-top: $spacing-05;
+  }
+}
+
 .column {
   display: flex;
   flex-direction: column;
