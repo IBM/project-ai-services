@@ -64,6 +64,7 @@ const ModelDetailPanel = ({
       description={model?.description}
       certifiedBy={model?.certified_by}
       license={model?.license}
+      techPreview={model?.tech_preview}
       badges={
         model?.component_type && (
           <div className={styles.componentTypeBadge}>

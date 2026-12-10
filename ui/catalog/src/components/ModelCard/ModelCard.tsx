@@ -15,6 +15,7 @@ export interface ModelCardProps {
   description: string;
   certifiedBy: string;
   providers: CatalogModelProvider[];
+  techPreview?: boolean;
   onDeploy?: (id: string) => void;
   onLearnMore?: (id: string) => void;
 }
@@ -26,6 +27,7 @@ const ModelCard = ({
   description,
   certifiedBy,
   providers,
+  techPreview,
   onDeploy,
   onLearnMore,
 }: ModelCardProps) => {
@@ -53,9 +55,16 @@ const ModelCard = ({
         className={styles.productiveCard}
       >
         <div className={styles.cardHeader}>
-          <span className={styles.componentTypeLabel}>
-            {componentType.short_name}
-          </span>
+          <div className={styles.typeRow}>
+            <span className={styles.componentTypeLabel}>
+              {componentType.short_name}
+            </span>
+            {techPreview && (
+              <Tag type="purple" size="sm" className={styles.techPreviewTag}>
+                Tech preview
+              </Tag>
+            )}
+          </div>
           <h3 className={styles.cardTitle}>{name}</h3>
           <span className={styles.certifiedBadge}>
             <Badge size={16} className={styles.badgeIcon} />

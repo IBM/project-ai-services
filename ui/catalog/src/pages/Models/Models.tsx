@@ -113,6 +113,7 @@ const Models = () => {
                     componentType={model.component_type}
                     description={model.description}
                     certifiedBy={model.certified_by}
+                    techPreview={model.tech_preview}
                     providers={model.providers}
                     onDeploy={handleDeploy}
                     onLearnMore={handleCardClick}

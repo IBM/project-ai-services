@@ -1169,6 +1169,8 @@ definitions:
         items:
           $ref: '#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_types.ModelCatalogProvider'
         type: array
+      tech_preview:
+        type: boolean
     type: object
   github_com_project-ai-services_ai-services_internal_pkg_catalog_types.ModelCatalogProvider:
     properties:
@@ -1250,6 +1252,8 @@ definitions:
         items:
           $ref: '#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_types.ModelCatalogProvider'
         type: array
+      tech_preview:
+        type: boolean
     type: object
   github_com_project-ai-services_ai-services_internal_pkg_catalog_types.ModelRecommendation:
     properties:

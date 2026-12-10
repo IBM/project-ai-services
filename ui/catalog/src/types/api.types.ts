@@ -790,6 +790,7 @@ export interface CatalogModel {
   name: string;
   component_type: ModelComponentType;
   certified_by: string;
+  tech_preview?: boolean;
   description: string;
   providers: CatalogModelProvider[];
 }
@@ -799,6 +800,7 @@ export interface CatalogModelDetails {
   name: string;
   component_type: ModelComponentType;
   certified_by: string;
+  tech_preview?: boolean;
   license?: string;
   description: string;
   about?: CatalogAboutSection[];

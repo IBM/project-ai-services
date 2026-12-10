@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { SidePanel } from "@carbon/ibm-products";
-import { SkeletonText, SkeletonPlaceholder, Button } from "@carbon/react";
+import { SkeletonText, SkeletonPlaceholder, Button, Tag } from "@carbon/react";
 import { Badge } from "@carbon/icons-react";
 import { formatVersion } from "@/utils/string";
 import type { CatalogAboutSection } from "@/types/api.types";
@@ -13,6 +13,7 @@ export interface CatalogDetailPanelProps {
   description?: string;
   certifiedBy?: string;
   license?: string;
+  techPreview?: boolean;
   badges?: ReactNode;
   about?: CatalogAboutSection[];
   isLoading?: boolean;
@@ -191,6 +192,7 @@ const CatalogDetailPanel = ({
   description,
   certifiedBy,
   license,
+  techPreview,
   badges,
   about,
   isLoading = false,
@@ -199,7 +201,9 @@ const CatalogDetailPanel = ({
 }: CatalogDetailPanelProps) => {
   if (!open) return null;
 
-  const hasBadgesOrTags = Boolean(badges || certifiedBy || license);
+  const hasBadgesOrTags = Boolean(
+    badges || certifiedBy || license || techPreview,
+  );
 
   return (
     <SidePanel
@@ -267,6 +271,15 @@ const CatalogDetailPanel = ({
                 )}
                 {license && (
                   <div className={styles.licenseTag}>License: {license}</div>
+                )}
+                {techPreview && (
+                  <Tag
+                    type="purple"
+                    size="sm"
+                    className={styles.techPreviewTag}
+                  >
+                    Tech preview
+                  </Tag>
                 )}
               </div>
             )}
