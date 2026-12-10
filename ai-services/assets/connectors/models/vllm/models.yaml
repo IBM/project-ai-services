@@ -248,12 +248,8 @@
 
     - title: "Hardware compatibility"
       sections:
-        - title: "IBM Power10 / Power11 On-Chip (MMA)"
-          value: "Supported (Native CPU inferencing without dedicated GPU)"
         - title: "IBM Spyre™ for Power"
           value: "Optimized (Recommended deployment for high concurrent stream density)"
-        - title: "AMD Instinct MI350P"
-          value: "Supported"
 
     - title: "Governance, Security & Licensing"
       sections:
