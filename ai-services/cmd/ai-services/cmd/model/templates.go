@@ -96,12 +96,32 @@ func runTemplates(ctx context.Context, opts templatesOptions) error {
 	for _, e := range entries {
 		deployOptions := localDeployOptions(ctx, source, e, opts.runtime)
 
+		e = narrowToRuntime(e, deployOptions)
+		if len(e.Providers) == 0 {
+			continue
+		}
+
 		for _, line := range modelLines(e, opts.wide(), deployOptions) {
 			logger.Infoln(line)
 		}
 	}
 
 	return nil
+}
+
+// narrowToRuntime drops the local providers that cannot deploy the model on the runtime, i.e. those
+// missing from deployOptions. Remote providers are kept. Without deployOptions the entry is unchanged.
+func narrowToRuntime(e catalogTypes.ModelCatalogEntry, deployOptions *catalogTypes.ModelDeployOptions) catalogTypes.ModelCatalogEntry {
+	if deployOptions == nil {
+		return e
+	}
+
+	e.Providers = slices.DeleteFunc(slices.Clone(e.Providers), func(p catalogTypes.ModelCatalogProvider) bool {
+		return p.DeploymentType == catalogConstants.DeploymentTypeLocal &&
+			!slices.ContainsFunc(deployOptions.Providers, func(d catalogTypes.ModelDeployProvider) bool { return d.ID == p.ID })
+	})
+
+	return e
 }
 
 // localDeployOptions returns the deploy options of the model, which carry the profiles of its local

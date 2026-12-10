@@ -162,3 +162,29 @@ func TestNewTemplatesCmd(t *testing.T) {
 	assert.Nil(t, cmd.Flags().Lookup("template"))
 	assert.Error(t, cmd.Args(cmd, []string{"extra"}))
 }
+
+func TestNarrowToRuntime(t *testing.T) {
+	entry := templateTestEntries()[0]
+	// vllm-cpu does not support the runtime: it is missing from the deploy options.
+	options := &catalogTypes.ModelDeployOptions{
+		Providers: []catalogTypes.ModelDeployProvider{
+			{ID: "vllm-spyre", DeploymentType: catalogConstants.DeploymentTypeLocal},
+			{ID: "watsonx", DeploymentType: catalogConstants.DeploymentTypeRemote},
+		},
+	}
+
+	t.Run("drops the local providers missing from the deploy options and keeps remote ones", func(t *testing.T) {
+		got := narrowToRuntime(entry, options)
+
+		assert.Equal(t, []catalogTypes.ModelCatalogProvider{
+			{ID: "vllm-spyre", DeploymentType: catalogConstants.DeploymentTypeLocal, DefaultModel: true},
+			{ID: "watsonx", DeploymentType: catalogConstants.DeploymentTypeRemote},
+		}, got.Providers)
+		// the input is not modified
+		assert.Len(t, entry.Providers, 3)
+	})
+
+	t.Run("without deploy options the entry is unchanged", func(t *testing.T) {
+		assert.Equal(t, entry, narrowToRuntime(entry, nil))
+	})
+}
