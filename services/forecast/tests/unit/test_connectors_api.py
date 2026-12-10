@@ -364,6 +364,21 @@ def test_create_accepts_the_catalog_format_and_ignores_unknown_settings(client, 
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("omit", [True, False])
+def test_create_without_input_columns_is_accepted_and_stores_an_empty_list(client, db, omit):
+    settings = _settings()
+    if omit:
+        del settings["inputColumns"]
+    else:
+        settings["inputColumns"] = None
+
+    response = client.post("/v1/connectors", json=_create_body(service_settings={"forecast": settings}))
+
+    assert response.status_code == 202
+    assert db.insert_connector.call_args.kwargs["input_columns"] == []  # Empty: every column but the target.
+
+
+@pytest.mark.unit
 def test_unknown_service_settings_are_dropped_by_the_model():
     from forecast.models import ServiceSettings
 

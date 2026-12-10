@@ -152,7 +152,7 @@ class Processes:
         self.runs = fake_runs
         self.script = {"data loader": list(loader), "training worker": list(worker)}
         self.calls = []
-        self.result = {"rows_read": 5}
+        self.result = {"rows_read": 5, "input_columns": ["A", "B"]}
         self.on_worker = None
         self.writes_model = True  # False: a worker that exits 0 and leaves no model directory.
 
@@ -419,7 +419,7 @@ def test_the_message_and_result_of_an_earlier_attempt_are_cleared_when_a_run_sta
     run_training()
 
     assert env.processes.calls[0].message is None
-    assert env.runs.written_results == [{"rows_read": 5}]
+    assert env.runs.written_results == [{"rows_read": 5, "input_columns": ["A", "B"]}]
 
 
 def test_the_job_says_that_it_is_training_once_the_data_is_loaded(env):
@@ -468,7 +468,7 @@ def test_every_attempt_starts_by_clearing_the_database_row_once(env):
 def test_what_the_worker_reported_is_stored_in_jobs_result(env):
     env.processes.result = {
         "rows_read": 300, "algorithm": "LightGBM", "validation_metric": "accuracy",
-        "validation_score": 0.9, "test_score": 0.8, "training_seconds": 12.5,
+        "validation_score": 0.9, "test_score": 0.8, "training_seconds": 12.5, "input_columns": ["A", "B"],
     }
 
     run_training()
@@ -488,11 +488,11 @@ def test_the_result_of_a_failed_worker_is_kept_too(env):
 
 
 def test_only_the_keys_that_the_api_knows_are_stored(env):
-    env.processes.result = {"rows_read": 3, "evil": "x", "algorithm": ["not", "text"]}
+    env.processes.result = {"rows_read": 3, "evil": "x", "algorithm": ["not", "text"], "input_columns": ["A"]}
 
     run_training()
 
-    assert env.runs.result == {"rows_read": 3}
+    assert env.runs.result == {"rows_read": 3, "input_columns": ["A"]}
 
 
 @pytest.mark.parametrize(
@@ -507,33 +507,28 @@ def test_only_the_keys_that_the_api_knows_are_stored(env):
         pytest.param(lambda scratch: None, id="missing"),
     ],
 )
-def test_a_result_file_that_cannot_be_used_is_ignored_and_the_job_still_completes_with_a_warning(env, write, caplog):
+def test_a_result_file_that_cannot_be_used_fails_the_job_at_once(env, write):
+    # Without the columns that were trained on, the forecast API could not validate a row. The same
+    # worker would leave the same file, so the job is not tried again.
     env.processes.result = None
     env.processes.on_worker = write
 
-    with caplog.at_level("WARNING"):
-        run_training()
+    run_training()
 
+    message = "The training worker left no usable result.json."
     assert env.runs.written_results == []
-    assert env.runs.completed == (JOB_ID, MODEL_VERSION, 1)
-    assert "Job 7: the training worker exited 0 but left no usable result.json" in caplog.text
+    assert env.runs.completed is None
+    assert env.runs.failed == (JOB_ID, message, 1)
+    assert env.runs.message == message
 
 
-def test_there_is_no_warning_about_the_result_when_the_worker_reported_one(env, caplog):
-    with caplog.at_level("WARNING"):
-        run_training()
-
-    assert "left no usable" not in caplog.text
-
-
-def test_a_failed_worker_without_a_result_gets_no_warning_about_it(env, caplog):
+def test_a_failed_worker_without_a_result_keeps_its_own_message(env):
     env.script(worker=[(FAILS_FOR_GOOD, "Table ORDERS has no rows")])
     env.processes.result = None
 
-    with caplog.at_level("WARNING"):
-        run_training()
+    run_training()
 
-    assert "left no usable" not in caplog.text  # The failure message says what went wrong.
+    assert env.runs.failed == (JOB_ID, "Table ORDERS has no rows", 1)  # Not the one about the result file.
 
 
 def test_a_failure_the_worker_reported_becomes_the_message_of_the_job(env):
