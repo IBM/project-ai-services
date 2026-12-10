@@ -79,11 +79,12 @@ export const TypeCell = ({ value }: CellRendererProps): React.ReactElement => {
   );
 };
 
-// Renders services count as a gray square tag (e.g. 2, 3)
+// Renders services count as a gray square tag (e.g. 2, 3); shows "-" when there are none
 export const ServicesCountCell = ({
   value,
 }: CellRendererProps): React.ReactElement => {
   const count = typeof value === "number" ? value : Number(value ?? 0);
+  if (count === 0) return <span className={styles.emptyTagValue}>-</span>;
   return (
     <Tag type="gray" size="sm" className={styles.squareTag}>
       {count}
@@ -99,11 +100,11 @@ export const TextCell = ({ value }: CellRendererProps): React.ReactElement => (
 export const CELL_RENDERERS: Record<string, CellRendererComponent> = {
   name: NameCell,
   status: StatusCell,
-  createdAt: TextCell,
-  model: TextCell,
   componentType: TypeCell,
+  model: TextCell,
   backend: TextCell,
   workerResource: TextCell,
+  createdAt: TextCell,
   servicesCount: ServicesCountCell,
   messages: MessageCell as CellRendererComponent,
   actions: ActionCell,

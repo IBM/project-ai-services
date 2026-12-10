@@ -20,13 +20,13 @@ PyJWT[crypto]==2.15.1
 # Additional utilities
 python-dotenv>=1.0.0
 pydantic>=2.0.0
-pydantic-settings==2.14.2
+pydantic-settings==2.16.4
 
 # Language detection (required by chatbot)
 lingua-language-detector==2.2.0
 
 # Common dependencies with specific versions for test compatibility
-tqdm==4.67.3
+tqdm==4.70.1
 opensearch-py==3.1.0
 cohere==7.3.2
 numpy==2.4.4
@@ -66,10 +66,10 @@ onnxruntime>=1.18.0
 protobuf>=4.25.0
 
 # Document processing (required by digitize)
-pypdfium2==5.9.0
+pypdfium2==5.15.2
 pdfplumber==0.11.9
-RapidFuzz==3.14.5
-docling==2.132.0
+RapidFuzz==3.14.6
+docling==2.157.0
 sentence-splitter==1.4
 spacy==3.8.7
 # Japanese model only — requires sudachipy + sudachidict-core for the SudachiPy tokeniser

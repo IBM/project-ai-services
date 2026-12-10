@@ -103,8 +103,10 @@ func (s *TokenService) IssueServiceToken(ctx context.Context, userID, service st
 // extend it, and it never contains RoleAdmin. Add a line only for a call the catalog
 // itself makes to that service.
 var internalGrants = map[string][]string{
-	// The catalog manages connectors on Digitize (POST/PUT/DELETE/GET /v1/connectors).
+	// The catalog manages connectors on every service that supports them
+	// (POST/PUT/DELETE/GET /v1/connectors): Digitize and Forecast.
 	"digitize": {RoleWrite},
+	"forecast": {RoleWrite},
 }
 
 // IssueInternalToken issues a token for a call the catalog makes itself, with typ=service

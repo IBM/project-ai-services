@@ -153,7 +153,7 @@ def _insert_accepted(
         config=encrypted,
         source_table=svc.table,
         target_column=svc.target_column,
-        input_columns=svc.input_columns,
+        input_columns=svc.input_columns or [],  # Empty: every column of the table but the target.
         schedule=svc.schedule,
     )
 

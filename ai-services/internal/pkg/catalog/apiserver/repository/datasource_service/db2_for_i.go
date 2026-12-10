@@ -28,8 +28,8 @@ const (
 	db2ForIAccessQuery = "SELECT SCHEMA_NAME FROM QSYS2.SYSSCHEMAS WHERE SCHEMA_NAME = ?"
 	// db2ForITablesQuery lists table names in a specified schema on IBM i.
 	db2ForITablesQuery = `SELECT TABLE_NAME FROM QSYS2.SYSTABLES WHERE TABLE_SCHEMA = ? ORDER BY TABLE_NAME ASC`
-	// db2ForIColumnsQuery lists column names for a specific table in a schema on IBM i.
-	db2ForIColumnsQuery = `SELECT COLUMN_NAME FROM QSYS2.SYSCOLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION ASC`
+	// db2ForIColumnsQuery lists non-binary column names for a specific table in a schema on IBM i.
+	db2ForIColumnsQuery = `SELECT COLUMN_NAME FROM QSYS2.SYSCOLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND DATA_TYPE NOT IN ('BINARY', 'VARBINARY', 'VARBIN', 'BLOB') ORDER BY ORDINAL_POSITION ASC`
 	// typeTables is the discriminator for table listing.
 	typeTables = "tables"
 	// typeColumns is the discriminator for column listing.

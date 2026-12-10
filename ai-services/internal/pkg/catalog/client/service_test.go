@@ -41,12 +41,18 @@ func (f *fakeTokens) InternalToken(_ context.Context, service string) (string, e
 func TestServiceClient_SendsBearerTokenOnEveryCall(t *testing.T) {
 	proxy := &recordingProxy{}
 	tokens := &fakeTokens{token: "tok-123"}
-	c := NewServiceClient(proxy, "http://digitize:4000", tokens)
+	c := NewServiceClient(proxy, "http://digitize:4000", "digitize", tokens)
 
 	_, err := c.ListConnectors(context.Background(), 0, 0, "")
 	require.NoError(t, err)
 	assert.Equal(t, "Bearer tok-123", proxy.headers["Authorization"])
 	assert.Equal(t, "digitize", tokens.asked)
+
+	// The token audience follows the service the client talks to.
+	forecast := &fakeTokens{token: "tok-456"}
+	_, err = NewServiceClient(proxy, "http://forecast:4000", "forecast", forecast).ListConnectors(context.Background(), 0, 0, "")
+	require.NoError(t, err)
+	assert.Equal(t, "forecast", forecast.asked)
 
 	// A call with a body keeps its Content-Type and also carries the token.
 	require.NoError(t, c.Disconnect(context.Background(), "abc"))
@@ -58,7 +64,7 @@ func TestServiceClient_SendsBearerTokenOnEveryCall(t *testing.T) {
 
 func TestServiceClient_TokenFailureStopsTheRequest(t *testing.T) {
 	proxy := &recordingProxy{}
-	c := NewServiceClient(proxy, "http://digitize:4000", &fakeTokens{err: errors.New("signer down")})
+	c := NewServiceClient(proxy, "http://digitize:4000", "digitize", &fakeTokens{err: errors.New("signer down")})
 
 	_, err := c.ListConnectors(context.Background(), 0, 0, "")
 	require.Error(t, err)
@@ -67,7 +73,7 @@ func TestServiceClient_TokenFailureStopsTheRequest(t *testing.T) {
 
 func TestServiceClient_NilTokensSendsNoAuthorization(t *testing.T) {
 	proxy := &recordingProxy{}
-	c := NewServiceClient(proxy, "http://digitize:4000", nil)
+	c := NewServiceClient(proxy, "http://digitize:4000", "digitize", nil)
 
 	_, err := c.ListConnectors(context.Background(), 0, 0, "")
 	require.NoError(t, err)

@@ -114,6 +114,7 @@
 .serviceCard :global(.c4p--card__description) {
   @include type-style("body-compact-01");
   margin-bottom: $spacing-03;
+  max-inline-size: 75%;
 }
 
 .integrationEndpointGrid {
@@ -171,24 +172,24 @@
   gap: $spacing-03;
 }
 
+// Label column is as wide as the longest label; values start 32px after it.
 .serviceDetails {
-  display: flex;
-  flex-direction: column;
-  gap: $spacing-05;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: $spacing-07;
+  row-gap: $spacing-05;
 }
 
 .serviceDetailRow {
-  display: flex;
-  justify-content: flex-start;
-  align-items: flex-start;
-  gap: $spacing-05;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: start;
 }
 
 .serviceDetailLabel {
   @include type-style("caption-01");
   color: $text-secondary;
-  flex-shrink: 0;
-  min-width: 180px;
 }
 
 .serviceDetailValue {
@@ -196,7 +197,6 @@
   color: $text-primary;
   text-align: left;
   word-break: break-word;
-  flex: 1;
 }
 
 .progressSuccess :global(.cds--progress-bar__bar) {

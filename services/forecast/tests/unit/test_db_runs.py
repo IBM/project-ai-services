@@ -169,6 +169,15 @@ def test_the_load_job_has_what_the_loader_needs_and_the_secrets_still_encrypted(
     assert "connectors" in sql(session.execute.call_args.args[0])
 
 
+def test_the_load_job_of_a_connector_without_input_columns_asks_for_every_column(database):
+    session = database()
+    connector_id, training_config, connector = load_row()
+    training_config.input_columns = []
+    session.execute.return_value.first.return_value = (connector_id, training_config, connector)
+
+    assert runs.read_load_job(7).columns == []
+
+
 def test_the_load_job_is_read_in_one_transaction(database):
     database().execute.return_value.first.return_value = load_row()
 
@@ -232,6 +241,18 @@ def test_mark_completed_records_the_forecaster_as_ready(database):
     runs.mark_completed(7, 3, attempts=1)
 
     assert session.add.call_args.args[0].status == "ready"
+
+
+def test_mark_completed_keeps_the_input_columns_the_worker_chose_with_the_forecaster(database):
+    job = Job(
+        seq=7, connector_id=CONNECTOR_ID, status="RUNNING",
+        training_metrics={"rows_read": 400, "input_columns": ["REGION", "QUANTITY"]},
+    )
+    session = make_session(database, job, Connector(id=CONNECTOR_ID, status="TRAINING"))
+
+    runs.mark_completed(7, 3, attempts=1)
+
+    assert session.add.call_args.args[0].metrics == {"input_columns": ["REGION", "QUANTITY"]}
 
 
 def test_the_first_forecaster_of_a_connector_is_version_1(database):

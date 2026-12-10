@@ -26,3 +26,61 @@
   default_profile: standard
   profiles:
     - standard
+
+- id: sentence-transformers/all-MiniLM-L12-v2
+  name: All MiniLM L12 v2
+  default: false
+  description: |-
+    A lightweight text embedding model that maps sentences and paragraphs to 384-dimensional vectors for semantic search, clustering, and similarity tasks. It supports English only and a maximum input of 128 tokens. Please note that this model is not recommended for use with the Digital assistant (RAG) service. We kindly ask users to review the intended use cases of this model before deploying it.
+  license: Apache-2.0
+  certified_by: Sentence Transformers
+  about:
+    - title: "Model strengths"
+      sections:
+        - title: "Strengths"
+          values:
+            - Compact 33M parameter model with low memory footprint
+            - Fast inference on CPU
+            - Strong general-purpose English sentence embeddings
+        - title: "Use cases"
+          values:
+            - Semantic search
+            - Text clustering
+            - Sentence similarity
+    - title: "Supported languages"
+      sections:
+        - title: "Languages"
+          values:
+            - English
+  default_profile: compact-128
+  profiles:
+    - compact-128
+
+- id: google/siglip-base-patch16-224
+  name: SigLIP Base Patch16 224
+  default: false
+  description: |-
+    A multimodal embedding model that generates vector representations for both text and images in a shared embedding space, enabling text-to-image and image-to-text retrieval. It supports English only and a maximum text input of 64 tokens. Please note that this model is not recommended for use with the Digital assistant (RAG) service. We kindly ask users to review the intended use cases of this model before deploying it.
+  license: Apache-2.0
+  certified_by: Google
+  about:
+    - title: "Model strengths"
+      sections:
+        - title: "Strengths"
+          values:
+            - Text and image embeddings in a shared vector space
+            - Sigmoid loss pre-training for strong zero-shot performance
+            - Efficient base-size model
+        - title: "Use cases"
+          values:
+            - Cross-modal (text-to-image) search
+            - Image retrieval
+            - Zero-shot image classification
+    - title: "Supported languages"
+      sections:
+        - title: "Languages"
+          values:
+            - English
+  default_profile: compact-64
+  profiles:
+    - compact-64

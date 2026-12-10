@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
+	"slices"
 
 	"github.com/google/uuid"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog"
@@ -17,11 +17,10 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/db/models"
 	dbrepo "github.com/project-ai-services/ai-services/internal/pkg/catalog/db/repository"
+	catalogmodels "github.com/project-ai-services/ai-services/internal/pkg/catalog/models"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	catalogutils "github.com/project-ai-services/ai-services/internal/pkg/catalog/utils"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/validators"
-	clitemplates "github.com/project-ai-services/ai-services/internal/pkg/cli/templates"
-	consts "github.com/project-ai-services/ai-services/internal/pkg/constants"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 	"github.com/project-ai-services/ai-services/internal/pkg/runtime"
 	runtimeTypes "github.com/project-ai-services/ai-services/internal/pkg/runtime/types"
@@ -56,15 +55,6 @@ type DeleteApplicationResponse struct {
 	Message string `json:"message"`
 }
 
-// resourceTotals holds aggregated resource information.
-type resourceTotals struct {
-	allocatedCPU    int
-	allocatedMemory int
-	usedCPU         float64
-	usedMemory      uint64
-	spyreCards      map[string]bool
-}
-
 // ValidatePaginationParams validates and returns pagination parameters with defaults.
 func ValidatePaginationParams(page, pageSize int) (int, int, error) {
 	// Apply defaults
@@ -95,6 +85,7 @@ type ApplicationServiceBase struct {
 	AppRepo               dbrepo.ApplicationRepository
 	ServiceRepo           dbrepo.ServiceRepository
 	ComponentRepo         dbrepo.ComponentRepository
+	ConnectorRepo         dbrepo.ConnectorRepository
 	ServiceDependencyRepo dbrepo.ServiceDependencyRepository
 	Provider              *catalog.CatalogProvider
 	DeploymentPlanner     *deployment.DeploymentPlanner
@@ -338,8 +329,17 @@ func (s *ApplicationServiceBase) buildGetApplicationResponse(ctx context.Context
 	return appresponse, nil
 }
 
-// loadApplicationServices transforms service models to API response objects with components.
+// loadApplicationServices transforms service models to API response objects with components and model connectors.
 func (s *ApplicationServiceBase) loadApplicationServices(ctx context.Context, services []models.Service) ([]types.ApplicationService, error) {
+	allComponents, err := s.Provider.ListComponents()
+	if err != nil {
+		return nil, fmt.Errorf("failed to load component type metadata: %w", err)
+	}
+
+	modelCatalog := modelhelpers.New(s.Provider)
+	providers := modelCatalog.ProviderNames()
+	componentTypes := modelCatalog.ComponentTypeInfos()
+
 	appServices := []types.ApplicationService{}
 	for _, service := range services {
 		// Build application service response
@@ -366,7 +366,12 @@ func (s *ApplicationServiceBase) loadApplicationServices(ctx context.Context, se
 		}
 
 		// Load component details from dependencies
-		appService.Component, err = s.loadServiceComponents(ctx, serviceDependencies)
+		appService.Components, err = s.loadServiceComponents(ctx, serviceDependencies, allComponents)
+		if err != nil {
+			return nil, err
+		}
+
+		appService.Connectors, err = s.loadServiceConnectors(ctx, serviceDependencies, providers, componentTypes)
 		if err != nil {
 			return nil, err
 		}
@@ -377,48 +382,120 @@ func (s *ApplicationServiceBase) loadApplicationServices(ctx context.Context, se
 }
 
 // loadServiceComponents extracts component details from service dependencies.
-func (s *ApplicationServiceBase) loadServiceComponents(ctx context.Context, sd []models.ServiceDependency) ([]types.ServiceComponentResp, error) {
+func (s *ApplicationServiceBase) loadServiceComponents(ctx context.Context, sd []models.ServiceDependency, allComponents []types.Component) ([]types.ServiceComponentResp, error) {
 	components := []types.ServiceComponentResp{}
 	for _, dependency := range sd {
 		// Only process component-type dependencies
-		if dependency.DependencyType == models.DependencyTypeComponent {
-			// Fetch component details from database
-			component, err := s.ComponentRepo.GetByID(ctx, dependency.DependencyID)
-			if err != nil {
-				return nil, fmt.Errorf("failed to get component: %w", err)
-			}
-			if component == nil {
-				continue
-			}
-
-			// Get provider name from catalog metadata using existing LoadComponent helper
-			componentMetadata, err := s.Provider.LoadComponent(component.Type, component.Provider)
-			if err != nil {
-				return nil, fmt.Errorf("failed to load component metadata for %s/%s: %w", component.Type, component.Provider, err)
-			}
-
-			providerName := component.Provider // Default to provider ID
-			if componentMetadata != nil && componentMetadata.Name != "" {
-				providerName = componentMetadata.Name
-			}
-
-			// Transform to response object
-			temp := types.ServiceComponentResp{
-				ID:   component.ID.String(),
-				Type: component.Type,
-				Provider: types.ProviderInfo{
-					ID:   component.Provider,
-					Name: providerName,
-				},
-				Status:   string(component.Status),
-				Message:  component.Message,
-				Metadata: component.Metadata,
-			}
-			components = append(components, temp)
+		if dependency.DependencyType != models.DependencyTypeComponent {
+			continue
 		}
+
+		resp, err := s.buildServiceComponentResp(ctx, dependency.DependencyID, allComponents)
+		if err != nil {
+			return nil, err
+		}
+		if resp == nil {
+			continue
+		}
+		components = append(components, *resp)
 	}
 
 	return components, nil
+}
+
+// buildServiceComponentResp builds the response object for a component dependency.
+// Returns nil (without error) when the component no longer exists.
+func (s *ApplicationServiceBase) buildServiceComponentResp(ctx context.Context, componentID uuid.UUID, allComponents []types.Component) (*types.ServiceComponentResp, error) {
+	// Fetch component details from database
+	component, err := s.ComponentRepo.GetByID(ctx, componentID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get component: %w", err)
+	}
+	if component == nil {
+		return nil, nil
+	}
+
+	// Get provider name from catalog metadata using existing LoadComponent helper
+	componentMetadata, err := s.Provider.LoadComponent(component.Type, component.Provider)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load component metadata for %s/%s: %w", component.Type, component.Provider, err)
+	}
+
+	componentType, err := s.resolveComponentType(component.Type, componentMetadata, allComponents)
+	if err != nil {
+		return nil, err
+	}
+
+	providerName := component.Provider // Default to provider ID
+	if componentMetadata != nil && componentMetadata.Name != "" {
+		providerName = componentMetadata.Name
+	}
+
+	return &types.ServiceComponentResp{
+		ID:            component.ID.String(),
+		Name:          component.Name,
+		Type:          component.Type,
+		ComponentType: componentType,
+		Provider: types.ProviderInfo{
+			ID:   component.Provider,
+			Name: providerName,
+		},
+		Status:   string(component.Status),
+		Message:  component.Message,
+		Metadata: component.Metadata,
+	}, nil
+}
+
+// resolveComponentType returns the component type info with ID and display names populated.
+func (s *ApplicationServiceBase) resolveComponentType(typeID string, componentMetadata *types.Component, allComponents []types.Component) (types.ComponentType, error) {
+	var componentType types.ComponentType
+	if componentMetadata != nil {
+		componentType = componentMetadata.ComponentType
+	}
+	if componentType.ID == "" {
+		componentType.ID = typeID
+	}
+	if componentType.Name == "" || componentType.ShortName == "" {
+		catalogmodels.SetComponentTypeNames(&componentType, allComponents)
+	}
+
+	return componentType, nil
+}
+
+// loadServiceConnectors returns model connectors referenced by a service's dependencies.
+func (s *ApplicationServiceBase) loadServiceConnectors(ctx context.Context, dependencies []models.ServiceDependency, providers map[string]string, componentTypes map[string]types.ComponentType) ([]types.ServiceComponentResp, error) {
+	connectorIDs := make([]uuid.UUID, 0, len(dependencies))
+	for _, dependency := range dependencies {
+		if dependency.DependencyType == models.DependencyTypeConnector {
+			connectorIDs = append(connectorIDs, dependency.DependencyID)
+		}
+	}
+
+	connectors := make([]types.ServiceComponentResp, 0, len(connectorIDs))
+	if len(connectorIDs) == 0 {
+		return connectors, nil
+	}
+	if s.ConnectorRepo == nil {
+		return connectors, nil
+	}
+
+	connectorByID, err := s.ConnectorRepo.GetByIDs(ctx, connectorIDs)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load model connectors: %w", err)
+	}
+
+	for _, id := range connectorIDs {
+		connector, ok := connectorByID[id]
+		if !ok || connector.Type != string(constants.ConnectorTypeModels) {
+			// Connectors not found in the DB or not of type models are intentionally skipped
+			logger.DebugfCtx(ctx, "Connector %s not found or is not of type models; skipping", id)
+
+			continue
+		}
+		connectors = append(connectors, modelhelpers.ToServiceConnectorResp(connector, providers, componentTypes))
+	}
+
+	return connectors, nil
 }
 
 // filterComponentMetadata filters component parameters to exclude sensitive data.
@@ -998,7 +1075,7 @@ func (s *ApplicationServiceBase) GetApplicationResources(ctx context.Context, id
 		return nil, fmt.Errorf("failed to collect application resources: %w", err)
 	}
 
-	return buildResourcesResponse(resourceTotals), nil
+	return resourceTotals.Response(), nil
 }
 
 func (s *ApplicationServiceBase) collectResources(
@@ -1006,8 +1083,8 @@ func (s *ApplicationServiceBase) collectResources(
 	app *models.Application,
 	runtimeClient runtime.Runtime,
 	catalogProvider *catalog.CatalogProvider,
-) (*resourceTotals, error) {
-	totals := &resourceTotals{spyreCards: make(map[string]bool)}
+) (*catalogutils.ResourceTotals, error) {
+	totals := catalogutils.NewResourceTotals()
 	countedComponents := make(map[uuid.UUID]bool)
 
 	for _, service := range app.Services {
@@ -1024,7 +1101,7 @@ func (s *ApplicationServiceBase) processServiceResources(
 	service models.Service,
 	runtimeClient runtime.Runtime,
 	catalogProvider *catalog.CatalogProvider,
-	totals *resourceTotals,
+	totals *catalogutils.ResourceTotals,
 	countedComponents map[uuid.UUID]bool,
 ) error {
 	if err := s.addServiceResources(ctx, service, catalogProvider, runtimeClient, totals); err != nil {
@@ -1038,19 +1115,12 @@ func (s *ApplicationServiceBase) processServiceResources(
 	return nil
 }
 
-func addAllocatedResources(runtimeMetadata *clitemplates.AppMetadata, totals *resourceTotals) {
-	if runtimeMetadata.Resources != nil {
-		totals.allocatedCPU += runtimeMetadata.Resources.CPU
-		totals.allocatedMemory += runtimeMetadata.Resources.Memory
-	}
-}
-
 func (s *ApplicationServiceBase) addServiceResources(
 	ctx context.Context,
 	service models.Service,
 	catalogProvider *catalog.CatalogProvider,
 	runtimeClient runtime.Runtime,
-	totals *resourceTotals,
+	totals *catalogutils.ResourceTotals,
 ) error {
 	scopedProvider, err := catalogProvider.WithRuntime(runtimeClient.Type().String())
 	if err != nil {
@@ -1062,9 +1132,9 @@ func (s *ApplicationServiceBase) addServiceResources(
 		return fmt.Errorf("failed to load service runtime metadata for catalog ID %s: %w", service.CatalogID, err)
 	}
 
-	addAllocatedResources(runtimeMetadata, totals)
+	totals.AddAllocated(runtimeMetadata)
 
-	if err := addUsedResourcesByTemplateID(ctx, service.ID.String(), runtimeClient, totals); err != nil {
+	if err := totals.AddUsedByTemplateID(ctx, runtimeClient, service.ID.String()); err != nil {
 		return fmt.Errorf("failed to get service used resources: %w", err)
 	}
 
@@ -1076,7 +1146,7 @@ func (s *ApplicationServiceBase) addComponentResources(
 	serviceID uuid.UUID,
 	catalogProvider *catalog.CatalogProvider,
 	runtimeClient runtime.Runtime,
-	totals *resourceTotals,
+	totals *catalogutils.ResourceTotals,
 	countedComponents map[uuid.UUID]bool,
 ) error {
 	dependencies, err := s.ServiceDependencyRepo.GetDependenciesByServiceID(ctx, serviceID)
@@ -1104,89 +1174,50 @@ func (s *ApplicationServiceBase) processComponentResources(
 	componentID uuid.UUID,
 	catalogProvider *catalog.CatalogProvider,
 	runtimeClient runtime.Runtime,
-	totals *resourceTotals,
+	totals *catalogutils.ResourceTotals,
 ) error {
 	component, err := s.ComponentRepo.GetByID(ctx, componentID)
 	if err != nil {
 		return fmt.Errorf("failed to get component %s: %w", componentID, err)
 	}
 
-	scopedProvider, err := catalogProvider.WithRuntime(runtimeClient.Type().String())
+	componentRuntime, err := s.componentRuntime(ctx, component, catalogProvider, runtimeClient)
 	if err != nil {
-		return fmt.Errorf("failed to scope catalog provider for runtime %q: %w", runtimeClient.Type().String(), err)
+		return err
 	}
 
-	runtimeMetadata, err := scopedProvider.LoadComponentRuntimeMetadata(component.Type, component.Provider)
-	if err != nil {
-		return fmt.Errorf("failed to load runtime metadata for component %s/%s: %w", component.Type, component.Provider, err)
-	}
-
-	addAllocatedResources(runtimeMetadata, totals)
-
-	if err := addUsedResourcesByTemplateID(ctx, component.ID.String(), runtimeClient, totals); err != nil {
-		return fmt.Errorf("failed to get component used resources for %s: %w", component.ID, err)
+	if err := totals.AddComponent(ctx, componentRuntime, catalogProvider, component.Type, component.Provider, component.ID.String()); err != nil {
+		return fmt.Errorf("failed to get component resources for %s: %w", component.ID, err)
 	}
 
 	return nil
 }
 
-func addUsedResourcesByTemplateID(ctx context.Context, templateID string, runtimeClient runtime.Runtime, totals *resourceTotals) error {
-	filters := map[string][]string{
-		"label": {fmt.Sprintf("%s=%s", consts.ApplicationTemplateKey, templateID)},
+// componentRuntime returns the runtime a component's pods run on. Most components run next to the
+// application, so appRuntime is used. A model can be shared by applications and deployed on another
+// worker, in the models namespace rather than the application's, so it is reached through its own
+// worker, as the models API does; otherwise its usage and accelerators would be missing.
+func (s *ApplicationServiceBase) componentRuntime(
+	ctx context.Context,
+	component *models.Component,
+	catalogProvider *catalog.CatalogProvider,
+	appRuntime runtime.Runtime,
+) (runtime.Runtime, error) {
+	if component.WorkerID == nil || !slices.Contains(modelhelpers.New(catalogProvider).ComponentTypes(), component.Type) {
+		return appRuntime, nil
 	}
 
-	pods, err := runtimeClient.ListPods(ctx, filters)
+	workerName, _, err := s.Workers.Info(ctx, *component.WorkerID)
 	if err != nil {
-		return fmt.Errorf("failed to list pods for template %s: %w", templateID, err)
+		return nil, fmt.Errorf("failed to resolve worker of model %s: %w", component.ID, err)
 	}
 
-	for _, pod := range pods {
-		if err := collectPodResources(ctx, pod.Name, runtimeClient, totals); err != nil {
-			return fmt.Errorf("failed to get used resources for pod %s: %w", pod.Name, err)
-		}
-	}
-
-	return nil
-}
-
-func collectPodResources(ctx context.Context, podName string, runtimeClient runtime.Runtime, totals *resourceTotals) error {
-	resources, err := runtimeClient.GetPodResources(ctx, podName)
+	rt, err := s.Workers.NewRuntime(ctx, workerName, catalogutils.ModelsNamespace())
 	if err != nil {
-		return fmt.Errorf("failed to get resources for pod %s: %w", podName, err)
+		return nil, fmt.Errorf("failed to create runtime for model %s on worker %q: %w", component.ID, workerName, err)
 	}
 
-	for _, card := range resources.SpyreCards {
-		totals.spyreCards[card] = true
-	}
-
-	totals.usedCPU += resources.CPU
-	totals.usedMemory += resources.MemUsage
-
-	return nil
-}
-
-func buildResourcesResponse(totals *resourceTotals) *types.ApplicationResourcesResponse {
-	totalSpyreCards := make([]string, 0, len(totals.spyreCards))
-	for card := range totals.spyreCards {
-		totalSpyreCards = append(totalSpyreCards, card)
-	}
-
-	accelerators := make(map[string][]string)
-	if len(totalSpyreCards) > 0 {
-		accelerators[consts.SpyreResourceName] = totalSpyreCards
-	}
-
-	return &types.ApplicationResourcesResponse{
-		CPU: types.ApplicationCPUInfo{
-			Total: float64(totals.allocatedCPU),
-			Used:  math.Round(totals.usedCPU*consts.PercentageDivisor) / consts.PercentageDivisor,
-		},
-		Memory: types.ApplicationMemInfo{
-			TotalBytes: int64(totals.allocatedMemory),
-			UsedBytes:  int64(totals.usedMemory),
-		},
-		Accelerators: accelerators,
-	}
+	return rt, nil
 }
 
 // ApplicationsPs returns runtime pod/container status for an application by querying the configured runtime.

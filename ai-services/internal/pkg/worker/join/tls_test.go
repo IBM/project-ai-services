@@ -13,11 +13,12 @@ import (
 const testMTLSSecret = "test-mtls-secret"
 
 // writeTestCredentials writes a matching cert/key/CA set into a temp dir through
-// writeTLSMaterial and returns the directory.
+// writeTLSMaterial and returns the directory. The directory is a subdirectory that
+// writeTLSMaterial creates itself, since dirPerm only applies to directories it creates.
 func writeTestCredentials(t *testing.T) string {
 	t.Helper()
 
-	dir := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "worker-tls")
 	t.Setenv(workerconstants.MTLSEncryptionKeyEnv, testMTLSSecret)
 
 	certPEM, keyPEM := newSelfSignedPair(t)
@@ -91,16 +92,22 @@ func assertCaddyReadable(t *testing.T, dir string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dirInfo.Mode().Perm()&0o055 != 0o055 {
-		t.Errorf("dir mode %v: must be traversable by the Caddy user", dirInfo.Mode().Perm())
+	if dirInfo.Mode().Perm()&0o050 != 0o050 {
+		t.Errorf("dir mode %v: must be traversable by the Caddy user's group", dirInfo.Mode().Perm())
+	}
+	if dirInfo.Mode().Perm()&0o007 != 0 {
+		t.Errorf("dir mode %v: must not be accessible to other users", dirInfo.Mode().Perm())
 	}
 
 	keyInfo, err := os.Stat(filepath.Join(dir, tlsKeyFile))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if keyInfo.Mode().Perm()&0o044 != 0o044 {
-		t.Errorf("%s mode %v: the encrypted key must be readable by the Caddy user", tlsKeyFile, keyInfo.Mode().Perm())
+	if keyInfo.Mode().Perm()&0o040 != 0o040 {
+		t.Errorf("%s mode %v: the encrypted key must be readable by the Caddy user's group", tlsKeyFile, keyInfo.Mode().Perm())
+	}
+	if keyInfo.Mode().Perm()&0o007 != 0 {
+		t.Errorf("%s mode %v: the encrypted key must not be readable by other users", tlsKeyFile, keyInfo.Mode().Perm())
 	}
 }
 

@@ -734,6 +734,9 @@ const DigitalAssistantsPage = () => {
                     primaryButtonLabel="Delete"
                     primaryButtonLoadingLabel="Deleting..."
                     warningText="Deleting a digital assistant deployment permanently removes all associated components, including connected services, runtime metadata, and configurations, and cannot be undone."
+                    showInfoNotification
+                    infoNotificationTitle="Models will not be deleted."
+                    infoNotificationSubtitle="Models created by this deployment are not deleted automatically. If you delete this deployment, please remove any unused models from the Models page to free up accelerator resources."
                     onConfirmValueChange={(value) =>
                       dispatch({
                         type: "SHARED_SET_CONFIRM_VALUE",

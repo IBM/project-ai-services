@@ -32,7 +32,6 @@ from forecast.data_loader import (
     InvalidTableReferenceError,
     ParquetBatchWriter,
     ParquetWriteError,
-    UnsupportedColumnTypeError,
     build_arrow_schema,
     map_db_type_to_arrow,
 )
@@ -437,17 +436,36 @@ def test_extract_to_parquet_missing_column_writes_nothing(tmp_path):
 
 
 @pytest.mark.parametrize("db_type", ["BINARY", "VARBINARY", "VARBIN", "BLOB", "binary(16)"])
-def test_extract_to_parquet_names_binary_columns_before_querying(tmp_path, db_type):
-    """A binary column fails with a clear permanent error that names it, before any row is read."""
+def test_extract_to_parquet_leaves_a_requested_binary_column_out_and_logs_it(tmp_path, db_type, caplog):
+    """A requested binary column cannot be read, so it is left out of the file and named in the log."""
     catalogue = CATALOGUE + [("TEST", "ORDERS", "RAW", db_type, "Y")]
     conn = _FakeConnection(catalogue=catalogue)
-    with pytest.raises(UnsupportedColumnTypeError) as excinfo:
-        Db2DataLoader(_client(conn)).extract_to_parquet("ORDERS", ["ID", "RAW"], tmp_path / "o.parquet")
-    assert f"RAW ({db_type})" in str(excinfo.value) and "ORDERS" in str(excinfo.value)
-    assert "Leave them out" in str(excinfo.value)
+    with caplog.at_level("WARNING"):
+        result = Db2DataLoader(_client(conn)).extract_to_parquet("ORDERS", ["ID", "RAW", "FLAG"], tmp_path / "o.parquet")
+    assert result.columns == ["ID", "FLAG"]
+    assert pq.read_table(result.output_path).schema.names == ["ID", "FLAG"]
+    assert f"RAW ({db_type})" in caplog.text and "ORDERS" in caplog.text
+    assert "RAW" not in conn.executed[-1][0]  # the SELECT does not ask for it
+
+
+def test_extract_to_parquet_fails_when_every_requested_column_is_binary(tmp_path):
+    """With nothing left to read, the extraction fails with a permanent error before any row is read."""
+    catalogue = CATALOGUE + [("TEST", "ORDERS", "RAW", "BLOB", "Y")]
+    conn = _FakeConnection(catalogue=catalogue)
+    with pytest.raises(DBColumnNotFoundError, match="has no column that can be read") as excinfo:
+        Db2DataLoader(_client(conn)).extract_to_parquet("ORDERS", ["RAW"], tmp_path / "o.parquet")
     assert excinfo.value.is_permanent_failure is True
     assert len(conn.executed) == 1  # only the catalogue lookup, no SELECT
     assert list(tmp_path.iterdir()) == []
+
+
+def test_extract_to_parquet_without_columns_fails_when_every_column_is_binary(tmp_path):
+    """A table with only binary columns has nothing to read."""
+    catalogue = [("TEST", "ORDERS", "RAW", "BLOB", "Y")]
+    with pytest.raises(DBColumnNotFoundError, match="has no column that can be read"):
+        Db2DataLoader(_client(_FakeConnection(catalogue=catalogue))).extract_to_parquet(
+            "ORDERS", [], tmp_path / "o.parquet"
+        )
 
 
 def test_extract_to_parquet_ignores_binary_columns_that_are_not_requested(tmp_path):
@@ -459,10 +477,20 @@ def test_extract_to_parquet_ignores_binary_columns_that_are_not_requested(tmp_pa
     assert result.rows_written == 10
 
 
-def test_extract_to_parquet_requires_columns(tmp_path):
-    """An empty column list is rejected."""
-    with pytest.raises(DBColumnNotFoundError):
-        Db2DataLoader(_client()).extract_to_parquet("ORDERS", [], tmp_path / "o.parquet")
+def test_extract_to_parquet_without_columns_reads_every_column(tmp_path):
+    """An empty column list extracts every column of the table, in the catalogue order."""
+    result = Db2DataLoader(_client()).extract_to_parquet("ORDERS", [], tmp_path / "o.parquet")
+    assert result.columns == ["ID", "Amount", "REGION", "FLAG"]
+    assert pq.read_table(result.output_path).schema.names == ["ID", "Amount", "REGION", "FLAG"]
+
+
+def test_extract_to_parquet_without_columns_leaves_binary_columns_out(tmp_path):
+    """Binary columns cannot be read, so reading every column skips them instead of failing."""
+    catalogue = CATALOGUE + [("TEST", "ORDERS", "RAW", "BLOB", "Y")]
+    result = Db2DataLoader(_client(_FakeConnection(catalogue=catalogue))).extract_to_parquet(
+        "ORDERS", [], tmp_path / "o.parquet"
+    )
+    assert result.columns == ["ID", "Amount", "REGION", "FLAG"]
 
 
 def test_extract_to_parquet_stream_failure_leaves_no_file(tmp_path):

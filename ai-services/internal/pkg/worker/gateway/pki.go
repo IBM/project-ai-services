@@ -34,14 +34,17 @@ const (
 	workerCertTTL = 365 * 24 * time.Hour // 1 year
 
 	serialBitSize = 128
-	// dirPerm lets the Caddy container user (a different uid from the catalog
-	// process) reach the files in the PKI directory.
-	dirPerm  = 0o755
-	certPerm = 0o644
+	// dirPerm lets the Caddy container (a different uid from the catalog process,
+	// but in the catalog's group) reach the files in the PKI directory. Other users
+	// get no access. Podman Caddy joins the catalog's group (gid 0) through
+	// supplementalGroups; on OpenShift both pods share the volume's fsGroup.
+	dirPerm  = 0o750
+	certPerm = 0o640
 	// keyPerm is the mode of the AES-GCM encrypted server.key, which the Caddy
-	// container user must read so the encrypted_file Caddy module can decrypt it in
-	// memory. ca.key is never read by Caddy and keeps caKeyPerm.
-	keyPerm = 0o644
+	// container must read, as a member of the file's group, so the encrypted_file
+	// Caddy module can decrypt it in memory. ca.key is never read by Caddy and
+	// keeps caKeyPerm.
+	keyPerm = 0o640
 	// caKeyPerm is the mode of the encrypted CA signing key. Only the catalog reads it.
 	caKeyPerm = 0o600
 )

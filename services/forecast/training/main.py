@@ -22,6 +22,7 @@ import argparse
 import os
 import resource
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pandas as pd
@@ -68,12 +69,40 @@ def in_job_spelling(data: pd.DataFrame, job: TrainingJob) -> pd.DataFrame:
     return data.rename(columns=rename)
 
 
+def choose_input_names(data: pd.DataFrame, job: TrainingJob) -> list[str]:
+    """Return the input columns to train on.
+
+    No input columns configured: every column of ``data`` but the target, in the spelling of the table.
+    Otherwise the configured ones that ``data`` has. The loader leaves out the columns that it cannot read
+    (those of a binary type) and has already checked that the others exist, so one that is missing is
+    ignored.
+    """
+    if not job.input_names:
+        return [name for name in data.columns if name.upper() != job.target_column.upper()]
+    present = {name.upper() for name in data.columns}
+    return [name for name in job.input_names if name.upper() in present]
+
+
 def run(job_file: Path, data_path: Path, output_dir: Path) -> Path:
     """Train on ``data_path``, write the forecaster to ``output_dir`` and return it."""
     job = read_job(job_file)
     report_dir = job_file.parent
 
-    data = in_job_spelling(pd.read_parquet(data_path), job)
+    data = pd.read_parquet(data_path)
+    if job.target_column.upper() not in {name.upper() for name in data.columns}:
+        raise PermanentFailure(
+            f"Target column {job.target_column} is not in the data of table {job.source_table}: "
+            "a column of a binary type cannot be the target"
+        )
+    input_names = choose_input_names(data, job)
+    if not input_names:
+        raise PermanentFailure(
+            f"Table {job.source_table} has no input column that can be read"
+            if job.input_names
+            else f"Table {job.source_table} has no column besides target column {job.target_column}"
+        )
+    job = replace(job, input_names=input_names)
+    data = in_job_spelling(data, job)
     rows_read = len(data)
     write_result(report_dir, {"rows_read": rows_read})
     if rows_read == 0:
@@ -94,6 +123,8 @@ def run(job_file: Path, data_path: Path, output_dir: Path) -> Path:
             "validation_score": trained.validation_score,
             "test_score": trained.test_score,
             "training_seconds": trained.training_seconds,
+            # What was trained on: the forecast API validates rows against it.
+            "input_columns": job.input_names,
         },
     )
     return output_dir

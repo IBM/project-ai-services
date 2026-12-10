@@ -552,6 +552,19 @@ definitions:
       name:
         type: string
     type: object
+  github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_models.ModelResourcesResponse:
+    properties:
+      accelerators:
+        additionalProperties:
+          items:
+            type: string
+          type: array
+        type: object
+      cpu:
+        $ref: '#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_types.ApplicationCPUInfo'
+      memory:
+        $ref: '#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_types.ApplicationMemInfo'
+    type: object
   github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_models.PropagationError:
     properties:
       error:
@@ -840,6 +853,10 @@ definitions:
       catalog_id:
         type: string
       components:
+        items:
+          $ref: '#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_types.ServiceComponentResp'
+        type: array
+      connectors:
         items:
           $ref: '#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_types.ServiceComponentResp'
         type: array
@@ -1340,6 +1357,8 @@ definitions:
     type: object
   github_com_project-ai-services_ai-services_internal_pkg_catalog_types.ServiceComponentResp:
     properties:
+      component_type:
+        $ref: '#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_types.ComponentType'
       id:
         type: string
       message:
@@ -1347,6 +1366,8 @@ definitions:
       metadata:
         additionalProperties: {}
         type: object
+      name:
+        type: string
       provider:
         $ref: '#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_types.ProviderInfo'
       status:
@@ -3724,6 +3745,54 @@ paths:
       security:
       - BearerAuth: []
       summary: Get process and pod status for a model
+      tags:
+      - Models
+  /models/{id}/resources:
+    get:
+      description: Retrieves used and total allocated CPU (in cores) and memory usage
+        (in bytes), along with the hardware accelerator cards of a model. A remote
+        model runs no pods on a worker, so it reports zeros. Accessing a model created
+        by another user returns 403 Forbidden.
+      parameters:
+      - description: Model ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_apiserver_models.ModelResourcesResponse'
+        "400":
+          description: Invalid model ID format
+          schema:
+            $ref: '#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse'
+        "403":
+          description: User does not own the model
+          schema:
+            $ref: '#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse'
+        "404":
+          description: Model not found
+          schema:
+            $ref: '#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse'
+        "422":
+          description: Worker unreachable (local models only)
+          schema:
+            $ref: '#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/internal_pkg_catalog_apiserver_handlers.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Get model resources
       tags:
       - Models
   /resources:

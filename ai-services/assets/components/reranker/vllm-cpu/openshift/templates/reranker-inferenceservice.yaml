@@ -30,9 +30,9 @@ spec:
           mountPath: /dev/shm
       resources:
         requests:
-          memory: {{ .Values.resources.requests.memory | quote }}
+          memory: {{ .Values.resources.memory | int64 | quote }}
         limits:
-          memory: {{ .Values.resources.limits.memory | quote }}
+          memory: {{ .Values.resources.memory | int64 | quote }}
       runtime: cpu-temp
       storageUri: hf://{{ .Values.model }}
       args:

@@ -247,13 +247,14 @@ func (r *connectorRepo) GetByID(ctx context.Context, id uuid.UUID, includeCreds 
 
 // GetByIDs fetches all connectors whose IDs are in ids in a single query.
 // Returns a map keyed by connector ID; IDs absent from the DB are simply not present.
-// Sensitive metadata is never selected.
+// Metadata is populated to support API mapping (e.g., retrieving component_type) but is
+// sanitized in-memory to ensure no sensitive datasource or model credentials can be returned.
 func (r *connectorRepo) GetByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]models.Connector, error) {
 	if len(ids) == 0 {
 		return make(map[uuid.UUID]models.Connector), nil
 	}
 
-	query := `SELECT ` + nonSensitiveColumns + ` FROM connectors WHERE id = ANY($1)`
+	query := `SELECT ` + allColumns + ` FROM connectors WHERE id = ANY($1)`
 
 	rows, err := r.pool.Query(ctx, query, ids)
 	if err != nil {
@@ -264,9 +265,18 @@ func (r *connectorRepo) GetByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid
 	result := make(map[uuid.UUID]models.Connector, len(ids))
 
 	for rows.Next() {
-		c, err := scanConnector(rows)
+		c, err := scanConnectorWithCreds(rows)
 		if err != nil {
 			return nil, err
+		}
+
+		// Sanitize Metadata in-memory to ensure no sensitive datasource or model credentials can be returned
+		if c.Metadata != nil {
+			compType := c.Metadata["component_type"]
+			c.Metadata = map[string]any{}
+			if compType != nil {
+				c.Metadata["component_type"] = compType
+			}
 		}
 
 		result[c.ID] = *c

@@ -522,8 +522,8 @@ const AddDataSourceModal = ({
         )}
 
         {/* ── Details section ──────────────────────────────────────────────── */}
-        <Section className={styles.detailsSection}>
-          <Heading className={styles.sectionHeading}>Details</Heading>
+        <Section className={styles.paramSection}>
+          <Heading className={styles.sectionTitle}>Details</Heading>
 
           <TextInput
             id="add-datasource-name"

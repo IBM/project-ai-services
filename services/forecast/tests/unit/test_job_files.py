@@ -205,6 +205,14 @@ def test_a_value_of_the_wrong_type_is_left_out(tmp_path, key, value):
     assert job_files.read_result(tmp_path) == {k: v for k, v in FULL_RESULT.items() if k != key}
 
 
+def test_the_input_columns_of_a_result_are_read_when_they_are_names(tmp_path):
+    job_files.write_result(tmp_path, {"rows_read": 1, "input_columns": ["A", "B"]})
+    assert job_files.read_result(tmp_path) == {"rows_read": 1, "input_columns": ["A", "B"]}
+
+    job_files.write_result(tmp_path, {"rows_read": 1, "input_columns": ["A", 2]})
+    assert job_files.read_result(tmp_path) == {"rows_read": 1}
+
+
 def test_a_long_text_in_a_result_is_cut(tmp_path):
     job_files.write_result(tmp_path, {"algorithm": "x" * 5000})
 

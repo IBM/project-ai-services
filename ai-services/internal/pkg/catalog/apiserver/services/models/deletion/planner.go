@@ -12,6 +12,7 @@ import (
 	dbmodels "github.com/project-ai-services/ai-services/internal/pkg/catalog/db/models"
 	catalogutils "github.com/project-ai-services/ai-services/internal/pkg/catalog/utils"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/validators"
+	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 )
 
 // Planner plans model deletions: it resolves where a model runs and which gateway route to remove.
@@ -35,7 +36,9 @@ func (p *Planner) PlanLocal(ctx context.Context, comp *dbmodels.Component, worke
 
 	rt, err := p.workers.NewRuntime(ctx, workerName, catalogutils.ModelsNamespace())
 	if err != nil {
-		return nil, validators.Unprocessable("cannot reach worker %q: %v", workerName, err)
+		logger.ErrorfCtx(ctx, "failed to reach worker %q: %v", workerName, err)
+
+		return nil, validators.Unprocessable("cannot reach worker %q", workerName)
 	}
 
 	// The provider names the tokenize passthrough. A provider the catalog no longer lists (e.g. a

@@ -97,6 +97,8 @@ jobs:
       # --- CVE scan ---
 
       - name: Trivy vulnerability scan
+        # Run even if the license scan failed, so both results are reported.
+        if: ${{ !cancelled() }}
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           input: ${{ env.IMAGE_FILE_NAME }}

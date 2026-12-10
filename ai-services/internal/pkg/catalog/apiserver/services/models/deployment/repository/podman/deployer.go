@@ -88,7 +88,7 @@ func (d *PodmanDeployer) Check(ctx context.Context, rt runtime.Runtime, plans []
 		return nil
 	}
 
-	free, err := podmanutils.FreeAccelerators(ctx, rt)
+	free, err := podmanutils.FreeAccelerators(ctx, rt, required)
 	if err != nil {
 		return err
 	}
@@ -128,7 +128,7 @@ func (d *PodmanDeployer) Prepare(ctx context.Context, plan *types.LocalPlan) err
 	return nil
 }
 
-// Start allocates Spyre cards when the provider needs them, starts the pods and returns the
+// Start allocates Spyre cards and AMD GPUs when the provider needs them, starts the pods and returns the
 // model server's endpoints.
 //
 // A model on the local worker is reached at the pod's own address. For a remote worker the pod is
@@ -159,18 +159,16 @@ func (d *PodmanDeployer) Start(ctx context.Context, plan *types.LocalPlan) (type
 	}
 	defer release()
 
-	var spyrePool *deploymenttypes.SpyreCardPool
-	if addresses, ok := picked[accelerator.Spyre]; ok {
-		spyrePool = &deploymenttypes.SpyreCardPool{Addresses: addresses}
-	}
+	spyrePool := poolOf(accelerator.Spyre, picked)
+	amdPool := poolOf(accelerator.AMD, picked)
 
 	baseDir, err := podmanutils.FetchBaseDir(ctx, plan.Runtime)
 	if err != nil {
 		return types.ModelEndpoints{}, err
 	}
 
-	// Same code path as application components: it handles ordered PodTemplateExecutions, Spyre
-	// env injection, the ai-services.io/template label used by deletion, and endpoint extraction.
+	// Same code path as application components: it handles ordered PodTemplateExecutions, Spyre and
+	// AMD GPU env injection, the ai-services.io/template label used by deletion, and endpoint extraction.
 	podEndpoints, err := podmanutils.DeployComponentPods(ctx, podmanutils.ComponentPodsParams{
 		Runtime:       plan.Runtime,
 		ComponentID:   plan.ComponentID,
@@ -179,6 +177,7 @@ func (d *PodmanDeployer) Start(ctx context.Context, plan *types.LocalPlan) (type
 		Metadata:      metadata,
 		Templates:     tmpls,
 		SpyrePool:     spyrePool,
+		AMDGPUPool:    amdPool,
 		BaseDir:       baseDir,
 	})
 	if err != nil {
@@ -242,6 +241,7 @@ type cardPicker func(ctx context.Context, rt runtime.Runtime, required int, rese
 // accelerator vendor is added here, next to requiredCards and podmanutils.FreeAccelerators.
 var cardPickers = map[accelerator.Type]cardPicker{
 	accelerator.Spyre: pickSpyreCards,
+	accelerator.AMD:   pickAMDGPUs,
 }
 
 func pickSpyreCards(ctx context.Context, rt runtime.Runtime, required int, reserved map[string]struct{}) ([]string, error) {
@@ -251,6 +251,25 @@ func pickSpyreCards(ctx context.Context, rt runtime.Runtime, required int, reser
 	}
 
 	return pool.Addresses, nil
+}
+
+func pickAMDGPUs(ctx context.Context, rt runtime.Runtime, required int, reserved map[string]struct{}) ([]string, error) {
+	pool, err := podmanutils.NewAMDGPUPool(ctx, rt, required, reserved)
+	if err != nil {
+		return nil, fmt.Errorf("AMD GPU allocation failed: %w", err)
+	}
+
+	return pool.Addresses, nil
+}
+
+// poolOf returns a pool of the addresses picked for the accelerator type, or nil when none were.
+func poolOf(t accelerator.Type, picked map[accelerator.Type][]string) *deploymenttypes.AcceleratorPool {
+	addresses, ok := picked[t]
+	if !ok {
+		return nil
+	}
+
+	return &deploymenttypes.AcceleratorPool{Type: t, Addresses: addresses}
 }
 
 // reserveCards picks the required cards, of every accelerator type, of the plan's worker, that no
@@ -354,7 +373,12 @@ func requiredCards(
 		return nil, err
 	}
 
-	return accelerator.Counts{accelerator.Spyre: spyre}, nil
+	amd, err := countAMDGPUs(ctx, provider, tmpls, values)
+	if err != nil {
+		return nil, err
+	}
+
+	return accelerator.Counts{accelerator.Spyre: spyre, accelerator.AMD: amd}, nil
 }
 
 func countSpyreCards(
@@ -366,6 +390,20 @@ func countSpyreCards(
 	required, err := provider.CollectSpyreCardsFromTemplates(ctx, tmpls, values)
 	if err != nil {
 		return 0, fmt.Errorf("failed to count required Spyre cards: %w", err)
+	}
+
+	return required, nil
+}
+
+func countAMDGPUs(
+	ctx context.Context,
+	provider *catalog.CatalogProvider,
+	tmpls map[string]*texttemplate.Template,
+	values map[string]any,
+) (int, error) {
+	required, err := provider.CollectAMDGPUsFromTemplates(ctx, tmpls, values)
+	if err != nil {
+		return 0, fmt.Errorf("failed to count required AMD GPUs: %w", err)
 	}
 
 	return required, nil

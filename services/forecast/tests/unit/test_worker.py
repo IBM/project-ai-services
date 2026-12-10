@@ -234,7 +234,8 @@ def test_run_writes_rows_read_first_and_then_the_full_result(volumes, monkeypatc
     assert written[0] == {"rows_read": 300}
     final = job_files.read_result(volumes.report)
     assert set(final) == {
-        "rows_read", "algorithm", "validation_metric", "validation_score", "test_score", "training_seconds"
+        "rows_read", "algorithm", "validation_metric", "validation_score", "test_score", "training_seconds",
+        "input_columns",
     }
     assert written[-1] == final
     assert final["rows_read"] == 300
@@ -373,9 +374,73 @@ def test_columns_are_trained_under_the_spelling_of_the_configuration(volumes):
     assert [i.name for i in session.get_inputs()] == ["Region", "QUANTITY", "price"]
 
 
-def test_a_column_that_the_file_lacks_is_a_permanent_failure(volumes):
-    with pytest.raises(PermanentFailure, match="Column PRICE is missing"):
-        run_worker(volumes, make_table(50).drop(columns="PRICE"))
+def test_without_input_columns_every_column_but_the_target_is_trained_and_reported(volumes):
+    job = TrainingJob(
+        job_id=7,
+        model_version=3,
+        connector_id=CONNECTOR_ID,
+        source_table="ORDERS",
+        target_column="late",
+        input_names=[],
+    )
+
+    published = run_worker(volumes, make_table(200), job)
+
+    session = ort.InferenceSession(str(published / "1" / "model.onnx"))
+    assert [i.name for i in session.get_inputs()] == ["REGION", "QUANTITY", "PRICE"]
+    assert job_files.read_result(volumes.report)["input_columns"] == ["REGION", "QUANTITY", "PRICE"]
+
+
+def test_a_table_with_only_the_target_column_is_a_permanent_failure_without_input_columns(volumes):
+    job = TrainingJob(
+        job_id=7,
+        model_version=3,
+        connector_id=CONNECTOR_ID,
+        source_table="ORDERS",
+        target_column="LATE",
+        input_names=[],
+    )
+
+    with pytest.raises(PermanentFailure, match="no column besides target column"):
+        run_worker(volumes, make_table(50)[["LATE"]], job)
+
+
+def test_an_input_column_that_the_file_lacks_is_left_out_and_the_rest_reported(volumes):
+    # The loader leaves out the columns of a binary type, so the file does not have them.
+    published = run_worker(volumes, make_table(200).drop(columns="PRICE"))
+
+    session = ort.InferenceSession(str(published / "1" / "model.onnx"))
+    assert [i.name for i in session.get_inputs()] == ["REGION", "QUANTITY"]
+    assert job_files.read_result(volumes.report)["input_columns"] == ["REGION", "QUANTITY"]
+
+
+def test_the_input_columns_are_reported_even_when_they_are_the_configured_ones(volumes):
+    run_worker(volumes, make_table(200))
+
+    assert job_files.read_result(volumes.report)["input_columns"] == ["REGION", "QUANTITY", "PRICE"]
+
+
+def test_a_job_whose_input_columns_the_file_all_lacks_is_a_permanent_failure(volumes):
+    with pytest.raises(PermanentFailure, match="has no input column that can be read"):
+        run_worker(volumes, make_table(50)[["LATE"]])
+    assert not volumes.output.exists()
+
+
+@pytest.mark.parametrize("input_names", [["REGION", "QUANTITY", "PRICE"], []])
+def test_a_target_that_the_file_lacks_is_a_permanent_failure(volumes, input_names):
+    # The loader leaves out a column of a binary type, the target included.
+    job = TrainingJob(
+        job_id=7,
+        model_version=3,
+        connector_id=CONNECTOR_ID,
+        source_table="ORDERS",
+        target_column="LATE",
+        input_names=input_names,
+    )
+
+    with pytest.raises(PermanentFailure, match="binary type cannot be the target"):
+        run_worker(volumes, make_table(50).drop(columns="LATE"), job)
+    assert not volumes.output.exists()
 
 
 def test_a_column_that_the_file_spells_two_ways_is_a_permanent_failure(volumes):

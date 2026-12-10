@@ -21,6 +21,7 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/profiles"
 	catalogutils "github.com/project-ai-services/ai-services/internal/pkg/catalog/utils"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/validators"
+	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 	"github.com/project-ai-services/ai-services/internal/pkg/runtime"
 	runtimeTypes "github.com/project-ai-services/ai-services/internal/pkg/runtime/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/utils"
@@ -77,7 +78,9 @@ func (p *ModelPlanner) resolveWorkerDeployer(ctx context.Context, workerName str
 	// to the shared models namespace; Podman ignores it.
 	rt, err := p.workers.NewRuntime(ctx, workerName, catalogutils.ModelsNamespace())
 	if err != nil {
-		return nil, nil, validators.Unprocessable("cannot reach worker %q: %v", workerName, err)
+		logger.ErrorfCtx(ctx, "failed to reach worker %q: %v", workerName, err)
+
+		return nil, nil, validators.Unprocessable("cannot reach worker %q", workerName)
 	}
 
 	deployer, ok := p.deployers[rt.Type()]
