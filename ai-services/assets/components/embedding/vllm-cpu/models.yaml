@@ -10,9 +10,7 @@
         - title: "Services"
           layout: full
           values:
-            - "Find similar items: Compatible (Core Engine) — Generates dense embeddings to identify similar items, recommendations, and duplicates."
-            - "Digitize documents: Compatible (Indexing) — Embeds parsed document text chunks for instant vector searchability."
-            - "Question and answer: Compatible (Retriever) — Powers first-stage semantic retrieval over document repositories."
+            - "Digital assistant (RAG): Compatible (Core Engine) — Generates dense embeddings for document indexing, first-stage semantic retrieval, and similar-item search."
             - "Extract information / Summarize / Translate / Redact: Incompatible — Requires generative language model."
         - title: "Business workflows"
           layout: full
