@@ -7,60 +7,16 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/worker/workertest"
 	catalogconstants "github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 	dbrepo "github.com/project-ai-services/ai-services/internal/pkg/catalog/db/repository"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/validators"
 	"github.com/project-ai-services/ai-services/internal/pkg/constants"
-	"github.com/project-ai-services/ai-services/internal/pkg/runtime"
 	"github.com/project-ai-services/ai-services/internal/pkg/runtime/mock"
 	runtimeTypes "github.com/project-ai-services/ai-services/internal/pkg/runtime/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-type fakeWorkerResolver struct {
-	rt      runtime.Runtime
-	err     error
-	rtType  string
-	name    string
-	idFound bool
-}
-
-func (f *fakeWorkerResolver) ID(_ string) (uuid.UUID, bool) {
-	return uuid.New(), f.idFound
-}
-
-func (f *fakeWorkerResolver) Info(_ context.Context, _ uuid.UUID) (string, string, error) {
-	return f.name, f.rtType, f.err
-}
-
-func (f *fakeWorkerResolver) Validate(_ context.Context, _ string) error {
-	return f.err
-}
-
-func (f *fakeWorkerResolver) RuntimeType(_ context.Context, _ string) (string, error) {
-	return f.rtType, f.err
-}
-
-func (f *fakeWorkerResolver) DomainSuffix(_ string) (string, error) {
-	return ".nip.io", f.err
-}
-
-func (f *fakeWorkerResolver) PrivateIngressHost(name string) (string, error) {
-	return name + ".nip.io", f.err
-}
-
-func (f *fakeWorkerResolver) PrivateIngressPort(_ string) string {
-	return "8080"
-}
-
-func (f *fakeWorkerResolver) NewRuntime(_ context.Context, _, _ string) (runtime.Runtime, error) {
-	if f.err != nil {
-		return nil, f.err
-	}
-
-	return f.rt, nil
-}
 
 func TestGetPS_RemoteModel(t *testing.T) {
 	modelID := uuid.New()
@@ -73,7 +29,7 @@ func TestGetPS_RemoteModel(t *testing.T) {
 		Model:          "ibm/granite-4-h-small",
 	}
 
-	getter := New(&fakeWorkerResolver{})
+	getter := New(&workertest.Resolver{})
 	resp, err := getter.GetPS(context.Background(), row)
 
 	require.NoError(t, err)
@@ -117,7 +73,7 @@ spec:
 		WorkerRuntimeType: "podman",
 	}
 
-	resolver := &fakeWorkerResolver{rt: mockRT, rtType: "podman"}
+	resolver := &workertest.Resolver{Runtime: mockRT, RType: "podman"}
 	getter := New(resolver)
 	resp, err := getter.GetPS(context.Background(), row)
 
@@ -147,7 +103,7 @@ func TestGetPS_WorkerUnreachable(t *testing.T) {
 		WorkerRuntimeType: "podman",
 	}
 
-	resolver := &fakeWorkerResolver{err: errors.New("connection refused")}
+	resolver := &workertest.Resolver{Err: errors.New("connection refused")}
 	getter := New(resolver)
 	_, err := getter.GetPS(context.Background(), row)
 
@@ -171,7 +127,7 @@ func TestGetPS_LocalModel_OpenShiftNamespace(t *testing.T) {
 		WorkerRuntimeType: "openshift",
 	}
 
-	resolver := &fakeWorkerResolver{rt: mockRT, rtType: "openshift"}
+	resolver := &workertest.Resolver{Runtime: mockRT, RType: "openshift"}
 	getter := New(resolver)
 	resp, err := getter.GetPS(context.Background(), row)
 

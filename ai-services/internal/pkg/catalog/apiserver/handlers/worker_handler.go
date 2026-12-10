@@ -16,9 +16,7 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/db/repository"
 	catalogtypes "github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	catalogutils "github.com/project-ai-services/ai-services/internal/pkg/catalog/utils"
-	"github.com/project-ai-services/ai-services/internal/pkg/constants"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
-	"github.com/project-ai-services/ai-services/internal/pkg/runtime/remote"
 	"github.com/project-ai-services/ai-services/internal/pkg/runtime/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/utils"
 	workerconstants "github.com/project-ai-services/ai-services/internal/pkg/worker/constants"
@@ -372,10 +370,6 @@ func (h *WorkerHandler) DeleteWorker(c *gin.Context) {
 		return
 	}
 
-	// Deregister closes the worker's command channel, so the secret has to go first. It is skipped
-	// while applications remain: Deregister refuses those workers and they still need it.
-	h.deleteCatalogAuthSecret(ctx, w.Name, workerID)
-
 	deleted, err := h.reg.Deregister(ctx, workerID)
 	if err != nil {
 		if errors.Is(err, registry.ErrWorkerHasApplications) {
@@ -402,27 +396,6 @@ func (h *WorkerHandler) DeleteWorker(c *gin.Context) {
 }
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
-
-// deleteCatalogAuthSecret removes the shared catalog auth secret the catalog created on a Podman
-// worker. It is best-effort: the worker may be offline, and the secret holds only addresses that
-// are rewritten on the next deploy, so a failure is logged and never blocks the deletion.
-// OpenShift is skipped because the secret lives in the application namespace and goes with it.
-func (h *WorkerHandler) deleteCatalogAuthSecret(ctx context.Context, workerName string, workerID uuid.UUID) {
-	rtType, connected := h.reg.WorkerRuntimeType(workerName)
-	if !connected || types.RuntimeType(rtType) != types.RuntimeTypePodman {
-		return
-	}
-
-	appIDs, err := h.repo.GetApplicationIDsByWorkerIDs(ctx, []uuid.UUID{workerID})
-	if err != nil || len(appIDs[workerID]) > 0 {
-		return
-	}
-
-	rt := remote.New(workerName, types.RuntimeTypePodman, h.reg)
-	if err := rt.DeleteSecret(ctx, constants.CatalogAuthSecret); err != nil && !utils.IsNotFoundError(err) {
-		logger.WarningfCtx(ctx, "worker handler: could not delete secret %s on worker %s: %v", constants.CatalogAuthSecret, workerName, err)
-	}
-}
 
 // fetchAppIDs does a single bulk query for all workers and returns a map of workerID → appIDs.
 func (h *WorkerHandler) fetchAppIDs(ctx context.Context, workers []models.Worker) (map[uuid.UUID][]uuid.UUID, error) {

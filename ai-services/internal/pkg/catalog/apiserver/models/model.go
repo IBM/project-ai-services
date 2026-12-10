@@ -128,3 +128,7 @@ type GenerateModelKeyResponse struct {
 
 // ModelPSResponse represents the response for process and pod status of a model.
 type ModelPSResponse = types.ModelPSResponse
+
+// ModelResourcesResponse represents the CPU, memory and accelerator usage of a model. It is the
+// same response as the one of an application.
+type ModelResourcesResponse = types.ApplicationResourcesResponse
