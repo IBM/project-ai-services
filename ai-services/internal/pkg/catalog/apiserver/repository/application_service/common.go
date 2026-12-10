@@ -1328,7 +1328,7 @@ func (s *ApplicationServiceBase) collectComponentPods(
 				continue
 			}
 
-			componentRT, namespace := s.componentRuntime(ctx, rt, modelRT, runtimeType, dependency.DependencyID)
+			componentRT, namespace, instanceName := s.componentRuntime(ctx, rt, modelRT, runtimeType, dependency.DependencyID)
 
 			componentPod, err := loadApplicationPods(ctx, componentRT, componentID)
 			if err != nil {
@@ -1338,6 +1338,7 @@ func (s *ApplicationServiceBase) collectComponentPods(
 			}
 			for i := range componentPod {
 				componentPod[i].Namespace = namespace
+				componentPod[i].InstanceName = instanceName
 			}
 
 			componentMap[componentID] = componentPod
@@ -1354,24 +1355,31 @@ func (s *ApplicationServiceBase) collectComponentPods(
 	return componentPods, nil
 }
 
-// componentRuntime picks the runtime a component's pods are read from, and the namespace to report for
-// them. A model is deployed in the shared models namespace, which is only reported on OpenShift.
+// componentRuntime picks the runtime a component's pods are read from, the namespace to report for
+// them and the component's name.
 func (s *ApplicationServiceBase) componentRuntime(
 	ctx context.Context,
 	rt runtime.Runtime,
 	modelRT runtime.Runtime,
 	runtimeType string,
 	componentID uuid.UUID,
-) (runtime.Runtime, string) {
-	if !s.isModelComponent(ctx, componentID) {
-		return rt, ""
+) (runtime.Runtime, string, string) {
+	comp, err := s.ComponentRepo.GetByID(ctx, componentID)
+	if err != nil || comp == nil {
+		logger.ErrorfCtx(ctx, "failed to get component %s to check model type: %v", componentID, err)
+
+		return rt, "", ""
+	}
+
+	if !s.Provider.IsModelComponentType(comp.Type) {
+		return rt, "", comp.Name
 	}
 
 	if runtimeTypes.RuntimeType(runtimeType) == runtimeTypes.RuntimeTypeOpenShift {
-		return modelRT, catalogutils.ModelsNamespace()
+		return modelRT, catalogutils.ModelsNamespace(), comp.Name
 	}
 
-	return modelRT, ""
+	return modelRT, "", comp.Name
 }
 
 // collectRemoteModels returns the status of the remote models the services use. A remote model is a
@@ -1412,18 +1420,6 @@ func (s *ApplicationServiceBase) collectRemoteModels(ctx context.Context, servic
 	}
 
 	return remoteModels
-}
-
-// isModelComponent reports whether the component is a model, which lives outside the application namespace.
-func (s *ApplicationServiceBase) isModelComponent(ctx context.Context, componentID uuid.UUID) bool {
-	comp, err := s.ComponentRepo.GetByID(ctx, componentID)
-	if err != nil || comp == nil {
-		logger.ErrorfCtx(ctx, "failed to get component %s to check model type: %v", componentID, err)
-
-		return false
-	}
-
-	return s.Provider.IsModelComponentType(comp.Type)
 }
 
 func loadApplicationPods(ctx context.Context, rt runtime.Runtime, appID string) ([]types.Pod, error) {

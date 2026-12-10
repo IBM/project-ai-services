@@ -108,6 +108,9 @@ func BuildPodRowFromAPI(appName, workerName, namespace, runtimeType string, pod 
 	runtime := cmp.Or(runtimeType, emptyValue)
 	ns := cmp.Or(pod.Namespace, namespace, emptyValue)
 	podName := cmp.Or(pod.PodName, emptyValue)
+	if pod.InstanceName != "" {
+		podName = fmt.Sprintf("%s (%s)", podName, pod.InstanceName)
+	}
 
 	// If wide option flag is not set, return normal columns only
 	if !wideOutput {

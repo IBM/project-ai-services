@@ -113,10 +113,10 @@ func renderApplicationPS(ctx context.Context, opts appTypes.ListOptions) error {
 			printer.AppendRow(row...)
 		}
 
-		// Remote models run outside the cluster
-		// One row each, named after the model, with the model's own status.
+		// Remote models run outside the cluster, so they have no pod: the row shows '-' for the pod,
+		// followed by the model's name as its instance, and the model's own status.
 		for _, m := range psResp.RemoteModels {
-			pod := catalogTypes.Pod{PodName: m.Name, Status: catalogTypes.Status(m.Status)}
+			pod := catalogTypes.Pod{InstanceName: m.Name, Status: catalogTypes.Status(m.Status)}
 			printer.AppendRow(cliUtils.BuildPodRowFromAPI(psResp.Name, "", "", "", pod, opts.OutputWide)...)
 		}
 	}
