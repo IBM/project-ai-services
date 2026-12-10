@@ -281,6 +281,11 @@ func TestBuildConnectorResp(t *testing.T) {
 		Message:  "ok",
 		Metadata: map[string]any{
 			constants.MetadataKeyComponentType: "llm",
+			constants.MetadataKeyModel:         "gpt-4",
+			constants.MetadataKeyParams: map[string]any{
+				constants.ParamMaxModelLen:  131072,
+				constants.ParamMaxBatchSize: 64,
+			},
 		},
 	}
 	componentTypes := map[string]types.ComponentType{
@@ -298,6 +303,7 @@ func TestBuildConnectorResp(t *testing.T) {
 			Provider:      types.ProviderInfo{ID: "openai", Name: "OpenAI"},
 			Status:        string(models.ConnectorStatusConnected),
 			Message:       "ok",
+			Metadata:      map[string]any{constants.MetadataKeyModel: "gpt-4"},
 		}, got)
 	})
 
