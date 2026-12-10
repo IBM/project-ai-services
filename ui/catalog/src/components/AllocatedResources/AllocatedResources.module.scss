@@ -1,0 +1,102 @@
+@use "carbonTokens" as *;
+
+.resourceCard {
+  width: 100%;
+}
+
+.resourceCard :global(.c4p--card__title) {
+  @include type-style("heading-compact-01");
+  width: 100%;
+  height: 100%;
+}
+
+.resourcesRow {
+  display: flex;
+}
+
+.resourceItem {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-03;
+  flex: 0 0 50%;
+  min-width: 0;
+  padding-right: $spacing-07;
+
+  &:last-child {
+    padding-right: 0;
+  }
+}
+
+.resourceName {
+  @include type-style("heading-03");
+  margin: 0 0 $spacing-03 0;
+  color: $text-primary;
+}
+
+.resourceStats {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  gap: $spacing-02;
+}
+
+.statValue {
+  @include type-style("label-01");
+  color: $text-secondary;
+}
+
+.resourceSkeletonBar {
+  width: 100%;
+  height: $spacing-03;
+  margin-top: $spacing-05;
+}
+
+.progressSuccess :global(.cds--progress-bar__bar) {
+  background-color: var(--cds-support-success) !important;
+}
+
+.progressWarning :global(.cds--progress-bar__bar) {
+  background-color: var(--cds-support-warning) !important;
+}
+
+.progressDanger :global(.cds--progress-bar__bar) {
+  background-color: var(--cds-support-error) !important;
+}
+
+.progressSuccess :global(.cds--progress-bar__track),
+.progressWarning :global(.cds--progress-bar__track),
+.progressDanger :global(.cds--progress-bar__track) {
+  background-color: $border-subtle-00;
+}
+
+.acceleratorCards {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-03;
+  margin-top: $spacing-06;
+}
+
+.acceleratorCardsTitle {
+  @include type-style("heading-03");
+  margin: 0 0 $spacing-03 0;
+  color: $text-primary;
+}
+
+.acceleratorCardsColumns {
+  display: flex;
+  gap: $spacing-07;
+}
+
+.acceleratorCardsList {
+  list-style-type: decimal;
+  list-style-position: inside;
+  margin: 0;
+  padding: 0;
+  @include type-style("body-01");
+  color: $text-primary;
+}
+
+.acceleratorCardItem {
+  padding: $spacing-02 0;
+  color: $text-primary;
+}

@@ -15,6 +15,7 @@ import type {
   ModelDeploymentsListResponse,
   ModelDeployOptions,
   ModelDeployProfile,
+  UsedResourcesResponse,
 } from "@/types/api.types";
 import type { ModelDeploymentRow } from "@/components/ModelsTable/types";
 import { formatDateTime } from "@/utils/time";
@@ -209,6 +210,18 @@ export async function fetchModelDeployment(
 ): Promise<ModelDeploymentDetail> {
   const response = await api.get<ModelDeploymentDetail>(
     MODEL_MANAGEMENT_ENDPOINTS.GET_MODEL(id),
+  );
+  return response.data;
+}
+
+// Fetches the CPU, memory and accelerator consumption of a model deployment
+export async function fetchModelResources(
+  id: string,
+  options?: { signal?: AbortSignal },
+): Promise<UsedResourcesResponse> {
+  const response = await api.get<UsedResourcesResponse>(
+    MODEL_MANAGEMENT_ENDPOINTS.GET_MODEL_RESOURCES(id),
+    { signal: options?.signal },
   );
   return response.data;
 }

@@ -1,11 +1,5 @@
 @use "carbonTokens" as *;
 
-.resourceSkeletonBar {
-  width: 100%;
-  height: $spacing-03;
-  margin-top: $spacing-05;
-}
-
 .detailsGrid {
   margin-top: $spacing-05;
   row-gap: 0;
@@ -41,53 +35,6 @@
 .resourcesGrid {
   margin-top: $spacing-05;
   row-gap: 0;
-}
-
-.resourceCard :global(.c4p--card__title) {
-  @include type-style("heading-compact-01");
-  width: 100%;
-  height: 100%;
-}
-
-.resourcesRow {
-  display: flex;
-}
-
-.resourceItem {
-  display: flex;
-  flex-direction: column;
-  gap: $spacing-03;
-  flex: 0 0 50%;
-  min-width: 0;
-  padding-right: $spacing-07;
-
-  &:last-child {
-    padding-right: 0;
-  }
-}
-
-.resourceName {
-  @include type-style("heading-03");
-  margin: 0 0 $spacing-03 0;
-  color: $text-primary;
-}
-
-.resourceStats {
-  display: flex;
-  justify-content: space-between;
-  // flex-direction: column;
-  width: 100%;
-  gap: $spacing-02;
-}
-
-.usedValue {
-  @include type-style("label-01");
-  color: $text-secondary;
-}
-
-.allocatedValue {
-  @include type-style("label-01");
-  color: $text-secondary;
 }
 
 .toastNotification {
@@ -199,24 +146,6 @@
   word-break: break-word;
 }
 
-.progressSuccess :global(.cds--progress-bar__bar) {
-  background-color: var(--cds-support-success) !important;
-}
-
-.progressWarning :global(.cds--progress-bar__bar) {
-  background-color: var(--cds-support-warning) !important;
-}
-
-.progressDanger :global(.cds--progress-bar__bar) {
-  background-color: var(--cds-support-error) !important;
-}
-
-.progressSuccess :global(.cds--progress-bar__track),
-.progressWarning :global(.cds--progress-bar__track),
-.progressDanger :global(.cds--progress-bar__track) {
-  background-color: #c6c6c6;
-}
-
 .workerInfoRow {
   display: flex;
   margin-top: $spacing-06;
@@ -236,44 +165,5 @@
 
 .workerInfoValue {
   @include type-style("body-short-01");
-  color: $text-primary;
-}
-
-// Accelerator cards styles
-.acceleratorCardsColumn {
-  padding-top: 0;
-  padding-bottom: 0;
-}
-
-.acceleratorCardsItem {
-  display: flex;
-  flex-direction: column;
-  gap: $spacing-03;
-  margin-top: $spacing-06;
-}
-
-.acceleratorCardsTitle {
-  @include type-style("heading-03");
-  margin: 0 0 $spacing-03 0;
-  color: $text-primary;
-}
-
-.acceleratorCardsGrid {
-  margin: 0;
-  padding: 0;
-  row-gap: 0;
-}
-
-.acceleratorCardsList {
-  list-style-type: decimal;
-  list-style-position: outside;
-  // padding-left: $spacing-05;
-  margin: 0;
-  @include type-style("body-01");
-  color: $text-primary;
-}
-
-.acceleratorCardItem {
-  padding: $spacing-02 0;
   color: $text-primary;
 }

@@ -287,7 +287,7 @@ export interface UsedResourcesResponse {
     used_bytes: number;
     total_bytes: number;
   };
-  accelerators: Record<string, { used: number; total: number }>;
+  accelerators: Record<string, string[]>;
 }
 
 export interface ResourceAllocation {
