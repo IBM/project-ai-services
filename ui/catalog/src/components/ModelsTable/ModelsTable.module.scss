@@ -1,5 +1,27 @@
 @use "carbonTokens" as *;
 
+// Column width breakpoints from the design, built only from Carbon spacing tokens
+// ($spacing-13 = 160px, $spacing-12 = 96px, $spacing-11 = 80px, $spacing-08 = 40px,
+// $spacing-05 = 16px, $spacing-03 = 8px).
+$column-min-fill: $spacing-13; // 160px
+$column-min-status: $spacing-11 + $spacing-08; // 120px
+$column-min-type: $spacing-12 + $spacing-05; // 112px
+$column-min-backend: $spacing-12 + $spacing-08; // 136px
+$column-min-services: $spacing-11 + $spacing-04; // 88px
+$column-max: $spacing-13 * 2; // 320px
+$column-max-messages: $spacing-13 * 3 + $spacing-11; // 560px
+
+// Column that wraps long text between a min and max width.
+// "fill" columns share the remaining space; "hug" columns size to their content.
+// overflow-wrap: anywhere also breaks long unbroken strings (ids, paths) at the max width.
+@mixin wrap-column($min, $max, $hug: false) {
+  inline-size: if($hug, 1%, auto);
+  min-inline-size: $min;
+  max-inline-size: $max;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .tableContent {
   display: flex;
   align-items: stretch;
@@ -8,29 +30,70 @@
   :global(.cds--data-table) {
     width: 100%;
 
-    // Compact columns
-    .compactColumn {
-      width: 1%;
-      white-space: nowrap;
+    .nameColumn,
+    .modelColumn,
+    .createdColumn {
+      @include wrap-column($column-min-fill, $column-max);
     }
 
-    // Messages takes the remaining space; min-width stops long messages collapsing to a few characters per line
+    .statusColumn {
+      @include wrap-column($column-min-status, $column-max, true);
+    }
+
+    .typeColumn {
+      @include wrap-column($column-min-type, $column-max, true);
+    }
+
+    .backendColumn,
+    .locationColumn {
+      @include wrap-column($column-min-backend, $column-max);
+    }
+
+    .servicesColumn {
+      @include wrap-column($column-min-services, $column-max, true);
+    }
+
     .messagesColumn {
-      width: auto;
-      min-width: 20rem;
+      @include wrap-column($column-min-fill, $column-max-messages);
     }
 
-    // Actions column
+    // Actions column: pinned to the inline end so the overflow menu stays visible
+    // while the other columns scroll horizontally on narrow screens.
+    // Sticky cells need an opaque background so scrolled content doesn't show through.
     .actionsColumn {
       width: 1%;
       white-space: nowrap;
       text-align: right;
+      position: sticky;
+      inset-inline-end: 0;
+      z-index: 1;
+      border-inline-start: 1px solid $border-subtle;
+    }
+
+    td.actionsColumn {
+      background-color: $layer;
+    }
+
+    th.actionsColumn {
+      background-color: $layer-accent;
+    }
+
+    tbody tr:hover td.actionsColumn {
+      background-color: $layer-hover;
     }
   }
 }
 
 .squareTag {
   border-radius: 4px;
+}
+
+// Empty "-" placeholder: same min width as a small tag and centred,
+// so it lines up vertically with the numbers in the tags
+.emptyTagValue {
+  display: inline-block;
+  min-inline-size: $spacing-07;
+  text-align: center;
 }
 
 .noDataContent {

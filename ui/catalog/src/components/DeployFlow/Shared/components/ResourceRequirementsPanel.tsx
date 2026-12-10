@@ -199,7 +199,7 @@ export const ResourceRequirementsPanel: React.FC<
                   <span className={styles.required}>{resource.required}</span>
                   {resource.available !== "N/A" && (
                     <span className={styles.unit}>
-                      /{resource.available} {resource.unit}
+                      /{resource.available} {resource.unit} available
                     </span>
                   )}
                   {resource.available === "N/A" && (
