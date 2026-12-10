@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	catalogconstants "github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/db/models"
 )
 
@@ -247,7 +248,7 @@ func (r *connectorRepo) GetByID(ctx context.Context, id uuid.UUID, includeCreds 
 
 // GetByIDs fetches all connectors whose IDs are in ids in a single query.
 // Returns a map keyed by connector ID; IDs absent from the DB are simply not present.
-// Metadata is populated to support API mapping (e.g., retrieving component_type) but is
+// Metadata is populated to support API mapping (component_type and model) but is
 // sanitized in-memory to ensure no sensitive datasource or model credentials can be returned.
 func (r *connectorRepo) GetByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]models.Connector, error) {
 	if len(ids) == 0 {
@@ -272,11 +273,13 @@ func (r *connectorRepo) GetByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid
 
 		// Sanitize Metadata in-memory to ensure no sensitive datasource or model credentials can be returned
 		if c.Metadata != nil {
-			compType := c.Metadata["component_type"]
-			c.Metadata = map[string]any{}
-			if compType != nil {
-				c.Metadata["component_type"] = compType
+			safe := map[string]any{}
+			for _, key := range []string{catalogconstants.MetadataKeyComponentType, catalogconstants.MetadataKeyModel} {
+				if v, ok := c.Metadata[key]; ok && v != nil {
+					safe[key] = v
+				}
 			}
+			c.Metadata = safe
 		}
 
 		result[c.ID] = *c
