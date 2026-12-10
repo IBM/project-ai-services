@@ -1328,7 +1328,7 @@ func (s *ApplicationServiceBase) collectComponentPods(
 				continue
 			}
 
-			componentRT, namespace, instanceName := s.componentRuntime(ctx, rt, modelRT, runtimeType, dependency.DependencyID)
+			componentRT, namespace, modelName := s.componentRuntime(ctx, rt, modelRT, runtimeType, dependency.DependencyID)
 
 			componentPod, err := loadApplicationPods(ctx, componentRT, componentID)
 			if err != nil {
@@ -1338,7 +1338,7 @@ func (s *ApplicationServiceBase) collectComponentPods(
 			}
 			for i := range componentPod {
 				componentPod[i].Namespace = namespace
-				componentPod[i].InstanceName = instanceName
+				componentPod[i].ModelName = modelName
 			}
 
 			componentMap[componentID] = componentPod
@@ -1356,7 +1356,7 @@ func (s *ApplicationServiceBase) collectComponentPods(
 }
 
 // componentRuntime picks the runtime a component's pods are read from, the namespace to report for
-// them and the component's name.
+// them and, for a model, its name (empty for other components).
 func (s *ApplicationServiceBase) componentRuntime(
 	ctx context.Context,
 	rt runtime.Runtime,
@@ -1372,7 +1372,7 @@ func (s *ApplicationServiceBase) componentRuntime(
 	}
 
 	if !s.Provider.IsModelComponentType(comp.Type) {
-		return rt, "", comp.Name
+		return rt, "", ""
 	}
 
 	if runtimeTypes.RuntimeType(runtimeType) == runtimeTypes.RuntimeTypeOpenShift {

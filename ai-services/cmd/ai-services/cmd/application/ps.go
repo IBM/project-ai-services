@@ -9,7 +9,6 @@ import (
 
 	appTypes "github.com/project-ai-services/ai-services/internal/pkg/application/types"
 	catalogClient "github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
-	catalogTypes "github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	appFlags "github.com/project-ai-services/ai-services/internal/pkg/cli/constants/application"
 	cliUtils "github.com/project-ai-services/ai-services/internal/pkg/cli/utils"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
@@ -98,7 +97,7 @@ func renderApplicationPS(ctx context.Context, opts appTypes.ListOptions) error {
 	defer printer.CloseTableWriter()
 
 	// Set table headers and collapse indices based on output format
-	cliUtils.SetPSTableHeaders(printer, "APPLICATION NAME", opts.OutputWide)
+	cliUtils.SetApplicationPSTableHeaders(printer, opts.OutputWide)
 
 	// Process each application ID
 	for _, app := range applicationList {
@@ -109,15 +108,21 @@ func renderApplicationPS(ctx context.Context, opts appTypes.ListOptions) error {
 		}
 
 		pods := append(psResp.Services, psResp.Components...)
-		for _, row := range cliUtils.BuildPSRows(psResp.Name, psResp.WorkerName, psResp.Namespace, psResp.RuntimeType, "", pods, opts.OutputWide) {
-			printer.AppendRow(row...)
+		// BuildPSRows returns one row per pod, in order, or a single placeholder row when there are none.
+		for i, row := range cliUtils.BuildPSRows(psResp.Name, psResp.WorkerName, psResp.Namespace, psResp.RuntimeType, "", pods, opts.OutputWide) {
+			modelName := "-"
+			if i < len(pods) && pods[i].ModelName != "" {
+				modelName = pods[i].ModelName
+			}
+
+			printer.AppendRow(cliUtils.WithModelName(row, modelName, opts.OutputWide)...)
 		}
 
-		// Remote models run outside the cluster, so they have no pod: the row shows '-' for the pod,
-		// followed by the model's name as its instance, and the model's own status.
+		// Remote models (watsonx, remote vLLM) run outside the cluster, so they have no pod, worker,
+		// runtime or namespace: one row each with the model's name marked "(remote)" and its own status.
 		for _, m := range psResp.RemoteModels {
-			pod := catalogTypes.Pod{InstanceName: m.Name, Status: catalogTypes.Status(m.Status)}
-			printer.AppendRow(cliUtils.BuildPodRowFromAPI(psResp.Name, "", "", "", pod, opts.OutputWide)...)
+			row := cliUtils.BuildEmptyPSRow(psResp.Name, "", "", "", m.Status, opts.OutputWide)
+			printer.AppendRow(cliUtils.WithModelName(row, m.Name+" (remote)", opts.OutputWide)...)
 		}
 	}
 

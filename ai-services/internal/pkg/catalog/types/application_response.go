@@ -111,14 +111,14 @@ const (
 type Pod struct {
 	PodID   string `json:"pod_id"`
 	PodName string `json:"pod_name"`
-	// InstanceName is the name of the component the pod belongs to (e.g. a model or opensearch instance).
-	InstanceName string            `json:"instance_name,omitempty"`
-	Namespace    string            `json:"namespace,omitempty"`
-	Status       Status            `json:"status"`
-	Created      string            `json:"created"`
-	Healthy      bool              `json:"healthy"`
-	Labels       map[string]string `json:"labels,omitempty"`
-	Containers   []PodContainer    `json:"containers"`
+	// ModelName is the name of the model the pod belongs to; empty for pods that are not a model's.
+	ModelName  string            `json:"model_name,omitempty"`
+	Namespace  string            `json:"namespace,omitempty"`
+	Status     Status            `json:"status"`
+	Created    string            `json:"created"`
+	Healthy    bool              `json:"healthy"`
+	Labels     map[string]string `json:"labels,omitempty"`
+	Containers []PodContainer    `json:"containers"`
 }
 
 // PodContainer represents a container in a pod.
