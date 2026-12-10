@@ -158,8 +158,14 @@ func ToModelBase(row dbrepo.ModelRow, providers map[string]string, componentType
 }
 
 // ToServiceConnectorResp maps a database Connector row to its ServiceComponentResp shape.
+// Only the model name is exposed in the metadata; the rest of the connector metadata may hold credentials.
 func ToServiceConnectorResp(conn dbmodels.Connector, providers map[string]string, componentTypes map[string]types.ComponentType) types.ServiceComponentResp {
 	componentTypeID, _ := conn.Metadata[catalogconstants.MetadataKeyComponentType].(string)
+
+	var metadata map[string]any
+	if model, _ := conn.Metadata[catalogconstants.MetadataKeyModel].(string); model != "" {
+		metadata = map[string]any{catalogconstants.MetadataKeyModel: model}
+	}
 
 	row := dbrepo.ModelRow{
 		DeploymentType: catalogconstants.DeploymentTypeRemote,
@@ -175,5 +181,6 @@ func ToServiceConnectorResp(conn dbmodels.Connector, providers map[string]string
 		Provider:      providerInfo(row, providers),
 		Status:        string(conn.Status),
 		Message:       conn.Message,
+		Metadata:      metadata,
 	}
 }
