@@ -57,6 +57,13 @@ spec:
     - name: wait-for-worker-tls
       image: "{{ .Values.caddy.image }}"
       imagePullPolicy: IfNotPresent
+      # Runs as the worker's uid:gid (1001:0, see worker.yaml.tmpl). While worker-tls is still empty,
+      # Podman chowns it to the user of the first container that mounts it. This container mounts it
+      # before the worker has written anything, so as Caddy (uid 1000) it would take ownership and the
+      # worker could no longer write its TLS files. It only reads, so its identity does not matter otherwise.
+      securityContext:
+        runAsUser: 1001
+        runAsGroup: 0
       command:
         - "sh"
         - "-c"
