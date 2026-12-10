@@ -560,6 +560,9 @@ const JobMonitorPage = () => {
         } else if (typeof detail === "string") {
           errorMessage = detail;
         }
+      } else if (error.response?.data?.error?.message) {
+        // Structured backend error: {"error": {"code", "message", "status"}}
+        errorMessage = error.response.data.error.message;
       } else if (error.response?.data?.message) {
         errorMessage = error.response.data.message;
       } else if (error.message) {
@@ -581,7 +584,9 @@ const JobMonitorPage = () => {
         dispatch({ type: "HIDE_UPLOAD_STATUS" });
       }, 5000);
 
-      throw error;
+      // Re-throw with the parsed message so IngestSidePanel doesn't show the
+      // generic AxiosError text ("Request failed with status code 400")
+      throw new Error(errorMessage);
     }
   };
 

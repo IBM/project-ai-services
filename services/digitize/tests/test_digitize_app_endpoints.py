@@ -157,6 +157,9 @@ class TestCreateJobs:
         )
 
         assert response.status_code == 400
+        message = response.json()["error"]["message"]
+        assert "maximum of 1 file" in message
+        assert "2 files were submitted" in message
 
     def test_rejects_when_ingestion_queue_full(self, digitize_test_client, monkeypatch):
         import digitize.api.v1.jobs as jobs_router
