@@ -8,7 +8,13 @@
     - title: "Platform Services & Workflow Integration"
       sections:
         - title: "Services"
-          value: "TBD (In Planning / Roadmap Release)"
+          layout: full
+          values:
+            - "Extract information: Compatible — Parses unstructured text into user-supplied JSON schemas."
+            - "Summarize: Compatible — Condenses long-form content into concise, accurate summaries."
+            - "Translate: Compatible — Multilingual document and paragraph translation."
+            - "Redact: Compatible — Contextual detection and redaction of sensitive PII entities."
+            - "Digital assistant (RAG): Compatible — Context-aware responses for knowledge base Q&A. Requires a dense embedding model."
 
     - title: "Capabilities"
       sections:
