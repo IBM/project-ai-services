@@ -72,14 +72,15 @@ configurations (source: IBM docs, last updated 2026-09-22) to profile IDs.
 |---|---|-------------|---|---|---|---------------------------------------------------------------------------------------------------------------------|
 | `standard` | 4 | 32,768      | 32 | 200 GB | 2 GB | RAG inferencing — all supported LLMs                                                                                |
 | `balanced` | 2 | 8,192       | 32 | 150 GB | 2 GB | Entity extraction — Mistral-Small-24B, Ministral-14b-BF16 2-card option (RHAIIS 3.6)                                |
-| `compact-4k` | 1 | 4096        | 16 | 100 GB | 2 GB | Entity extraction — Granite-3.3, Granite-4.1-fp8, Llama-3.1-8B (1-card option), Ministral-14b-BF16                                    |
+| `compact-4k` | 1 | 4096        | 16 | 100 GB | 2 GB | Entity extraction — Granite-3.3, Granite-4.1-fp8, Llama-3.1-8B (1-card option)                                    |
+| `compact-4k-150g` | 1 | 4096        | 32 | 150 GB | 2 GB | Entity extraction — Ministral-14b-BF16 1-card option (RHAIIS 3.6)                                    |
 
 **Newly supported models (RHAIIS 3.6):**
 
 | Model | Provider | Profiles |
 |---|---|---|
 | `mistralai/Mistral-Small-3.2-24B-Instruct-2506` | `llm/vllm-spyre` | `standard`, `balanced` |
-| `mistralai/Ministral-3-14B-Instruct-2512-BF16` | `llm/vllm-spyre` | `standard`, `balanced`, `compact-4k` |
+| `mistralai/Ministral-3-14B-Instruct-2512-BF16` | `llm/vllm-spyre` | `standard`, `balanced`, `compact-4k-150g` |
 
 **Reranker and embedding profiles** — these component types each have a single
 validated configuration so no naming distinction is needed:
