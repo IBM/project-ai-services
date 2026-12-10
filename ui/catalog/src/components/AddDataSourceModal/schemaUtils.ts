@@ -1,10 +1,20 @@
+import type { SectionInfoBanner } from "@/types/api.types";
 import type { ConnectorParamsSchema, FormValues } from "./types";
+export interface ConnectorRadioOption {
+  value: string | boolean;
+  label: string;
+  warning?: string;
+}
+
 export interface ConnectorField {
   key: string;
   label: string;
   description?: string;
-  type: "text" | "password" | "checkboxArray" | "checkbox";
+  type:
+    "text" | "textarea" | "password" | "checkboxArray" | "checkbox" | "radio";
   checkboxOptions?: string[];
+  radioOptions?: ConnectorRadioOption[];
+  defaultValue?: string | boolean;
   sectionTitle: string;
   isRequired: boolean;
   isOptional: boolean;
@@ -80,14 +90,30 @@ export function parseConnectorSchema(
 
     let type: ConnectorField["type"] = "text";
     let checkboxOptions: string[] | undefined;
+    let radioOptions: ConnectorRadioOption[] | undefined;
 
     if (property.type === "array" && Array.isArray(property.items?.enum)) {
       type = "checkboxArray";
       checkboxOptions = property.items.enum;
+    } else if (
+      property["x-ui-widget"] === "radio" &&
+      Array.isArray(property.oneOf)
+    ) {
+      type = "radio";
+      radioOptions = property.oneOf.map((option) => ({
+        value: option.const,
+        label: option.title ?? String(option.const),
+        warning: option["x-ui-warning"],
+      }));
     } else if (property.type === "boolean") {
       type = "checkbox";
     } else if (property.format === "password") {
       type = "password";
+    } else if (
+      property.format === "textarea" ||
+      property["x-ui-widget"] === "textarea"
+    ) {
+      type = "textarea";
     }
 
     const isRequired = required.has(key);
@@ -97,6 +123,12 @@ export function parseConnectorSchema(
       description: property.description,
       type,
       checkboxOptions,
+      radioOptions,
+      defaultValue:
+        typeof property.default === "string" ||
+        typeof property.default === "boolean"
+          ? property.default
+          : undefined,
       sectionTitle: property["ui:section"] ?? "",
       isRequired,
       isOptional: !isRequired,
@@ -113,13 +145,20 @@ export function parseConnectorSchema(
   return fields;
 }
 
+export interface SectionGroup {
+  title: string;
+  fields: ConnectorField[];
+  infoBanner?: SectionInfoBanner;
+}
+
 /**
  * Groups an ordered list of ConnectorFields by sectionTitle, preserving
- * insertion order.
+ * insertion order. Optionally attaches section info banner metadata from schema.
  */
 export function groupFieldsBySections(
   fields: ConnectorField[],
-): Array<{ title: string; fields: ConnectorField[] }> {
+  sectionInfo?: Record<string, SectionInfoBanner>,
+): SectionGroup[] {
   const sectionMap = new Map<string, ConnectorField[]>();
 
   for (const field of fields) {
@@ -132,21 +171,27 @@ export function groupFieldsBySections(
   return Array.from(sectionMap.entries()).map(([title, sectionFields]) => ({
     title,
     fields: sectionFields,
+    infoBanner: sectionInfo?.[title],
   }));
 }
 
 /**
  * Builds the initial form values object from a list of ConnectorFields,
- * pre-selecting all options for checkboxArray fields, unchecking checkbox
- * fields and setting all others to "".
+ * pre-selecting all options for checkboxArray fields, initializing radio
+ * fields from their schema default (or first option), unchecking checkbox
+ * fields (unless defaulted), and setting all others to "".
  */
 export function buildInitialValues(fields: ConnectorField[]): FormValues {
   const values: FormValues = {};
   for (const field of fields) {
     if (field.type === "checkboxArray") {
       values[field.key] = [...(field.checkboxOptions ?? [])];
+    } else if (field.type === "radio") {
+      values[field.key] =
+        field.defaultValue ?? field.radioOptions?.[0]?.value ?? "";
     } else if (field.type === "checkbox") {
-      values[field.key] = false;
+      values[field.key] =
+        typeof field.defaultValue === "boolean" ? field.defaultValue : false;
     } else {
       values[field.key] = "";
     }

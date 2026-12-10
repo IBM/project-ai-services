@@ -16,8 +16,6 @@ const (
 	// serviceMaxRetries is the number of retries on failure (one retry = two total attempts).
 	serviceMaxRetries  = 1
 	serviceConnectPath = "/v1/connectors"
-	// connectorServiceAudience is the token audience of the service that owns /v1/connectors.
-	connectorServiceAudience = "digitize"
 )
 
 // InternalTokenProvider returns a token the catalog uses to call a service itself.
@@ -66,15 +64,18 @@ type serviceUpdatePayload struct {
 type ServiceClient struct {
 	proxy   httpproxy.HTTPProxier
 	baseURL string
-	tokens  InternalTokenProvider
+	// audience is the catalog ID of the service at baseURL; it is the token audience.
+	audience string
+	tokens   InternalTokenProvider
 }
 
 // NewServiceClient creates a ServiceClient that routes all calls through proxy
-// to the given baseURL. Every request carries a catalog-issued token from tokens
+// to the given baseURL, which belongs to the service with catalog ID audience. Every
+// request carries a catalog-issued token for that audience from tokens
 // (Authorization: Bearer). A nil tokens sends no Authorization header, which only a
 // service that does not enforce authentication accepts.
-func NewServiceClient(proxy httpproxy.HTTPProxier, baseURL string, tokens InternalTokenProvider) *ServiceClient {
-	return &ServiceClient{proxy: proxy, baseURL: baseURL, tokens: tokens}
+func NewServiceClient(proxy httpproxy.HTTPProxier, baseURL, audience string, tokens InternalTokenProvider) *ServiceClient {
+	return &ServiceClient{proxy: proxy, baseURL: baseURL, audience: audience, tokens: tokens}
 }
 
 // do executes a single HTTP request via HTTPProxy and returns the raw response.
@@ -85,7 +86,7 @@ func (c *ServiceClient) do(ctx context.Context, method, path string, body []byte
 	}
 
 	if c.tokens != nil {
-		token, tokErr := c.tokens.InternalToken(ctx, connectorServiceAudience)
+		token, tokErr := c.tokens.InternalToken(ctx, c.audience)
 		if tokErr != nil {
 			return 0, nil, fmt.Errorf("get service token: %w", tokErr)
 		}

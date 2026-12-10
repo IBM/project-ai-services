@@ -29,6 +29,11 @@ spec:
     - name: worker
       image: "{{ .Values.worker.image }}"
       securityContext:
+        # Keep in sync with the wait-for-worker-tls init container in caddy.yaml.tmpl. Podman chowns the
+        # empty worker-tls volume to the uid:gid of the container that mounts it, and the files written
+        # here are read by Caddy through group 0. The image already defaults to 1001:0.
+        runAsUser: 1001
+        runAsGroup: 0
         seLinuxOptions:
           {{- if eq .Values.worker.podman.uri "/run/podman/podman.sock" }}
           type: ai_services_root.process
@@ -68,9 +73,16 @@ spec:
           mountPath: /run/containers/auth.json
           subPath: auth.json
           readOnly: true
+        {{- if eq .Values.worker.hostPaths.iommuGroups "true" }}
         - name: iommu-groups
           mountPath: /sys/kernel/iommu_groups
           readOnly: true
+        {{- end }}
+        {{- if eq .Values.worker.hostPaths.drm "true" }}
+        - name: drm
+          mountPath: /sys/class/drm
+          readOnly: true
+        {{- end }}
         - name: worker-mtls-encryption-secret
           mountPath: /etc/secret/worker-mtls-encryption-secret
           readOnly: true
@@ -80,7 +92,9 @@ spec:
           mountPath: {{ .BaseDir }}
       resources:
         requests:
+          {{- if eq .Values.worker.hostPaths.vfio "true" }}
           podman.io/device=/dev/vfio: 4
+          {{- end }}
           memory: "1Gi"
         limits:
           memory: "1Gi"
@@ -94,10 +108,18 @@ spec:
     - name: podman-auth
       secret:
         secretName: podman-auth-secret
+    {{- if eq .Values.worker.hostPaths.iommuGroups "true" }}
     - name: iommu-groups
       hostPath:
         path: /sys/kernel/iommu_groups
         type: Directory
+    {{- end }}
+    {{- if eq .Values.worker.hostPaths.drm "true" }}
+    - name: drm
+      hostPath:
+        path: /sys/class/drm
+        type: Directory
+    {{- end }}
     - name: worker-mtls-encryption-secret
       secret:
         secretName: worker-mtls-encryption-secret

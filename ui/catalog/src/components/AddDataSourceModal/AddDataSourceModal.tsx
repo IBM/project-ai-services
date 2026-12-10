@@ -1,6 +1,7 @@
 import { useReducer, useEffect, useCallback, useMemo } from "react";
 import {
   TextInput,
+  TextArea,
   PasswordInput,
   Checkbox,
   CheckboxGroup,
@@ -36,6 +37,7 @@ import { parseMessageCheckType } from "@/components/ConnectorDetailsPanel/types"
 import styles from "./AddDataSourceModal.module.scss";
 
 import ConnectorFieldLabel from "./ConnectorFieldLabel";
+import ConnectorRadioGroup from "./ConnectorRadioGroup";
 
 const AddDataSourceModal = ({
   open,
@@ -92,7 +94,10 @@ const AddDataSourceModal = ({
     [paramsSchema],
   );
 
-  const sections = useMemo(() => groupFieldsBySections(fields), [fields]);
+  const sections = useMemo(
+    () => groupFieldsBySections(fields, paramsSchema?.["x-ui-section-info"]),
+    [fields, paramsSchema],
+  );
 
   // ── Sync form values when fields arrive ───────────────────────────────────
   useEffect(() => {
@@ -131,13 +136,13 @@ const AddDataSourceModal = ({
     });
   };
 
-  const setBooleanValue = (
+  const setChoiceValue = (
     key: string,
-    value: boolean,
+    value: boolean | string,
     sectionTitle: string,
   ) => {
     dispatch({
-      type: ACTION_TYPES.SET_BOOLEAN_VALUE,
+      type: ACTION_TYPES.SET_CHOICE_VALUE,
       payload: {
         key,
         value,
@@ -167,7 +172,7 @@ const AddDataSourceModal = ({
 
     const fieldErrors: Record<string, string> = {};
     for (const field of fields) {
-      if (field.type === "checkbox") continue;
+      if (field.type === "checkbox" || field.type === "radio") continue;
       if (isFieldHidden(field, formValues)) continue;
       const val = formValues[field.key];
       const isEmpty =
@@ -359,7 +364,22 @@ const AddDataSourceModal = ({
             checked={formValues[field.key] === true}
             disabled={isSubmitting}
             onChange={(_, { checked }) =>
-              setBooleanValue(field.key, checked, field.sectionTitle)
+              setChoiceValue(field.key, checked, field.sectionTitle)
+            }
+          />
+        );
+
+      case "radio":
+        return (
+          <ConnectorRadioGroup
+            key={field.key}
+            field={field}
+            id={fieldId}
+            value={formValues[field.key]}
+            error={fieldError}
+            disabled={isSubmitting}
+            onChange={(value) =>
+              setChoiceValue(field.key, value, field.sectionTitle)
             }
           />
         );
@@ -408,6 +428,23 @@ const AddDataSourceModal = ({
             id={fieldId}
             labelText={labelNode}
             helperText=""
+            invalid={!!fieldError}
+            invalidText={fieldError}
+            disabled={isSubmitting}
+            value={(formValues[field.key] as string) ?? ""}
+            onChange={(e) =>
+              setTextValue(field.key, e.target.value, field.sectionTitle)
+            }
+          />
+        );
+
+      case "textarea":
+        return (
+          <TextArea
+            key={field.key}
+            id={fieldId}
+            labelText={labelNode}
+            rows={4}
             invalid={!!fieldError}
             invalidText={fieldError}
             disabled={isSubmitting}
@@ -485,8 +522,8 @@ const AddDataSourceModal = ({
         )}
 
         {/* ── Details section ──────────────────────────────────────────────── */}
-        <Section className={styles.detailsSection}>
-          <Heading className={styles.sectionHeading}>Details</Heading>
+        <Section className={styles.paramSection}>
+          <Heading className={styles.sectionTitle}>Details</Heading>
 
           <TextInput
             id="add-datasource-name"
@@ -589,12 +626,12 @@ const AddDataSourceModal = ({
                   />
                 )}
 
-                {section.title === "File filters" && (
-                  <div className={styles.fileFiltersInfo}>
+                {section.infoBanner && (
+                  <div className={styles.sectionInfo}>
                     <InlineNotification
                       kind="info"
-                      title="Need more precise control?"
-                      subtitle="The connector will use all files in this data connector. If you need finer control, set up a separate data connector with just the files you want."
+                      title={section.infoBanner.title}
+                      subtitle={section.infoBanner.description}
                       lowContrast
                       hideCloseButton
                     />

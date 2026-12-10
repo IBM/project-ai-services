@@ -40,7 +40,7 @@ export const ACTION_TYPES = {
   SET_FORM_VALUES: "SET_FORM_VALUES",
   SET_TEXT_VALUE: "SET_TEXT_VALUE",
   TOGGLE_CHECKBOX_VALUE: "TOGGLE_CHECKBOX_VALUE",
-  SET_BOOLEAN_VALUE: "SET_BOOLEAN_VALUE",
+  SET_CHOICE_VALUE: "SET_CHOICE_VALUE",
   SET_FIELD_ERRORS: "SET_FIELD_ERRORS",
   CLEAR_SUBMIT_ERROR: "CLEAR_SUBMIT_ERROR",
   SUBMIT_START: "SUBMIT_START",
@@ -66,12 +66,12 @@ export type AddDataSourceModalAction =
       payload: { key: string; option: string; sectionTitle: string };
     }
   | {
-      type: typeof ACTION_TYPES.SET_BOOLEAN_VALUE;
+      type: typeof ACTION_TYPES.SET_CHOICE_VALUE;
       payload: {
         key: string;
-        value: boolean;
+        value: boolean | string;
         sectionTitle: string;
-        /** Fields controlled by this checkbox; their errors are cleared */
+        /** Fields controlled by this field; their errors are cleared */
         controlledKeys: string[];
       };
     }
@@ -163,8 +163,9 @@ export const addDataSourceModalReducer = (
         sectionErrors: nextSectionErrors,
       };
     }
-    case ACTION_TYPES.SET_BOOLEAN_VALUE: {
+    case ACTION_TYPES.SET_CHOICE_VALUE: {
       const nextFieldErrors = { ...state.fieldErrors };
+      delete nextFieldErrors[action.payload.key];
       for (const key of action.payload.controlledKeys) {
         delete nextFieldErrors[key];
       }

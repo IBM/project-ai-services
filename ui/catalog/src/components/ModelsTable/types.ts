@@ -49,11 +49,11 @@ export type AppAction =
 export const HEADERS: DataTableHeader[] = [
   { header: "Instance name", key: "name" },
   { header: "Status", key: "status" },
-  { header: "Created", key: "createdAt" },
-  { header: "Model", key: "model" },
   { header: "Type", key: "componentType" },
+  { header: "Model", key: "model" },
   { header: "Backend", key: "backend" },
-  { header: "Worker resource", key: "workerResource" },
+  { header: "Deployment location", key: "workerResource" },
+  { header: "Created on", key: "createdAt" },
   { header: "Services", key: "servicesCount" },
   { header: "Messages", key: "messages" },
   { header: "", key: "actions" },
@@ -62,11 +62,11 @@ export const HEADERS: DataTableHeader[] = [
 export const DEFAULT_VISIBLE_COLUMNS: Record<string, boolean> = {
   name: true,
   status: true,
-  createdAt: true,
-  model: true,
   componentType: true,
+  model: true,
   backend: true,
   workerResource: true,
+  createdAt: true,
   servicesCount: true,
   messages: true,
 };

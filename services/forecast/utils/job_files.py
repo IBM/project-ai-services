@@ -46,6 +46,7 @@ RESULT_KEYS: dict[str, tuple[type, ...]] = {
     "validation_score": _NUMBER,
     "test_score": _NUMBER,
     "training_seconds": _NUMBER,
+    "input_columns": (list,),  # What the worker trained on. Only a list of names is kept.
 }
 
 
@@ -55,7 +56,7 @@ class LoadJob:
 
     connector_id: UUID
     source_table: str
-    columns: list[str]  # The input columns, then the target.
+    columns: list[str]  # The input columns, then the target. Empty: every column of the table.
     connection_details: dict  # The connector's, with the secret fields still encrypted.
 
 
@@ -238,6 +239,8 @@ def read_result(directory: Path) -> dict:
         if isinstance(value, bool) or not isinstance(value, types):
             continue
         if isinstance(value, float) and not math.isfinite(value):
+            continue
+        if isinstance(value, list) and not all(isinstance(item, str) for item in value):
             continue
         result[key] = value[:_MAX_TEXT_CHARS] if isinstance(value, str) else value
     return result

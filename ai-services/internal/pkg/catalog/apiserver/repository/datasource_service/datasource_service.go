@@ -491,7 +491,7 @@ func (s *DatasourceService) buildConnectedApplications(ctx context.Context, conn
 			continue
 		}
 
-		syncDetails := s.fetchServiceSyncDetails(ctx, proxy, connectorID, baseURL)
+		syncDetails := s.fetchServiceSyncDetails(ctx, proxy, connectorID, baseURL, row.ServiceCatalogID)
 
 		typeName := s.catalogProvider.ApplicationTypeName(row.ApplicationCatalogID, row.ApplicationDeploymentType)
 
@@ -797,7 +797,7 @@ func (s *DatasourceService) sendToService(
 		ServiceSettings:   serviceSettings,
 	}
 
-	if err := catalogclient.NewServiceClient(proxy, svc.URL, s.tokens).Connect(ctx, connectReq); err != nil {
+	if err := catalogclient.NewServiceClient(proxy, svc.URL, svc.ServiceCatalogID, s.tokens).Connect(ctx, connectReq); err != nil {
 		return &ValidationError{
 			Code:    http.StatusBadGateway,
 			Message: fmt.Sprintf("failed to connect datasource to service %s: %v", svc.ServiceCatalogID, err),
@@ -962,7 +962,7 @@ func (s *DatasourceService) GetApplicationDatasource(ctx context.Context, applic
 	}
 
 	// Step 3: confirm the datasource is linked to this application and capture its endpoint URL.
-	baseURL, err := s.resolveLinkedEndpoint(ctx, applicationID, datasourceID)
+	baseURL, serviceCatalogID, err := s.resolveLinkedEndpoint(ctx, applicationID, datasourceID)
 	if err != nil {
 		return nil, err
 	}
@@ -980,7 +980,7 @@ func (s *DatasourceService) GetApplicationDatasource(ctx context.Context, applic
 		logger.WarningfCtx(ctx, "worker not reachable for application %s: %v", applicationID, proxyErr)
 	}
 
-	syncDetails := s.fetchServiceSyncDetails(ctx, proxy, datasourceID, baseURL)
+	syncDetails := s.fetchServiceSyncDetails(ctx, proxy, datasourceID, baseURL, serviceCatalogID)
 
 	return &apimodels.GetApplicationDatasourceResponse{
 		ID:          connector.ID.String(),
@@ -1059,7 +1059,7 @@ func (s *DatasourceService) disconnectOneDatasource(ctx context.Context, proxy h
 	for _, svc := range linkedServices {
 		url := extractInternalEndpointURL(svc.EndpointsJSON)
 		if url != "" {
-			err := catalogclient.NewServiceClient(proxy, url, s.tokens).Disconnect(ctx, datasourceID.String())
+			err := catalogclient.NewServiceClient(proxy, url, svc.ServiceCatalogID, s.tokens).Disconnect(ctx, datasourceID.String())
 			if err != nil {
 				var httpErr *catalogclient.ServiceHTTPError
 				if errors.As(err, &httpErr) && httpErr.StatusCode == http.StatusNotFound {
@@ -1116,21 +1116,21 @@ func (s *DatasourceService) checkAllowDisconnect(services []dbrepo.LinkedService
 }
 
 // resolveLinkedEndpoint confirms that datasourceID is linked to a service belonging to
-// applicationID and returns the API endpoint URL for that service. A datasource can
-// appear at most once per application, so the loop breaks on the first match.
-func (s *DatasourceService) resolveLinkedEndpoint(ctx context.Context, applicationID, datasourceID uuid.UUID) (string, error) {
+// applicationID and returns the API endpoint URL and the catalog ID of that service. A
+// datasource can appear at most once per application, so the loop breaks on the first match.
+func (s *DatasourceService) resolveLinkedEndpoint(ctx context.Context, applicationID, datasourceID uuid.UUID) (string, string, error) {
 	allRows, err := s.svcDepRepo.GetLinkedServiceEndpoints(ctx, datasourceID, dbmodels.DependencyTypeConnector)
 	if err != nil {
-		return "", fmt.Errorf("failed to query linked services for datasource %s: %w", datasourceID, err)
+		return "", "", fmt.Errorf("failed to query linked services for datasource %s: %w", datasourceID, err)
 	}
 
 	for _, row := range allRows {
 		if row.ApplicationID == applicationID {
-			return extractInternalEndpointURL(row.EndpointsJSON), nil
+			return extractInternalEndpointURL(row.EndpointsJSON), row.ServiceCatalogID, nil
 		}
 	}
 
-	return "", &ValidationError{
+	return "", "", &ValidationError{
 		Code:    http.StatusNotFound,
 		Message: "datasource not connected to this application",
 	}
@@ -1262,7 +1262,7 @@ func (s *DatasourceService) propagateToService(
 		}
 	}
 
-	if err := catalogclient.NewServiceClient(proxy, baseURL, s.tokens).UpdateConnector(ctx, datasourceID.String(), credPayload); err != nil {
+	if err := catalogclient.NewServiceClient(proxy, baseURL, svc.ServiceCatalogID, s.tokens).UpdateConnector(ctx, datasourceID.String(), credPayload); err != nil {
 		return &apimodels.PropagationError{
 			ID:    svc.ApplicationID.String(),
 			Name:  svc.ApplicationName,
@@ -1305,7 +1305,7 @@ func datasourceItemFromConnector(c *dbmodels.Connector) apimodels.DatasourceItem
 
 // fetchServiceSyncDetails calls GET /v1/connectors/{connectorID} and returns a
 // fully-populated ServiceSyncDetails. Degrades gracefully on failure.
-func (s *DatasourceService) fetchServiceSyncDetails(ctx context.Context, proxy httpproxy.HTTPProxier, connectorID uuid.UUID, baseURL string) apimodels.ServiceSyncDetails {
+func (s *DatasourceService) fetchServiceSyncDetails(ctx context.Context, proxy httpproxy.HTTPProxier, connectorID uuid.UUID, baseURL, serviceCatalogID string) apimodels.ServiceSyncDetails {
 	if baseURL == "" {
 		return apimodels.ServiceSyncDetails{
 			SyncStatus: "unknown",
@@ -1313,7 +1313,7 @@ func (s *DatasourceService) fetchServiceSyncDetails(ctx context.Context, proxy h
 		}
 	}
 
-	state, err := catalogclient.NewServiceClient(proxy, baseURL, s.tokens).GetConnectorSync(ctx, connectorID.String())
+	state, err := catalogclient.NewServiceClient(proxy, baseURL, serviceCatalogID, s.tokens).GetConnectorSync(ctx, connectorID.String())
 	if err != nil {
 		logger.WarningfCtx(ctx, "failed to fetch sync state for connector %s from %s: %v", connectorID, baseURL, err)
 
@@ -1457,14 +1457,14 @@ func (s *DatasourceService) fetchServiceConnectors(ctx context.Context, proxy ht
 		return "", empty
 	}
 
-	baseURL := ""
+	baseURL, serviceCatalogID := "", ""
 	for _, row := range linkedRows {
 		if row.ApplicationID != appID {
 			continue
 		}
 
 		if u := extractInternalEndpointURL(row.EndpointsJSON); u != "" {
-			baseURL = u
+			baseURL, serviceCatalogID = u, row.ServiceCatalogID
 
 			break
 		}
@@ -1474,7 +1474,7 @@ func (s *DatasourceService) fetchServiceConnectors(ctx context.Context, proxy ht
 		return "", empty
 	}
 
-	page, err := catalogclient.NewServiceClient(proxy, baseURL, s.tokens).ListConnectors(ctx, limit, offset, search)
+	page, err := catalogclient.NewServiceClient(proxy, baseURL, serviceCatalogID, s.tokens).ListConnectors(ctx, limit, offset, search)
 	if err != nil {
 		logger.WarningfCtx(ctx, "failed to list connectors from service at %s: %v", baseURL, err)
 

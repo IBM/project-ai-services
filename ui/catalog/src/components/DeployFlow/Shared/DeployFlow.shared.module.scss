@@ -337,6 +337,8 @@
   :global(.c4p--card__description) {
     @include type-style("body-compact-01");
     margin: $spacing-05 0;
+    // Wrap at 75% of the card so the text stays clear of the action buttons
+    max-inline-size: 75%;
   }
 }
 
@@ -352,30 +354,30 @@
 }
 
 // Service config card — read-only display
+// Two-column grid: the label column is as wide as the longest label, and every
+// row shares it (subgrid) so values line up 32px after the longest label.
 .serviceConfigContent {
-  display: flex;
-  flex-direction: column;
-  gap: $spacing-05;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: $spacing-07;
+  row-gap: $spacing-05;
 }
 
 .serviceConfigItem {
-  display: flex;
-  flex-direction: row;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: baseline;
-  gap: $spacing-05;
 }
 
 .serviceConfigItemLabel {
   @include type-style("body-short-01");
   color: $text-secondary;
-  min-width: 200px;
-  flex-shrink: 0;
 }
 
 .serviceConfigItemValue {
   @include type-style("body-short-01");
   color: $text-primary;
-  flex: 1;
   word-break: break-word;
 }
 

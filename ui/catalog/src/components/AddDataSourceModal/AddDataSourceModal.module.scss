@@ -1,24 +1,14 @@
 @use "carbonTokens" as *;
 
 // ── Panel body ──────────────────────────────────────────────────────────────
+// SidePanel's inner content already provides the 16px horizontal padding.
+// Top padding makes the title -> "Details" spacing match the gap between sections.
 .panelBody {
   display: flex;
   flex-direction: column;
   gap: $spacing-09;
-  padding: $spacing-05;
-}
-
-.detailsSection {
-  display: flex;
-  flex-direction: column;
-  gap: $spacing-06;
-}
-
-.sectionHeading {
-  @include type-style("heading-03");
-  color: $text-primary;
-  // gap is $spacing-06 (24px); add $spacing-03 (8px) to reach $spacing-07 (32px) total
-  margin: 0 0 $spacing-03;
+  // Extra space below the panel title so title -> "Details" matches the gap between sections
+  padding-block-start: $spacing-07;
 }
 
 .sectionDivider {
@@ -72,7 +62,7 @@
   }
 }
 
-.fileFiltersInfo {
+.sectionInfo {
   // Make the inline notification stretch to fill the section width
   :global(.cds--inline-notification) {
     max-width: 100%;

@@ -195,6 +195,12 @@ func TestLoadComponent(t *testing.T) {
 			wantErr:       false,
 		},
 		{
+			name:          "Load vllm-rocm llm component",
+			componentType: "llm",
+			componentID:   "vllm-rocm",
+			wantErr:       false,
+		},
+		{
 			name:          "Load non-existent component",
 			componentType: "unknown",
 			componentID:   "non-existent-component",
@@ -252,7 +258,7 @@ func TestLoadComponentValuesForModel(t *testing.T) {
 		v, err := p.LoadComponentValuesForModel("llm", "vllm-cpu", granite33, "", nil)
 		require.NoError(t, err)
 
-		assert.Equal(t, 8096, v["maxNumBatchedTokens"])
+		assert.Equal(t, 32768, v["maxNumBatchedTokens"])
 		assert.NotContains(t, v["resources"], "accelerators")
 	})
 

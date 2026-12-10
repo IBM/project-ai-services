@@ -639,7 +639,7 @@ func TestGenerateAndPersistPKI_PodmanSANs(t *testing.T) {
 
 // TestGenerateAndPersistPKI_NoPlaintextKeyOnDisk checks that the server key is only
 // ever stored encrypted, and that only the server key (not the CA signing key) is
-// made readable for the Caddy user.
+// made readable for the Caddy user's group.
 func TestGenerateAndPersistPKI_NoPlaintextKeyOnDisk(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("DOMAIN_SUFFIX", "example.com")
@@ -680,16 +680,22 @@ func assertCaddyReadablePKI(t *testing.T, dir string) {
 	if err != nil {
 		t.Fatalf("stat %s: %v", publicDir, err)
 	}
-	if dirInfo.Mode().Perm()&0o055 != 0o055 {
-		t.Errorf("public dir mode %v: must be traversable by the Caddy user", dirInfo.Mode().Perm())
+	if dirInfo.Mode().Perm()&0o050 != 0o050 {
+		t.Errorf("public dir mode %v: must be traversable by the Caddy user's group", dirInfo.Mode().Perm())
+	}
+	if dirInfo.Mode().Perm()&0o007 != 0 {
+		t.Errorf("public dir mode %v: must not be accessible to other users", dirInfo.Mode().Perm())
 	}
 
 	srvInfo, err := os.Stat(filepath.Join(publicDir, "server.key"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if srvInfo.Mode().Perm()&0o044 != 0o044 {
-		t.Errorf("server.key mode %v: the encrypted key must be readable by the Caddy user", srvInfo.Mode().Perm())
+	if srvInfo.Mode().Perm()&0o040 != 0o040 {
+		t.Errorf("server.key mode %v: the encrypted key must be readable by the Caddy user's group", srvInfo.Mode().Perm())
+	}
+	if srvInfo.Mode().Perm()&0o007 != 0 {
+		t.Errorf("server.key mode %v: the encrypted key must not be readable by other users", srvInfo.Mode().Perm())
 	}
 
 	caInfo, err := os.Stat(filepath.Join(dir, "ca.key"))

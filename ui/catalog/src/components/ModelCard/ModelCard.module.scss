@@ -20,6 +20,10 @@
     background-color: $layer-hover;
   }
 
+  :global(.c4p--card__clickable:focus) {
+    outline: none;
+  }
+
   :global(.c4p--card__header) {
     padding: 0;
   }

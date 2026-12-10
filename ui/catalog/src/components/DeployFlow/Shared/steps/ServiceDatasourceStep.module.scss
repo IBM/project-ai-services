@@ -1,7 +1,7 @@
 @use "carbonTokens" as *;
 
 :global(.c4p--card).datasourceCard :global(.c4p--card__description) {
-  max-inline-size: 40rem;
+  max-inline-size: 75%;
   margin-block-start: $spacing-02;
 }
 

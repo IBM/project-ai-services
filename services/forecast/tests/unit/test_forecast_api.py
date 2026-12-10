@@ -185,6 +185,33 @@ def test_forecast_with_specific_version(client, db):
 
 
 @pytest.mark.unit
+def test_forecast_uses_the_columns_the_forecaster_was_trained_on_when_none_are_configured(client, db):
+    db.get_connector.return_value = _mock_connector(input_columns=[])
+    db.get_newest_forecaster.return_value = _mock_forecaster(
+        version=3, metrics={"algorithm": "LightGBM", "input_columns": ["REGION", "QUANTITY"]}
+    )
+
+    with patch("forecast.triton_client.triton.run_inference", return_value=[{"prediction": "Y", "confidence": 0.9}]) as mock_infer:
+        payload = [{"REGION": "US", "QUANTITY": 1}]
+        response = client.post(f"/v1/connectors/{CONNECTOR_ID}/forecasts", json=payload)
+
+    assert response.status_code == 200
+    assert mock_infer.call_args.kwargs["input_columns"] == ["REGION", "QUANTITY"]
+
+
+@pytest.mark.unit
+def test_list_connector_forecasters_does_not_return_the_input_columns_as_a_metric(client, db):
+    db.get_connector.return_value = _mock_connector()
+    db.list_forecasters.return_value = [
+        _mock_forecaster(version=3, metrics={"algorithm": "LightGBM", "input_columns": ["A"], "test_score": 0.9})
+    ]
+
+    data = client.get(f"/v1/connectors/{CONNECTOR_ID}/forecasters").json()
+
+    assert data[0]["metrics"] == {"test_score": 0.9}
+
+
+@pytest.mark.unit
 def test_forecast_empty_instances_fails_400(client, db):
     db.get_connector.return_value = _mock_connector()
     db.get_newest_forecaster.return_value = _mock_forecaster(version=12)

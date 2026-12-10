@@ -7,17 +7,18 @@
 #
 # Stages:
 #   base            — ubi10 + Python (EPEL) + venv
-#   rocm-installer  — ROCm from IBM Power Tools DNF repo
+#   rocm-installer  — pinned ROCm + C/C++ toolchain from IBM Power Tools DNF repo
 #   wheel-installer — vLLM + Triton wheels
-#   runtime         — final image (venv only, no build tools)
+#   runtime         — final image (venv + ROCm + toolchain), runs as non-root
 
 # --- base: ubi10 + Python + venv -------------------------------------
 FROM registry.access.redhat.com/ubi10/ubi-minimal:10.3 AS base
 
 ARG PYTHON_VERSION
 
-# EPEL for Python; runtime .so deps for torch/ROCm:
+# EPEL (removed after install) provides Python; runtime .so deps for torch/ROCm:
 #   numactl-libs, libstdc++, openblas-serial, libgfortran, libomp, libatomic
+# python-devel: Python.h, needed by Triton's runtime build of its HIP helper.
 RUN rpm -ivh https://dl.fedoraproject.org/pub/epel/epel-release-latest-10.noarch.rpm \
     && microdnf install -y --setopt=install_weak_deps=0 --nodocs \
         python${PYTHON_VERSION} \
@@ -29,7 +30,8 @@ RUN rpm -ivh https://dl.fedoraproject.org/pub/epel/epel-release-latest-10.noarch
         libgfortran \
         libomp \
         libatomic \
-    && microdnf clean all
+    && microdnf clean all \
+    && rpm -e epel-release
 
 # Prepend venv so bare `python`/`pip` resolve to the venv.
 ENV VIRTUAL_ENV=/opt/vllm \
@@ -37,10 +39,12 @@ ENV VIRTUAL_ENV=/opt/vllm \
     PYTHONUNBUFFERED=1
 
 RUN python${PYTHON_VERSION} -m venv ${VIRTUAL_ENV} \
-    && pip install --upgrade pip
+    && pip install --no-cache-dir --upgrade pip
 
 # --- rocm-installer: ROCm from IBM Power Tools repo ------------------
-# GPG key and repo file are removed after install.
+# The repo file is removed after install.
+# gcc-toolset-15 is needed at runtime: Triton and torch.compile build native
+# code on first use.
 FROM base AS rocm-installer
 
 ARG ROCM_GPG_URL
@@ -88,6 +92,16 @@ ENV VIRTUAL_ENV=/opt/vllm \
     ROCM_HOME=/opt/rocm \
     LD_LIBRARY_PATH="/opt/rocm/lib" \
     PATH="/opt/vllm/bin:/opt/rocm/bin:/opt/rh/gcc-toolset-15/root/usr/bin:$PATH"
+
+# Run as a non-root user; /opt/vllm and /opt/rocm stay root-owned.
+RUN echo "vllm:x:1001:0:vLLM:/home/vllm:/sbin/nologin" >> /etc/passwd \
+    && mkdir -p /home/vllm /workspace \
+    && chown 1001:0 /home/vllm /workspace \
+    && chmod 775 /home/vllm /workspace
+
+ENV HOME=/home/vllm
+
+USER 1001
 
 WORKDIR /workspace
 
