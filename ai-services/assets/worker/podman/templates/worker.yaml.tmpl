@@ -29,6 +29,11 @@ spec:
     - name: worker
       image: "{{ .Values.worker.image }}"
       securityContext:
+        # Keep in sync with the wait-for-worker-tls init container in caddy.yaml.tmpl. Podman chowns the
+        # empty worker-tls volume to the uid:gid of the container that mounts it, and the files written
+        # here are read by Caddy through group 0. The image already defaults to 1001:0.
+        runAsUser: 1001
+        runAsGroup: 0
         seLinuxOptions:
           {{- if eq .Values.worker.podman.uri "/run/podman/podman.sock" }}
           type: ai_services_root.process
