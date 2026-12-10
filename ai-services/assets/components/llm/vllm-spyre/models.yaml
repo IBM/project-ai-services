@@ -58,8 +58,6 @@
           value: "Supported"
         - title: "IBM Spyre™ for Power"
           value: "Supported"
-        - title: "AMD Instinct MI350P"
-          value: "Supported"
 
     - title: "Governance, Security & Licensing"
       sections:
