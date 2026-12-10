@@ -31,7 +31,6 @@
   default_profile: standard
   profiles:
     - standard
-    - balanced
     - compact-4k
 
 - id: ibm-granite/granite-4.1-8b-fp8
@@ -67,7 +66,6 @@
   default_profile: standard
   profiles:
     - standard
-    - balanced
     - compact-4k
 
 - id: mistralai/Mistral-Small-3.2-24B-Instruct-2506
