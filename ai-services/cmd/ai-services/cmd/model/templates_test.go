@@ -94,10 +94,7 @@ func TestModelLines(t *testing.T) {
 			"  Description: zed",
 			"  Type: llm",
 			"  Providers (Deployment-Type): vllm-spyre (local), vllm-cpu (local), watsonx (remote)",
-			"  Supported Profiles:",
-			"    vllm-spyre: standard (default), compact-4k",
-			"    vllm-cpu: standard (default)",
-		}, modelLines(entries[0], false, templateTestDeployOptions()))
+		}, modelLines(entries[0], false))
 	})
 
 	t.Run("wide adds the certifying party", func(t *testing.T) {
@@ -107,32 +104,7 @@ func TestModelLines(t *testing.T) {
 			"  Type: llm",
 			"  Certified By: IBM",
 			"  Providers (Deployment-Type): vllm-spyre (local), vllm-cpu (local), watsonx (remote)",
-			"  Supported Profiles:",
-			"    vllm-spyre: standard (default), compact-4k",
-			"    vllm-cpu: standard (default)",
-		}, modelLines(entries[0], true, templateTestDeployOptions()))
-	})
-
-	t.Run("no deploy options means no profile lines", func(t *testing.T) {
-		assert.Equal(t, []string{
-			"- z-model (Z)",
-			"  Description: zed",
-			"  Type: llm",
-			"  Providers (Deployment-Type): vllm-spyre (local), vllm-cpu (local), watsonx (remote)",
-		}, modelLines(entries[0], false, nil))
-	})
-
-	t.Run("provider narrowed by the filter only shows its own profiles", func(t *testing.T) {
-		narrowed := filterByProvider(templateTestEntries(), "vllm-cpu")[0]
-
-		assert.Equal(t, []string{
-			"- z-model (Z)",
-			"  Description: zed",
-			"  Type: llm",
-			"  Providers (Deployment-Type): vllm-cpu (local)",
-			"  Supported Profiles:",
-			"    vllm-cpu: standard (default)",
-		}, modelLines(narrowed, false, templateTestDeployOptions()))
+		}, modelLines(entries[0], true))
 	})
 
 	t.Run("missing name, description and certifier", func(t *testing.T) {
@@ -141,7 +113,36 @@ func TestModelLines(t *testing.T) {
 			"  Type: llm",
 			"  Certified By: -",
 			"  Providers (Deployment-Type): watsonx (remote)",
-		}, modelLines(entries[1], true, nil))
+		}, modelLines(entries[1], true))
+	})
+}
+
+func TestProfileLines(t *testing.T) {
+	entries := templateTestEntries()
+
+	t.Run("one line per local provider under a heading, default marked", func(t *testing.T) {
+		assert.Equal(t, []string{
+			"  Supported Profiles:",
+			"    vllm-spyre: standard (default), compact-4k",
+			"    vllm-cpu: standard (default)",
+		}, profileLines(entries[0].Providers, templateTestDeployOptions()))
+	})
+
+	t.Run("only the providers of the entry are listed", func(t *testing.T) {
+		narrowed := filterByProvider(templateTestEntries(), "vllm-cpu")[0]
+
+		assert.Equal(t, []string{
+			"  Supported Profiles:",
+			"    vllm-cpu: standard (default)",
+		}, profileLines(narrowed.Providers, templateTestDeployOptions()))
+	})
+
+	t.Run("nothing without deploy options", func(t *testing.T) {
+		assert.Empty(t, profileLines(entries[0].Providers, nil))
+	})
+
+	t.Run("nothing for remote providers", func(t *testing.T) {
+		assert.Empty(t, profileLines(entries[1].Providers, templateTestDeployOptions()))
 	})
 }
 
@@ -152,7 +153,7 @@ func TestProvidersString_NoProviders(t *testing.T) {
 func TestNewTemplatesCmd(t *testing.T) {
 	cmd := newTemplatesCmd()
 
-	for name, short := range map[string]string{"type": "t", "provider": "p", "output": "o", "runtime": "r"} {
+	for name, short := range map[string]string{"type": "t", "provider": "p", "output": "o", "runtime": "r", "show-profiles": ""} {
 		f := cmd.Flags().Lookup(name)
 		if assert.NotNil(t, f, name) {
 			assert.Equal(t, short, f.Shorthand)
@@ -161,6 +162,35 @@ func TestNewTemplatesCmd(t *testing.T) {
 
 	assert.Nil(t, cmd.Flags().Lookup("template"))
 	assert.Error(t, cmd.Args(cmd, []string{"extra"}))
+}
+
+func TestTemplatesCmd_RuntimeAlwaysRequired(t *testing.T) {
+	t.Run("missing runtime is rejected", func(t *testing.T) {
+		cmd := newTemplatesCmd()
+
+		assert.ErrorContains(t, cmd.PreRunE(cmd, nil), `required flag(s) "runtime" not set`)
+	})
+
+	t.Run("missing runtime is rejected with --show-profiles too", func(t *testing.T) {
+		cmd := newTemplatesCmd()
+		assert.NoError(t, cmd.Flags().Set("show-profiles", "true"))
+
+		assert.ErrorContains(t, cmd.PreRunE(cmd, nil), `required flag(s) "runtime" not set`)
+	})
+
+	t.Run("invalid runtime is rejected", func(t *testing.T) {
+		cmd := newTemplatesCmd()
+		assert.NoError(t, cmd.Flags().Set("runtime", "docker"))
+
+		assert.ErrorContains(t, cmd.PreRunE(cmd, nil), "invalid runtime type")
+	})
+
+	t.Run("valid runtime is accepted", func(t *testing.T) {
+		cmd := newTemplatesCmd()
+		assert.NoError(t, cmd.Flags().Set("runtime", "podman"))
+
+		assert.NoError(t, cmd.PreRunE(cmd, nil))
+	})
 }
 
 func TestNarrowToRuntime(t *testing.T) {

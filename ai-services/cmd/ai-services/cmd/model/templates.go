@@ -21,6 +21,7 @@ type templatesOptions struct {
 	provider      string
 	output        string
 	runtime       string
+	showProfiles  bool
 }
 
 func (o templatesOptions) wide() bool {
@@ -36,8 +37,10 @@ func newTemplatesCmd() *cobra.Command {
 		Long: `Lists the models of the catalog (local and remote) with the providers that can serve them.
 Use them with the --model and --params flags of "application create".
 
-Each provider is followed by its deployment type: '(local)' or '(remote)'.
-For local providers, the hardware profiles the model supports on the runtime are listed, the default one marked.`,
+Each provider is followed by its deployment type: '(local)' or '(remote)'. The local providers that
+cannot deploy the model on the runtime are left out.
+With --show-profiles, the hardware profiles each local provider supports on the runtime are listed too,
+the default one marked.`,
 		Example: `  # List all models of the catalog
   ai-services model templates --runtime podman
 
@@ -45,7 +48,10 @@ For local providers, the hardware profiles the model supports on the runtime are
   ai-services model templates --runtime podman --type llm
 
   # List the models a provider can serve, with wide output
-  ai-services model templates --runtime podman --provider vllm-spyre -o wide`,
+  ai-services model templates --runtime podman --provider vllm-spyre -o wide
+
+  # List the models with the profiles each local provider supports
+  ai-services model templates --runtime podman --show-profiles`,
 		Args: cobra.NoArgs,
 		PreRunE: func(cmd *cobra.Command, args []string) error {
 			if opts.runtime == "" {
@@ -65,6 +71,7 @@ For local providers, the hardware profiles the model supports on the runtime are
 	cmd.Flags().StringVarP(&opts.componentType, "type", "t", "", "Filter by model role: llm, embedding, reranker")
 	cmd.Flags().StringVarP(&opts.provider, "provider", "p", "", "Filter by provider: vllm-spyre, vllm-cpu, watsonx, hosted_vllm")
 	cmd.Flags().StringVarP(&opts.output, "output", "o", "", "Output format (e.g., wide)")
+	cmd.Flags().BoolVar(&opts.showProfiles, "show-profiles", false, "Show the profiles each local provider supports on the runtime")
 
 	return cmd
 }
@@ -83,30 +90,53 @@ func runTemplates(ctx context.Context, opts templatesOptions) error {
 	}
 
 	entries = filterByProvider(entries, opts.provider)
-	if len(entries) == 0 {
+	sortCatalogEntries(entries)
+
+	models := deployableModels(ctx, source, entries, opts.runtime)
+	if len(models) == 0 {
 		logger.Warningln("No Model found")
 
 		return nil
 	}
 
-	sortCatalogEntries(entries)
-
 	logger.Infoln("Available Models:")
 
-	for _, e := range entries {
-		deployOptions := localDeployOptions(ctx, source, e, opts.runtime)
-
-		e = narrowToRuntime(e, deployOptions)
-		if len(e.Providers) == 0 {
-			continue
+	for _, m := range models {
+		for _, line := range modelLines(m.entry, opts.wide()) {
+			logger.Infoln(line)
 		}
 
-		for _, line := range modelLines(e, opts.wide(), deployOptions) {
-			logger.Infoln(line)
+		// The deploy options always narrow the providers; --show-profiles only controls printing the profiles.
+		if opts.showProfiles {
+			for _, line := range profileLines(m.entry.Providers, m.deployOptions) {
+				logger.Infoln(line)
+			}
 		}
 	}
 
 	return nil
+}
+
+// deployableModel is a model that can be deployed on the runtime, with the deploy options that tell how.
+type deployableModel struct {
+	entry         catalogTypes.ModelCatalogEntry
+	deployOptions *catalogTypes.ModelDeployOptions
+}
+
+// deployableModels keeps the models with at least one provider that can deploy them on the runtime,
+// narrowed to those providers.
+func deployableModels(ctx context.Context, source catalogClient.CatalogSource, entries []catalogTypes.ModelCatalogEntry, runtime string) []deployableModel {
+	models := make([]deployableModel, 0, len(entries))
+
+	for _, e := range entries {
+		deployOptions := localDeployOptions(ctx, source, e, runtime)
+
+		if e = narrowToRuntime(e, deployOptions); len(e.Providers) > 0 {
+			models = append(models, deployableModel{entry: e, deployOptions: deployOptions})
+		}
+	}
+
+	return models
 }
 
 // narrowToRuntime drops the local providers that cannot deploy the model on the runtime, i.e. those
@@ -124,9 +154,9 @@ func narrowToRuntime(e catalogTypes.ModelCatalogEntry, deployOptions *catalogTyp
 	return e
 }
 
-// localDeployOptions returns the deploy options of the model, which carry the profiles of its local
-// providers. It returns nil when the model has no local provider or the options cannot be read, so
-// the model is still listed, without profiles.
+// localDeployOptions returns the deploy options of the model, which tell which local providers can deploy
+// it on the runtime and with which profiles. It returns nil when the model has no local provider or the
+// options cannot be read, so the model is still listed, unnarrowed and without profiles.
 func localDeployOptions(ctx context.Context, source catalogClient.CatalogSource, e catalogTypes.ModelCatalogEntry, runtime string) *catalogTypes.ModelDeployOptions {
 	hasLocal := slices.ContainsFunc(e.Providers, func(p catalogTypes.ModelCatalogProvider) bool {
 		return p.DeploymentType == catalogConstants.DeploymentTypeLocal
@@ -137,7 +167,7 @@ func localDeployOptions(ctx context.Context, source catalogClient.CatalogSource,
 
 	deployOptions, err := source.GetModelDeployOptions(ctx, e.ID, runtime)
 	if err != nil {
-		logger.Warningf("failed to get the supported profiles of model '%s': %v", e.ID, err)
+		logger.Warningf("failed to get the deploy options of model '%s': %v", e.ID, err)
 
 		return nil
 	}
@@ -175,10 +205,9 @@ func sortCatalogEntries(entries []catalogTypes.ModelCatalogEntry) {
 	})
 }
 
-// modelLines formats a model as a list item: its ID and name, then its details, including the profiles
-// each local provider supports according to deployOptions (which may be nil). The certifying party is
-// only shown with wide output.
-func modelLines(e catalogTypes.ModelCatalogEntry, outputWide bool, deployOptions *catalogTypes.ModelDeployOptions) []string {
+// modelLines formats a model as a list item: its ID and name, then its details. The certifying
+// party is only shown with wide output.
+func modelLines(e catalogTypes.ModelCatalogEntry, outputWide bool) []string {
 	title := e.ID
 	if e.Name != "" {
 		title = fmt.Sprintf("%s (%s)", e.ID, e.Name)
@@ -196,9 +225,7 @@ func modelLines(e catalogTypes.ModelCatalogEntry, outputWide bool, deployOptions
 		lines = append(lines, "  Certified By: "+cmp.Or(e.CertifiedBy, emptyValue))
 	}
 
-	lines = append(lines, "  Providers (Deployment-Type): "+providersString(e.Providers))
-
-	return append(lines, profileLines(e.Providers, deployOptions)...)
+	return append(lines, "  Providers (Deployment-Type): "+providersString(e.Providers))
 }
 
 // profileLines lists under a "Supported Profiles:" heading, one line per provider of the model that has
