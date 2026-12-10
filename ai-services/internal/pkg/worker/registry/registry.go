@@ -438,7 +438,9 @@ func (r *Registry) SweepStale(ctx context.Context, timeout time.Duration) {
 }
 
 // UpdateHeartbeat writes the current timestamp to last_heartbeat in the DB for the
-// named worker. It is called by the gateway on every heartbeat message.
+// named worker and marks it ready. It is called by the gateway on every heartbeat message.
+// Setting the status here recovers a worker the sweeper marked disconnected while its
+// stream was still open (or whose in-memory entry survived), since Restore is skipped then.
 func (r *Registry) UpdateHeartbeat(ctx context.Context, workerName string) {
 	if r.repo == nil {
 		return
@@ -453,7 +455,11 @@ func (r *Registry) UpdateHeartbeat(ctx context.Context, workerName string) {
 	}
 
 	now := time.Now()
-	if err := r.repo.Update(ctx, entry.DBID, repository.WorkerUpdate{LastHeartbeat: &now}); err != nil {
+	if err := r.repo.Update(ctx, entry.DBID, repository.WorkerUpdate{
+		LastHeartbeat: &now,
+		Status:        utils.Ptr(models.WorkerStatusReady),
+		Message:       utils.Ptr(""),
+	}); err != nil {
 		logger.WarningfCtx(ctx, "worker registry: heartbeat update failed for %s: %v", workerName, err)
 	}
 }
