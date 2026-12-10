@@ -231,11 +231,7 @@
 
     - title: "Hardware compatibility"
       sections:
-        - title: "IBM Power10/11 MMA"
-          value: "Supported"
         - title: "IBM Spyre™"
-          value: "Supported"
-        - title: "AMD MI350P"
           value: "Supported"
 
     - title: "Governance, Security & Licensing"
