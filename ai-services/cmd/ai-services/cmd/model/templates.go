@@ -9,7 +9,9 @@ import (
 
 	"github.com/spf13/cobra"
 
+	cmdcommon "github.com/project-ai-services/ai-services/cmd/ai-services/cmd/common"
 	catalogClient "github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
+	catalogConstants "github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 	catalogTypes "github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 )
@@ -18,6 +20,7 @@ type templatesOptions struct {
 	componentType string
 	provider      string
 	output        string
+	runtime       string
 }
 
 func (o templatesOptions) wide() bool {
@@ -33,16 +36,24 @@ func newTemplatesCmd() *cobra.Command {
 		Long: `Lists the models of the catalog (local and remote) with the providers that can serve them.
 Use them with the --model and --params flags of "application create".
 
-Each provider is followed by its deployment type: '(local)' or '(remote)'.`,
+Each provider is followed by its deployment type: '(local)' or '(remote)'.
+For local providers, the hardware profiles the model supports on the runtime are listed, the default one marked.`,
 		Example: `  # List all models of the catalog
-  ai-services model templates
+  ai-services model templates --runtime podman
 
   # List only LLM models
-  ai-services model templates --type llm
+  ai-services model templates --runtime podman --type llm
 
   # List the models a provider can serve, with wide output
-  ai-services model templates --provider vllm-spyre -o wide`,
+  ai-services model templates --runtime podman --provider vllm-spyre -o wide`,
 		Args: cobra.NoArgs,
+		PreRunE: func(cmd *cobra.Command, args []string) error {
+			if opts.runtime == "" {
+				return fmt.Errorf("required flag(s) \"runtime\" not set")
+			}
+
+			return cmdcommon.InitAndValidateRuntime(opts.runtime)
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			cmd.SilenceUsage = true
 
@@ -50,6 +61,7 @@ Each provider is followed by its deployment type: '(local)' or '(remote)'.`,
 		},
 	}
 
+	cmdcommon.ConfigureRuntimeFlag(cmd, &opts.runtime)
 	cmd.Flags().StringVarP(&opts.componentType, "type", "t", "", "Filter by model role: llm, embedding, reranker")
 	cmd.Flags().StringVarP(&opts.provider, "provider", "p", "", "Filter by provider: vllm-spyre, vllm-cpu, watsonx, hosted_vllm")
 	cmd.Flags().StringVarP(&opts.output, "output", "o", "", "Output format (e.g., wide)")
@@ -82,12 +94,35 @@ func runTemplates(ctx context.Context, opts templatesOptions) error {
 	logger.Infoln("Available Models:")
 
 	for _, e := range entries {
-		for _, line := range modelLines(e, opts.wide()) {
+		deployOptions := localDeployOptions(ctx, source, e, opts.runtime)
+
+		for _, line := range modelLines(e, opts.wide(), deployOptions) {
 			logger.Infoln(line)
 		}
 	}
 
 	return nil
+}
+
+// localDeployOptions returns the deploy options of the model, which carry the profiles of its local
+// providers. It returns nil when the model has no local provider or the options cannot be read, so
+// the model is still listed, without profiles.
+func localDeployOptions(ctx context.Context, source catalogClient.CatalogSource, e catalogTypes.ModelCatalogEntry, runtime string) *catalogTypes.ModelDeployOptions {
+	hasLocal := slices.ContainsFunc(e.Providers, func(p catalogTypes.ModelCatalogProvider) bool {
+		return p.DeploymentType == catalogConstants.DeploymentTypeLocal
+	})
+	if !hasLocal {
+		return nil
+	}
+
+	deployOptions, err := source.GetModelDeployOptions(ctx, e.ID, runtime)
+	if err != nil {
+		logger.Warningf("failed to get the supported profiles of model '%s': %v", e.ID, err)
+
+		return nil
+	}
+
+	return deployOptions
 }
 
 // filterByProvider keeps only the entries served by the provider and narrows their providers to it.
@@ -120,9 +155,10 @@ func sortCatalogEntries(entries []catalogTypes.ModelCatalogEntry) {
 	})
 }
 
-// modelLines formats a model as a list item: its ID and name, then its details. The certifying
-// party is only shown with wide output.
-func modelLines(e catalogTypes.ModelCatalogEntry, outputWide bool) []string {
+// modelLines formats a model as a list item: its ID and name, then its details, including the profiles
+// each local provider supports according to deployOptions (which may be nil). The certifying party is
+// only shown with wide output.
+func modelLines(e catalogTypes.ModelCatalogEntry, outputWide bool, deployOptions *catalogTypes.ModelDeployOptions) []string {
 	title := e.ID
 	if e.Name != "" {
 		title = fmt.Sprintf("%s (%s)", e.ID, e.Name)
@@ -140,7 +176,41 @@ func modelLines(e catalogTypes.ModelCatalogEntry, outputWide bool) []string {
 		lines = append(lines, "  Certified By: "+cmp.Or(e.CertifiedBy, emptyValue))
 	}
 
-	return append(lines, "  Providers (Deployment-Type): "+providersString(e.Providers))
+	lines = append(lines, "  Providers (Deployment-Type): "+providersString(e.Providers))
+
+	return append(lines, profileLines(e.Providers, deployOptions)...)
+}
+
+// profileLines lists, per provider of the model that has them, the supported profiles, the default one
+// marked. It returns nothing for providers without profiles (e.g. remote ones) or when deployOptions is nil.
+func profileLines(providers []catalogTypes.ModelCatalogProvider, deployOptions *catalogTypes.ModelDeployOptions) []string {
+	if deployOptions == nil {
+		return nil
+	}
+
+	var lines []string
+
+	for _, p := range providers {
+		i := slices.IndexFunc(deployOptions.Providers, func(d catalogTypes.ModelDeployProvider) bool { return d.ID == p.ID })
+		if i < 0 || len(deployOptions.Providers[i].Profiles) == 0 {
+			continue
+		}
+
+		names := make([]string, 0, len(deployOptions.Providers[i].Profiles))
+
+		for _, profile := range deployOptions.Providers[i].Profiles {
+			name := profile.ID
+			if profile.Default {
+				name += " (default)"
+			}
+
+			names = append(names, name)
+		}
+
+		lines = append(lines, fmt.Sprintf("  Supported Profiles (%s): %s", p.ID, strings.Join(names, ", ")))
+	}
+
+	return lines
 }
 
 // providersString lists the providers of a model, each followed by its deployment type.

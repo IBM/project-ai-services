@@ -68,6 +68,23 @@ func TestSortCatalogEntries(t *testing.T) {
 	assert.Equal(t, []string{"embed", "a-model", "z-model"}, ids)
 }
 
+func templateTestDeployOptions() *catalogTypes.ModelDeployOptions {
+	return &catalogTypes.ModelDeployOptions{
+		ID: "z-model",
+		Providers: []catalogTypes.ModelDeployProvider{
+			{
+				ID: "vllm-spyre", DeploymentType: catalogConstants.DeploymentTypeLocal,
+				Profiles: []catalogTypes.ModelDeployProfile{{ID: "standard", Default: true}, {ID: "compact-4k"}},
+			},
+			{
+				ID: "vllm-cpu", DeploymentType: catalogConstants.DeploymentTypeLocal,
+				Profiles: []catalogTypes.ModelDeployProfile{{ID: "standard", Default: true}},
+			},
+			{ID: "watsonx", DeploymentType: catalogConstants.DeploymentTypeRemote},
+		},
+	}
+}
+
 func TestModelLines(t *testing.T) {
 	entries := templateTestEntries()
 
@@ -77,7 +94,9 @@ func TestModelLines(t *testing.T) {
 			"  Description: zed",
 			"  Type: llm",
 			"  Providers (Deployment-Type): vllm-spyre (local), vllm-cpu (local), watsonx (remote)",
-		}, modelLines(entries[0], false))
+			"  Supported Profiles (vllm-spyre): standard (default), compact-4k",
+			"  Supported Profiles (vllm-cpu): standard (default)",
+		}, modelLines(entries[0], false, templateTestDeployOptions()))
 	})
 
 	t.Run("wide adds the certifying party", func(t *testing.T) {
@@ -87,7 +106,30 @@ func TestModelLines(t *testing.T) {
 			"  Type: llm",
 			"  Certified By: IBM",
 			"  Providers (Deployment-Type): vllm-spyre (local), vllm-cpu (local), watsonx (remote)",
-		}, modelLines(entries[0], true))
+			"  Supported Profiles (vllm-spyre): standard (default), compact-4k",
+			"  Supported Profiles (vllm-cpu): standard (default)",
+		}, modelLines(entries[0], true, templateTestDeployOptions()))
+	})
+
+	t.Run("no deploy options means no profile lines", func(t *testing.T) {
+		assert.Equal(t, []string{
+			"- z-model (Z)",
+			"  Description: zed",
+			"  Type: llm",
+			"  Providers (Deployment-Type): vllm-spyre (local), vllm-cpu (local), watsonx (remote)",
+		}, modelLines(entries[0], false, nil))
+	})
+
+	t.Run("provider narrowed by the filter only shows its own profiles", func(t *testing.T) {
+		narrowed := filterByProvider(templateTestEntries(), "vllm-cpu")[0]
+
+		assert.Equal(t, []string{
+			"- z-model (Z)",
+			"  Description: zed",
+			"  Type: llm",
+			"  Providers (Deployment-Type): vllm-cpu (local)",
+			"  Supported Profiles (vllm-cpu): standard (default)",
+		}, modelLines(narrowed, false, templateTestDeployOptions()))
 	})
 
 	t.Run("missing name, description and certifier", func(t *testing.T) {
@@ -96,7 +138,7 @@ func TestModelLines(t *testing.T) {
 			"  Type: llm",
 			"  Certified By: -",
 			"  Providers (Deployment-Type): watsonx (remote)",
-		}, modelLines(entries[1], true))
+		}, modelLines(entries[1], true, nil))
 	})
 }
 
@@ -107,7 +149,7 @@ func TestProvidersString_NoProviders(t *testing.T) {
 func TestNewTemplatesCmd(t *testing.T) {
 	cmd := newTemplatesCmd()
 
-	for name, short := range map[string]string{"type": "t", "provider": "p", "output": "o"} {
+	for name, short := range map[string]string{"type": "t", "provider": "p", "output": "o", "runtime": "r"} {
 		f := cmd.Flags().Lookup(name)
 		if assert.NotNil(t, f, name) {
 			assert.Equal(t, short, f.Shorthand)
@@ -115,6 +157,5 @@ func TestNewTemplatesCmd(t *testing.T) {
 	}
 
 	assert.Nil(t, cmd.Flags().Lookup("template"))
-	assert.Nil(t, cmd.Flags().Lookup("runtime"))
 	assert.Error(t, cmd.Args(cmd, []string{"extra"}))
 }

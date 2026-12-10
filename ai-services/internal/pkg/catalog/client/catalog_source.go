@@ -51,6 +51,9 @@ type CatalogSource interface {
 	// ListCatalogModels returns the deployable models of the catalog, optionally only those of one
 	// component type (llm, embedding, reranker), with the providers that serve them.
 	ListCatalogModels(ctx context.Context, componentType string) ([]types.ModelCatalogEntry, error)
+	// GetModelDeployOptions returns the providers a catalog model can be deployed with; local providers
+	// include the hardware profiles the model supports on the runtime ("podman" or "openshift").
+	GetModelDeployOptions(ctx context.Context, modelID, runtimeType string) (*types.ModelDeployOptions, error)
 }
 
 // NewCatalogSource builds a CatalogSource that tries the catalog API first and
@@ -216,6 +219,17 @@ func (s *apiSource) ListCatalogModels(ctx context.Context, componentType string)
 	return entries, err
 }
 
+func (s *apiSource) GetModelDeployOptions(ctx context.Context, modelID, runtimeType string) (*types.ModelDeployOptions, error) {
+	opts, err := (&ModelClient{client: s.api.client}).GetModelDeployOptions(ctx, modelID, runtimeType)
+	if err != nil && isConnectivityError(err) {
+		logger.DebugfCtx(ctx, "API GetModelDeployOptions unreachable, falling back to embedded: %v", err)
+
+		return embeddedModelDeployOptions(ctx, s.embedded, modelID, runtimeType)
+	}
+
+	return opts, err
+}
+
 // --------------------------------------------------------------------------
 // Embedded-only source (used when the API client cannot be initialised)
 // --------------------------------------------------------------------------
@@ -288,9 +302,23 @@ func (s *embeddedOnlySource) ListCatalogModels(_ context.Context, componentType 
 	return s.embedded.ListModelCatalog("", componentType)
 }
 
+func (s *embeddedOnlySource) GetModelDeployOptions(ctx context.Context, modelID, runtimeType string) (*types.ModelDeployOptions, error) {
+	return embeddedModelDeployOptions(ctx, s.embedded, modelID, runtimeType)
+}
+
 // --------------------------------------------------------------------------
 // Helpers
 // --------------------------------------------------------------------------
+
+// embeddedModelDeployOptions reads the deploy options of a model from the embedded catalog scoped to the runtime.
+func embeddedModelDeployOptions(ctx context.Context, e EmbeddedCatalog, modelID, runtimeType string) (*types.ModelDeployOptions, error) {
+	scopedCatalog, err := e.WithRuntime(runtimeType)
+	if err != nil {
+		return nil, err
+	}
+
+	return scopedCatalog.GetModelDeployOptions(ctx, modelID, "")
+}
 
 // listComponentsFromEmbedded is shared by apiSource and embeddedOnlySource —
 // components have no API endpoint so both always read from the embedded catalog.

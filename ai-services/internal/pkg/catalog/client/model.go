@@ -14,11 +14,12 @@ import (
 
 // API route constants for model endpoints.
 const (
-	modelsRoute        = "/api/v1/models"
-	getModelRoute      = "/api/v1/models/%s"
-	getModelPSRoute    = "/api/v1/models/%s/ps"
-	catalogModelsRoute = "/api/v1/catalog/models"
-	generateKeyRoute   = "/api/v1/models/%s/keys"
+	modelsRoute                    = "/api/v1/models"
+	getModelRoute                  = "/api/v1/models/%s"
+	getModelPSRoute                = "/api/v1/models/%s/ps"
+	catalogModelsRoute             = "/api/v1/catalog/models"
+	catalogModelDeployOptionsRoute = "/api/v1/catalog/models/%s/deploy-options"
+	generateKeyRoute               = "/api/v1/models/%s/keys"
 
 	// maxModelsPageSize is the largest page the models API serves.
 	maxModelsPageSize = 100
@@ -231,6 +232,31 @@ func (c *ModelClient) ListCatalogModels(ctx context.Context, componentType strin
 	}
 
 	return result, nil
+}
+
+// GetModelDeployOptions returns the providers a catalog model can be deployed with. Local providers
+// carry the hardware profiles the model supports on runtimeType (e.g. "podman" or "openshift").
+func (c *ModelClient) GetModelDeployOptions(ctx context.Context, modelID, runtimeType string) (*types.ModelDeployOptions, error) {
+	var result types.ModelDeployOptions
+
+	req := c.client.HTTPClient().R().
+		SetContext(ctx).
+		SetResult(&result)
+
+	if runtimeType != "" {
+		req.SetQueryParam("runtime", runtimeType)
+	}
+
+	resp, err := req.Get(fmt.Sprintf(catalogModelDeployOptionsRoute, url.PathEscape(modelID)))
+	if err != nil {
+		return nil, fmt.Errorf("get model deploy options: %w", err)
+	}
+
+	if resp.IsError() {
+		return nil, &HTTPError{StatusCode: resp.StatusCode(), Message: utils.ParseErrorResponse(resp)}
+	}
+
+	return &result, nil
 }
 
 // query builds the query string of one page of the list request. It is safe on a nil receiver.
