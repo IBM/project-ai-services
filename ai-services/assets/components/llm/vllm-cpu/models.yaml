@@ -153,10 +153,6 @@
       sections:
         - title: "IBM Power10 / Power11 On-Chip (MMA)"
           value: "Supported (Optimal CPU execution)"
-        - title: "IBM Spyre™ for Power"
-          value: "Supported"
-        - title: "AMD Instinct MI350P"
-          value: "Supported"
 
     - title: "Governance, Security & Licensing"
       sections:
