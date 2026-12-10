@@ -36,7 +36,7 @@ func (p *PodmanBootstrap) Configure(ctx context.Context) error {
 	}
 
 	// 3. Spyre cards – validate and repair spyre configurations
-	if err := ensureSpyreConfigured(ctx); err != nil {
+	if err := configureSpyre(ctx); err != nil {
 		return err
 	}
 
