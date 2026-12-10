@@ -32,8 +32,6 @@
 
     - title: "Parameters and Limits"
       sections:
-        - title: "Context Window (context_window)"
-          value: "131,072 tokens (128k)"
         - title: "Max Completion Tokens (max_completion_tokens)"
           value: "16,384 tokens"
         - title: "Parameter Count"
@@ -143,8 +141,6 @@
 
     - title: "Parameters and Limits"
       sections:
-        - title: "Context Window (context_window)"
-          value: "131,072 tokens (128k input + output tokens)"
         - title: "Max Completion Tokens (max_completion_tokens)"
           value: "16,384 tokens (Maximum output tokens generated per request)"
         - title: "Parameter Count"
@@ -235,8 +231,6 @@
 
     - title: "Parameters and Limits"
       sections:
-        - title: "Context Window (context_window)"
-          value: "32,768 tokens"
         - title: "Max Completion Tokens"
           value: "4,096"
         - title: "Parameters"
@@ -289,7 +283,7 @@
 - id: mistralai/Ministral-3-14B-Instruct-2512-BF16
   name: Ministral 3 14B Instruct 2512 BF16
   default: false
-  description: "A 14-billion parameter dense multimodal model with native image understanding, tool calling, and an expansive 256K context window under an Apache 2.0 license."
+  description: "A 14-billion parameter dense multimodal model with native image understanding and tool calling under an Apache 2.0 license."
   license: Apache-2.0
   certified_by: Mistral AI
   about:
@@ -310,8 +304,6 @@
 
     - title: "Parameters and Limits"
       sections:
-        - title: "Context Window (context_window)"
-          value: "262,144 tokens (256k)"
         - title: "Max Completion Tokens"
           value: "8,192"
         - title: "Parameters"

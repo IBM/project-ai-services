@@ -39,8 +39,6 @@
 
     - title: "Parameters and Limits"
       sections:
-        - title: "Max Input Tokens (max_input_tokens)"
-          value: "8,192 tokens (Context sequence length)"
         - title: "Embedding Dimensions"
           value: "768 dimensions (Float32 / Float16 dense vector output)"
         - title: "Parameter Count"

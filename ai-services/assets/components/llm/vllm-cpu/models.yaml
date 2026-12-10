@@ -32,8 +32,6 @@
 
     - title: "Parameters and Limits"
       sections:
-        - title: "Context Window (context_window)"
-          value: "131,072 tokens (128k)"
         - title: "Max Completion Tokens (max_completion_tokens)"
           value: "16,384 tokens"
         - title: "Parameter Count"
@@ -137,8 +135,6 @@
 
     - title: "Parameters and Limits"
       sections:
-        - title: "Context Window (context_window)"
-          value: "131,072 tokens (128k)"
         - title: "Max Completion Tokens (max_completion_tokens)"
           value: "16,384 tokens"
         - title: "Parameter Count"

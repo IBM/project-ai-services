@@ -21,8 +21,6 @@
 
     - title: "Parameters and Limits"
       sections:
-        - title: "Context Window (context_window)"
-          value: "131,072 tokens"
         - title: "Max Completion Tokens"
           value: "8,192"
         - title: "Parameters"
