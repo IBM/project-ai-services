@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	catalogconstants "github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/db/models"
 )
 
@@ -273,7 +274,7 @@ func (r *connectorRepo) GetByIDs(ctx context.Context, ids []uuid.UUID) (map[uuid
 		// Sanitize Metadata in-memory to ensure no sensitive datasource or model credentials can be returned
 		if c.Metadata != nil {
 			safe := map[string]any{}
-			for _, key := range []string{"component_type", "model"} {
+			for _, key := range []string{catalogconstants.MetadataKeyComponentType, catalogconstants.MetadataKeyModel} {
 				if v, ok := c.Metadata[key]; ok && v != nil {
 					safe[key] = v
 				}
