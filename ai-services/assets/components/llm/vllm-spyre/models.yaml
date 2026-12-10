@@ -1,7 +1,7 @@
 - id: ibm-granite/granite-3.3-8b-instruct
   name: Granite 3.3 8B Instruct
   default: false
-  description: "An 8B-parameter instruction-tuned LLM used for natural language understanding and generation tasks across chat, reasoning, and document analysis. Trained on 12 trillion tokens of curated enterprise datasets, it delivers stable, predictable performance across classification, question answering, and text condensation with broad hardware and remote endpoint support."
+  description: "An 8B-parameter instruction-tuned LLM used for natural language understanding and generation tasks across chat, reasoning, and document analysis. Trained on 12 trillion tokens of curated enterprise datasets, it delivers stable, predictable performance across classification, question answering, and text condensation with broad hardware support."
   license: Apache-2.0
   certified_by: IBM
   about:
@@ -60,8 +60,6 @@
           value: "Supported"
         - title: "AMD Instinct MI350P"
           value: "Supported"
-        - title: "IBM watsonx.ai (Remote)"
-          value: "Supported (ibm/granite-3-3-8b-instruct)"
 
     - title: "Governance, Security & Licensing"
       sections:
@@ -171,8 +169,6 @@
           value: "Optimized (Recommended deployment for high concurrent stream density)"
         - title: "AMD Instinct MI350P"
           value: "Supported"
-        - title: "IBM watsonx.ai (Remote)"
-          value: "Supported"
 
     - title: "Governance, Security & Licensing"
       sections:
@@ -188,9 +184,7 @@
           value: "ibm-granite/granite-4.1-8b-fp8"
         - title: "Inference Protocol"
           layout: full
-          values:
-            - "OpenAI Chat Completions API (POST /v1/chat/completions)"
-            - "watsonx REST API"
+          value: "OpenAI Chat Completions API (POST /v1/chat/completions)"
         - title: "Links & Resources"
           layout: full
           links:
@@ -248,8 +242,6 @@
         - title: "IBM Spyre™"
           value: "Supported"
         - title: "AMD MI350P"
-          value: "Supported"
-        - title: "IBM watsonx.ai"
           value: "Supported"
 
     - title: "Governance, Security & Licensing"
