@@ -30,8 +30,17 @@ type mockModelService struct {
 	getModelFunc    func(ctx context.Context, id uuid.UUID, createdBy string) (*models.ModelDetail, error)
 	deleteModelFunc func(ctx context.Context, id uuid.UUID, createdBy string) (*models.DeleteModelResponse, error)
 
-	generateModelKeyFunc func(ctx context.Context, id uuid.UUID, createdBy string) (*models.GenerateModelKeyResponse, error)
-	getModelPSFunc       func(ctx context.Context, id uuid.UUID, createdBy string) (*models.ModelPSResponse, error)
+	generateModelKeyFunc  func(ctx context.Context, id uuid.UUID, createdBy string) (*models.GenerateModelKeyResponse, error)
+	getModelPSFunc        func(ctx context.Context, id uuid.UUID, createdBy string) (*models.ModelPSResponse, error)
+	getModelResourcesFunc func(ctx context.Context, id uuid.UUID, createdBy string) (*models.ModelResourcesResponse, error)
+}
+
+func (m *mockModelService) GetModelResources(ctx context.Context, id uuid.UUID, createdBy string) (*models.ModelResourcesResponse, error) {
+	if m.getModelResourcesFunc != nil {
+		return m.getModelResourcesFunc(ctx, id, createdBy)
+	}
+
+	return &models.ModelResourcesResponse{Accelerators: map[string][]string{}}, nil
 }
 
 func (m *mockModelService) GetModelPS(ctx context.Context, id uuid.UUID, createdBy string) (*models.ModelPSResponse, error) {
@@ -91,6 +100,7 @@ func setupModelRouter(svc repository.ModelServiceInterface, tm *auth.TokenManage
 	router.GET("/api/v1/models", authMw, h.ListModels)
 	router.GET("/api/v1/models/:id", authMw, h.GetModelByID)
 	router.GET("/api/v1/models/:id/ps", authMw, h.ModelPS)
+	router.GET("/api/v1/models/:id/resources", authMw, h.GetModelResources)
 	router.POST("/api/v1/models/:id/keys", authMw, h.GenerateModelKey)
 	router.DELETE("/api/v1/models/:id", authMw, h.DeleteModel)
 
@@ -969,6 +979,90 @@ func TestModelPS_RemoteModelHasEmptyPods(t *testing.T) {
 	assert.Empty(t, raw["pods"], "remote models have no pods, but the field is still present")
 	assert.NotContains(t, raw, "message", "message is omitted when empty")
 	assert.NotContains(t, raw, "worker_name")
+}
+
+func TestGetModelResources(t *testing.T) {
+	const modelID = "7f3a1c2d-8e4b-4f5a-9d6e-1a2b3c4d5e6f"
+
+	tests := []struct {
+		name            string
+		path            string
+		svcErr          error
+		wantCode        int
+		wantCalled      bool
+		wantErrContains string
+		wantAbsent      string
+	}{
+		{name: "success", path: modelID, wantCode: http.StatusOK, wantCalled: true},
+		{name: "invalid id never reaches the service", path: "not-a-uuid", wantCode: http.StatusBadRequest, wantErrContains: "Invalid model ID format"},
+		{name: "not found", path: modelID, svcErr: validators.NotFound("model %q not found", modelID), wantCode: http.StatusNotFound, wantCalled: true, wantErrContains: "not found"},
+		{name: "forbidden", path: modelID, svcErr: validators.Forbidden("user does not own this model"), wantCode: http.StatusForbidden, wantCalled: true, wantErrContains: "does not own"},
+		{name: "worker unreachable", path: modelID, svcErr: validators.Unprocessable("cannot reach worker %q", "default"), wantCode: http.StatusUnprocessableEntity, wantCalled: true, wantErrContains: "cannot reach worker"},
+		{name: "internal error is not leaked", path: modelID, svcErr: errors.New("pq: connection refused to 10.0.0.5"), wantCode: http.StatusInternalServerError, wantCalled: true, wantErrContains: "Failed to get model resources", wantAbsent: "10.0.0.5"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var (
+				called   bool
+				gotOwner string
+			)
+
+			svc := &mockModelService{
+				getModelResourcesFunc: func(_ context.Context, _ uuid.UUID, createdBy string) (*models.ModelResourcesResponse, error) {
+					called = true
+					gotOwner = createdBy
+
+					if tt.svcErr != nil {
+						return nil, tt.svcErr
+					}
+
+					return &models.ModelResourcesResponse{
+						CPU:          types.ApplicationCPUInfo{Total: 10, Used: 0.5},
+						Memory:       types.ApplicationMemInfo{TotalBytes: 1024, UsedBytes: 512},
+						Accelerators: map[string][]string{"ibm.com/spyre_pf": {"0000:01:00.0"}},
+					}, nil
+				},
+			}
+
+			tm := auth.NewTokenManager("test-secret-key-32-bytes-auth1", 15*time.Minute, 24*time.Hour)
+			router := setupModelRouter(svc, tm)
+
+			token, _, err := tm.GenerateAccessToken("user-123")
+			require.NoError(t, err)
+
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/models/"+tt.path+"/resources", nil)
+			req.Header.Set("Authorization", "Bearer "+token)
+
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+
+			assert.Equal(t, tt.wantCode, w.Code)
+			assert.Equal(t, tt.wantCalled, called, "whether the request reached the model service")
+
+			if tt.wantCalled {
+				assert.Equal(t, "user-123", gotOwner, "the owner comes from the token, not the request")
+			}
+
+			if tt.wantErrContains != "" {
+				var errResp ErrorResponse
+				require.NoError(t, json.Unmarshal(w.Body.Bytes(), &errResp))
+				assert.Contains(t, errResp.Error, tt.wantErrContains)
+			}
+
+			if tt.wantAbsent != "" {
+				assert.NotContains(t, w.Body.String(), tt.wantAbsent)
+			}
+
+			if tt.wantCode == http.StatusOK {
+				var raw map[string]any
+				require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+				assert.Equal(t, map[string]any{"total_cpu": 10.0, "used_cpu": 0.5}, raw["cpu"])
+				assert.Equal(t, map[string]any{"total_bytes": 1024.0, "used_bytes": 512.0}, raw["memory"])
+				assert.Contains(t, raw["accelerators"], "ibm.com/spyre_pf")
+			}
+		})
+	}
 }
 
 func TestGenerateModelKey(t *testing.T) {
