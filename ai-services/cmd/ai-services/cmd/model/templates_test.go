@@ -94,8 +94,9 @@ func TestModelLines(t *testing.T) {
 			"  Description: zed",
 			"  Type: llm",
 			"  Providers (Deployment-Type): vllm-spyre (local), vllm-cpu (local), watsonx (remote)",
-			"  Supported Profiles (vllm-spyre): standard (default), compact-4k",
-			"  Supported Profiles (vllm-cpu): standard (default)",
+			"  Supported Profiles:",
+			"    vllm-spyre: standard (default), compact-4k",
+			"    vllm-cpu: standard (default)",
 		}, modelLines(entries[0], false, templateTestDeployOptions()))
 	})
 
@@ -106,8 +107,9 @@ func TestModelLines(t *testing.T) {
 			"  Type: llm",
 			"  Certified By: IBM",
 			"  Providers (Deployment-Type): vllm-spyre (local), vllm-cpu (local), watsonx (remote)",
-			"  Supported Profiles (vllm-spyre): standard (default), compact-4k",
-			"  Supported Profiles (vllm-cpu): standard (default)",
+			"  Supported Profiles:",
+			"    vllm-spyre: standard (default), compact-4k",
+			"    vllm-cpu: standard (default)",
 		}, modelLines(entries[0], true, templateTestDeployOptions()))
 	})
 
@@ -128,7 +130,8 @@ func TestModelLines(t *testing.T) {
 			"  Description: zed",
 			"  Type: llm",
 			"  Providers (Deployment-Type): vllm-cpu (local)",
-			"  Supported Profiles (vllm-cpu): standard (default)",
+			"  Supported Profiles:",
+			"    vllm-cpu: standard (default)",
 		}, modelLines(narrowed, false, templateTestDeployOptions()))
 	})
 

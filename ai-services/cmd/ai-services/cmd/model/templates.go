@@ -181,8 +181,9 @@ func modelLines(e catalogTypes.ModelCatalogEntry, outputWide bool, deployOptions
 	return append(lines, profileLines(e.Providers, deployOptions)...)
 }
 
-// profileLines lists, per provider of the model that has them, the supported profiles, the default one
-// marked. It returns nothing for providers without profiles (e.g. remote ones) or when deployOptions is nil.
+// profileLines lists under a "Supported Profiles:" heading, one line per provider of the model that has
+// them, the supported profiles with the default one marked. It returns nothing when no provider has
+// profiles (e.g. remote ones) or when deployOptions is nil.
 func profileLines(providers []catalogTypes.ModelCatalogProvider, deployOptions *catalogTypes.ModelDeployOptions) []string {
 	if deployOptions == nil {
 		return nil
@@ -207,10 +208,14 @@ func profileLines(providers []catalogTypes.ModelCatalogProvider, deployOptions *
 			names = append(names, name)
 		}
 
-		lines = append(lines, fmt.Sprintf("  Supported Profiles (%s): %s", p.ID, strings.Join(names, ", ")))
+		lines = append(lines, fmt.Sprintf("    %s: %s", p.ID, strings.Join(names, ", ")))
 	}
 
-	return lines
+	if len(lines) == 0 {
+		return nil
+	}
+
+	return append([]string{"  Supported Profiles:"}, lines...)
 }
 
 // providersString lists the providers of a model, each followed by its deployment type.
