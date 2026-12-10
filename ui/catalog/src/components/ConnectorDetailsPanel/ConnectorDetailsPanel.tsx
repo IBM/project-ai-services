@@ -5,6 +5,7 @@ import {
   Checkbox,
   Link,
   PasswordInput,
+  TextArea,
   TextInput,
   InlineNotification,
   InlineLoading,
@@ -49,6 +50,7 @@ import type {
   UpdateDataSourceAuthRequest,
 } from "@/types/api.types";
 import ConnectorFieldLabel from "@/components/AddDataSourceModal/ConnectorFieldLabel";
+import ConnectorRadioGroup from "@/components/AddDataSourceModal/ConnectorRadioGroup";
 import { normalizePrivateKey } from "@/components/AddDataSourceModal/datasourceTransform";
 import { calculateUptime } from "@/utils/time";
 import { DEPLOYMENT_STATUS } from "@/constants";
@@ -160,14 +162,18 @@ const ConnectorDetailsPanel = ({
   );
 
   const sectionedFields = useMemo(
-    () => groupFieldsBySections(allFields),
-    [allFields],
+    () => groupFieldsBySections(allFields, paramsSchema?.["x-ui-section-info"]),
+    [allFields, paramsSchema],
+  );
+
+  const authSection = useMemo(
+    () => sectionedFields.find((s) => s.title === "Authentication"),
+    [sectionedFields],
   );
 
   const authFields: ConnectorField[] = useMemo(
-    () =>
-      sectionedFields.find((s) => s.title === "Authentication")?.fields ?? [],
-    [sectionedFields],
+    () => authSection?.fields ?? [],
+    [authSection],
   );
 
   // Blank form values; checkbox fields start from the stored value when the
@@ -179,6 +185,11 @@ const ConnectorDetailsPanel = ({
       const stored = detailMetadata?.[field.key];
       if (field.type === "checkbox" && typeof stored === "boolean") {
         values[field.key] = stored;
+      } else if (
+        field.type === "radio" &&
+        field.radioOptions?.some((option) => option.value === stored)
+      ) {
+        values[field.key] = stored as string | boolean;
       }
     }
     return values;
@@ -246,7 +257,7 @@ const ConnectorDetailsPanel = ({
     // Validate required auth fields (hidden and checkbox fields are skipped)
     const errors: Record<string, string> = {};
     for (const field of authFields) {
-      if (field.type === "checkbox") continue;
+      if (field.type === "checkbox" || field.type === "radio") continue;
       if (isFieldHidden(field, state.authFormValues)) continue;
       if (!isRequiredWhenVisible(field)) continue;
       const raw = state.authFormValues[field.key];
@@ -274,6 +285,12 @@ const ConnectorDetailsPanel = ({
           params[field.key] = raw === true;
           continue;
         }
+        if (field.type === "radio") {
+          if (raw !== undefined && raw !== "") {
+            params[field.key] = raw;
+          }
+          continue;
+        }
         let val = typeof raw === "string" ? raw.trim() : "";
         if (field.key === "private_key" || field.key === "certificate") {
           val = normalizePrivateKey(val);
@@ -286,7 +303,7 @@ const ConnectorDetailsPanel = ({
       // Mark every auth field as invalid and surface the banner error atomically.
       const fieldErrors: Record<string, string> = {};
       for (const field of authFields) {
-        if (field.type === "checkbox") continue;
+        if (field.type === "checkbox" || field.type === "radio") continue;
         if (isFieldHidden(field, state.authFormValues)) continue;
         fieldErrors[field.key] = `Provide a valid ${field.label.toLowerCase()}`;
       }
@@ -344,6 +361,19 @@ const ConnectorDetailsPanel = ({
           />
         );
 
+      case "radio":
+        return (
+          <ConnectorRadioGroup
+            key={field.key}
+            field={field}
+            id={id}
+            value={rawValue}
+            error={fieldError}
+            disabled={isSaving}
+            onChange={(nextValue) => handleFieldChange(field.key, nextValue)}
+          />
+        );
+
       case "password":
         return (
           <PasswordInput
@@ -351,6 +381,21 @@ const ConnectorDetailsPanel = ({
             id={id}
             labelText={labelNode}
             helperText=""
+            value={value}
+            invalid={!!fieldError}
+            invalidText={fieldError}
+            disabled={isSaving}
+            onChange={(e) => handleFieldChange(field.key, e.target.value)}
+          />
+        );
+
+      case "textarea":
+        return (
+          <TextArea
+            key={field.key}
+            id={id}
+            labelText={labelNode}
+            rows={4}
             value={value}
             invalid={!!fieldError}
             invalidText={fieldError}
@@ -475,6 +520,16 @@ const ConnectorDetailsPanel = ({
         {/* Edit / saving / success / error states — show form fields */}
         {authSectionState.kind !== "button" && (
           <>
+            {authSection?.infoBanner && (
+              <InlineNotification
+                kind="info"
+                title={authSection.infoBanner.title}
+                subtitle={authSection.infoBanner.description}
+                lowContrast
+                hideCloseButton
+                className={styles.inlineNotification}
+              />
+            )}
             <Stack gap={5}>
               {authFields
                 .filter((field) => !isFieldHidden(field, state.authFormValues))

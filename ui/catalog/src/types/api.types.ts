@@ -602,12 +602,22 @@ export interface ConnectorType {
   provider: ConnectorTypeProvider;
 }
 
+/** A single `oneOf` option inside a ParamProperty */
+export interface ParamPropertyOption {
+  const: string | boolean;
+  title?: string;
+  description?: string;
+  "x-ui-warning"?: string;
+}
+
 /** A single property inside the JSON-Schema params response */
 export interface ParamProperty {
   type?: string;
   title?: string;
   description?: string;
   format?: string;
+  default?: string | boolean | number;
+  oneOf?: ParamPropertyOption[];
   /** Present on array-type fields — defines allowed enum values */
   items?: {
     type?: string;
@@ -620,12 +630,19 @@ export interface ParamProperty {
   maximum?: number;
   /** Carbon UI extension — the section heading this field belongs to */
   "ui:section"?: string;
+  "x-ui-widget"?: string;
   "x-ui-controlled-by"?: string;
   "x-ui-hide-when-checked"?: boolean;
   /** Field is mandatory whenever it is visible, even if not in `required` */
   "x-ui-required-when-visible"?: boolean;
   /** Optional field is always rendered inline instead of behind "Add prefix +" */
   "x-ui-always-visible"?: boolean;
+}
+
+/** Section-level information banner definition */
+export interface SectionInfoBanner {
+  title?: string;
+  description: string;
 }
 
 /** Full response from GET /api/v1/connectors/datasource/providers/:id/params */
@@ -635,6 +652,7 @@ export interface ConnectorParamsSchema {
   additionalProperties?: boolean;
   properties: Record<string, ParamProperty>;
   required?: string[];
+  "x-ui-section-info"?: Record<string, SectionInfoBanner>;
 }
 
 /** POST /datasources — request body */
