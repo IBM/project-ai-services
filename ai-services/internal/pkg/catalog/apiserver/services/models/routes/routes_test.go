@@ -94,7 +94,7 @@ func TestRegister(t *testing.T) {
 	e := cp.egress[0]
 	assert.Equal(t, "model-"+id.String()+"--egress", e.ID)
 	assert.Equal(t, prefix, e.PathPrefix, "both routes share one prefix")
-	assert.Equal(t, "w1.example.com:9443", e.DialUpstream, "the CP dials the name in the worker certificate")
+	assert.Equal(t, "w1.example.com:9444", e.DialUpstream, "the CP dials the name in the worker certificate")
 	assert.Equal(t, "w1.example.com", e.ServerName, "and verifies that same name")
 	assert.Equal(t, "/data/gateway-pki/server.crt", e.ClientCertPath)
 	assert.Equal(t, "/data/gateway-pki/server.key", e.EncryptedClientKeyPath, "the encrypted key is used: no plaintext key path")

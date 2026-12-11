@@ -5,7 +5,7 @@ package proxy
 const DefaultHTTPSPort = "443"
 
 // DefaultPrivateIngressPort is the standard private ingress port used as a fallback.
-const DefaultPrivateIngressPort = "9443"
+const DefaultPrivateIngressPort = "9444"
 
 // PrivateEgressPort is the port of the private egress server (plain HTTP in, mTLS out). It is
 // fixed by the ":8080" site in the catalog and worker Caddyfiles.

@@ -33,7 +33,7 @@ import (
 
 const (
 	defaultJoinHTTPSPort          = 443
-	defaultJoinPrivateIngressPort = 9443
+	defaultJoinPrivateIngressPort = 9444
 	hostAliasSplitParts           = 2
 )
 

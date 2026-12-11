@@ -106,8 +106,8 @@ func TestDomainSuffix(t *testing.T) {
 	})
 
 	t.Run("falls back to default port if not set or worker unknown", func(t *testing.T) {
-		assert.Equal(t, "9443", NewResolver(reg).PrivateIngressPort("w2"))
-		assert.Equal(t, "9443", NewResolver(reg).PrivateIngressPort("nope"))
-		assert.Equal(t, "9443", NewResolver(nil).PrivateIngressPort("w1"))
+		assert.Equal(t, "9444", NewResolver(reg).PrivateIngressPort("w2"))
+		assert.Equal(t, "9444", NewResolver(reg).PrivateIngressPort("nope"))
+		assert.Equal(t, "9444", NewResolver(nil).PrivateIngressPort("w1"))
 	})
 }

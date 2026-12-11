@@ -180,7 +180,7 @@ func ConfigurePodmanDeployFlags(cmd *cobra.Command, baseDir *string, httpsPort *
 	cmd.Flags().IntVar(privateIngressPort, constants.PrivateIngressPortFlag, defaultPrivateIngressPort,
 		"Custom private ingress port for service-to-service communication.\n"+
 			"Note: Supported for podman runtime only.\n"+
-			"Example: --private-ingress-port 9443\n")
+			"Example: --private-ingress-port 9444\n")
 
 	cmd.Flags().StringVar(domainName, constants.DomainNameFlag, "",
 		"Custom domain name for self-signed certificates.\n"+

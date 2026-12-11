@@ -145,13 +145,13 @@ func TestRegisterMetadata(t *testing.T) {
 
 	t.Run("podman reports its domain suffix and port, never a host", func(t *testing.T) {
 		t.Setenv("DOMAIN_SUFFIX", "10.0.0.5.nip.io")
-		t.Setenv("CADDY_PRIVATE_INGRESS_PORT", "9443")
+		t.Setenv("CADDY_PRIVATE_INGRESS_PORT", "9444")
 
 		meta := registerMetadata(context.Background(), types.RuntimeTypePodman, "ignored.example.com")
 
 		assert.Equal(t, map[string]string{
 			workerconstants.MetaKeyDomainSuffix:       "10.0.0.5.nip.io",
-			workerconstants.MetaKeyPrivateIngressPort: "9443",
+			workerconstants.MetaKeyPrivateIngressPort: "9444",
 		}, meta)
 	})
 }

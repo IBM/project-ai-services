@@ -18,7 +18,7 @@ func TestValidateRequiredFields(t *testing.T) {
 			opts: &catalogUtils.PodmanConfigureOptions{
 				DomainName:         "example.com",
 				HttpsPort:          443,
-				PrivateIngressPort: 9443,
+				PrivateIngressPort: 9444,
 				BaseDir:            "/var/lib/ai-services",
 			},
 			wantErr: "",
@@ -27,7 +27,7 @@ func TestValidateRequiredFields(t *testing.T) {
 			name: "missing domain",
 			opts: &catalogUtils.PodmanConfigureOptions{
 				HttpsPort:          443,
-				PrivateIngressPort: 9443,
+				PrivateIngressPort: 9444,
 				BaseDir:            "/var/lib/ai-services",
 			},
 			wantErr: "DOMAIN_SUFFIX environment variable not found in catalog pod",
@@ -36,7 +36,7 @@ func TestValidateRequiredFields(t *testing.T) {
 			name: "missing https port",
 			opts: &catalogUtils.PodmanConfigureOptions{
 				DomainName:         "example.com",
-				PrivateIngressPort: 9443,
+				PrivateIngressPort: 9444,
 				BaseDir:            "/var/lib/ai-services",
 			},
 			wantErr: "CADDY_HTTPS_PORT environment variable not found in catalog pod",
@@ -55,7 +55,7 @@ func TestValidateRequiredFields(t *testing.T) {
 			opts: &catalogUtils.PodmanConfigureOptions{
 				DomainName:         "example.com",
 				HttpsPort:          443,
-				PrivateIngressPort: 9443,
+				PrivateIngressPort: 9444,
 			},
 			wantErr: "AI_SERVICES_BASE_DIR environment variable not found in catalog pod",
 		},
@@ -77,7 +77,7 @@ func TestValidateConfigParameters(t *testing.T) {
 	baseExisting := catalogUtils.PodmanConfigureOptions{
 		DomainName:         "example.com",
 		HttpsPort:          443,
-		PrivateIngressPort: 9443,
+		PrivateIngressPort: 9444,
 		BaseDir:            "/var/lib/ai-services",
 	}
 
@@ -108,7 +108,7 @@ func TestValidateConfigParameters(t *testing.T) {
 			newOpts: catalogUtils.PodmanConfigureOptions{
 				DomainName:         "example.com",
 				HttpsPort:          8443,
-				PrivateIngressPort: 9443,
+				PrivateIngressPort: 9444,
 				BaseDir:            "/var/lib/ai-services",
 			},
 			domainSuffix: "example.com",
@@ -120,11 +120,11 @@ func TestValidateConfigParameters(t *testing.T) {
 			newOpts: catalogUtils.PodmanConfigureOptions{
 				DomainName:         "example.com",
 				HttpsPort:          443,
-				PrivateIngressPort: 9444,
+				PrivateIngressPort: 9445,
 				BaseDir:            "/var/lib/ai-services",
 			},
 			domainSuffix: "example.com",
-			wantErr:      "private ingress port change not allowed during reconfigure: existing=9443, new=9444. Please uninstall the catalog deployment and re-run configure to change private ingress port",
+			wantErr:      "private ingress port change not allowed during reconfigure: existing=9444, new=9445. Please uninstall the catalog deployment and re-run configure to change private ingress port",
 		},
 		{
 			name:         "base dir changed",
@@ -132,7 +132,7 @@ func TestValidateConfigParameters(t *testing.T) {
 			newOpts: catalogUtils.PodmanConfigureOptions{
 				DomainName:         "example.com",
 				HttpsPort:          443,
-				PrivateIngressPort: 9443,
+				PrivateIngressPort: 9444,
 				BaseDir:            "/opt/ai-services",
 			},
 			domainSuffix: "example.com",
