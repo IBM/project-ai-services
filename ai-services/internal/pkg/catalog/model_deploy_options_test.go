@@ -40,7 +40,7 @@ func TestGetModelDeployOptions(t *testing.T) {
 			wantErr: ErrModelNotFound,
 		},
 		{
-			// Served by vllm-spyre (3 profiles), vllm-cpu (1 profile) and the hosted_vllm connector.
+			// Served by vllm-spyre (2 profiles), vllm-cpu (1 profile) and the hosted_vllm connector.
 			// Order: local before remote, default provider (vllm-spyre) first.
 			name:          "local and remote providers",
 			modelID:       granite33,
@@ -52,14 +52,14 @@ func TestGetModelDeployOptions(t *testing.T) {
 				assert.Equal(t, constants.DeploymentTypeLocal, spyre.DeploymentType)
 				assert.True(t, spyre.Default)
 				assert.Empty(t, spyre.Schema, "model providers have no settings to fill in")
-				require.Len(t, spyre.Profiles, 3)
+				require.Len(t, spyre.Profiles, 2)
 				assert.Equal(t, "standard", spyre.Profiles[0].ID)
 				assert.True(t, spyre.Profiles[0].Default)
 				assert.Equal(t, 214748364800, spyre.Profiles[0].Resources.Memory)
 				assert.Equal(t, 4, spyre.Profiles[0].Resources.Accelerators["ibm.com/spyre_pf"])
-				assert.Equal(t, "compact-4k", spyre.Profiles[2].ID)
-				assert.False(t, spyre.Profiles[2].Default)
-				assert.Equal(t, 1, spyre.Profiles[2].Resources.Accelerators["ibm.com/spyre_pf"])
+				assert.Equal(t, "compact-4k", spyre.Profiles[1].ID)
+				assert.False(t, spyre.Profiles[1].Default)
+				assert.Equal(t, 1, spyre.Profiles[1].Resources.Accelerators["ibm.com/spyre_pf"])
 
 				remote := opts.Providers[2]
 				assert.Equal(t, constants.DeploymentTypeRemote, remote.DeploymentType)

@@ -63,6 +63,7 @@ const ModelDetailPanel = ({
       onClose={onClose}
       title={model?.name || "Model Details"}
       description={model?.description}
+      techPreview={model?.tech_preview}
       badges={
         model && (
           <>

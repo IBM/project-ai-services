@@ -4,36 +4,43 @@ import {
   Grid,
   Column,
   Tag,
-  ProgressBar,
-  SkeletonText,
-  SkeletonPlaceholder,
   ToastNotification,
   CopyButton,
 } from "@carbon/react";
 import ApplicationDatasourcesTable from "./components/ApplicationDatasourcesTable";
-import { InlineEditableTitle, DetailsLayout, StatusTag } from "@/components";
+import {
+  AllocatedResources,
+  InlineEditableTitle,
+  DetailsLayout,
+  StatusTag,
+} from "@/components";
 import { ProductiveCard } from "@carbon/ibm-products";
 import { Badge, DiamondFill } from "@carbon/icons-react";
 import type {
   DeploymentDetails as DeploymentDetailsType,
   DeploymentServiceData,
+  DeploymentServiceComponent,
   DeployIntegrationEndpoints,
-  UsedResourcesResponse,
   ApplicationDetailsApiResponse,
-  AcceleratorCards as AcceleratorCardType,
   ApplicationWorker,
-  ResourceAllocation,
 } from "@/types/api.types";
+import { useResourceConsumption } from "@/hooks/useResourceConsumption";
 import { formatVersion } from "@/utils/string";
 import styles from "./DeploymentDetails.module.scss";
 import { api } from "@/api/axios";
 import {
   APPLICATION_ENDPOINTS,
   SERVICE_ENDPOINTS,
-  COMPONENT_TYPES,
+  MODEL_COMPONENT_CATEGORY,
   WORKER_RUNTIME_LABELS,
   PAGE_TITLES,
 } from "@/constants";
+
+const formatTypeFallback = (type: string): string =>
+  type
+    .split("_")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
 
 interface DeploymentDetailsProps {
   deployment: DeploymentDetailsType;
@@ -56,7 +63,12 @@ const DeploymentDetails = ({
 }: DeploymentDetailsProps) => {
   const [activeSection, setActiveSection] = useState(defaultSection);
   const [datasourceCount, setDatasourceCount] = useState<number | null>(null);
-  const [resources, setResources] = useState<ResourceAllocation[]>([]);
+  const {
+    resources,
+    acceleratorCards,
+    error: resourcesError,
+    isLoading: isLoadingResources,
+  } = useResourceConsumption("application", deployment.id);
   const [deployedCatalogIds, setDeployedCatalogIds] = useState<
     string[] | undefined
   >(undefined);
@@ -66,7 +78,6 @@ const DeploymentDetails = ({
     error: datasourceSupportError,
     clearError: clearDatasourceSupportError,
   } = useDeploymentDatasourceSupport(deploymentSource, deployedCatalogIds);
-  const [isLoadingResources, setIsLoadingResources] = useState(false);
   const [serviceData, setServiceData] = useState<DeploymentServiceData[]>([]);
   const [integrationEndpoints, setIntegrationEndpoints] = useState<
     DeployIntegrationEndpoints[]
@@ -75,9 +86,6 @@ const DeploymentDetails = ({
     string | null
   >(null);
   const [copyError, setCopyError] = useState<string | null>(null);
-  const [acceleratorCards, setAcceleratorCards] = useState<
-    AcceleratorCardType[]
-  >([]);
   const [certifiedBy, setCertifiedBy] = useState<string | null>(null);
   const [workerInfo, setWorkerInfo] = useState<ApplicationWorker | null>(null);
   const [testAssistantUrl, setTestAssistantUrl] = useState<string | null>(null);
@@ -87,73 +95,8 @@ const DeploymentDetails = ({
     deploymentSource === PAGE_TITLES.DIGITAL_ASSISTANTS;
 
   useEffect(() => {
-    const fetchResources = async () => {
-      setIsLoadingResources(true);
-      setResources([]);
-
-      try {
-        const response = await api.get<UsedResourcesResponse>(
-          APPLICATION_ENDPOINTS.GET_APPLICATION_RESOURCES(deployment.id),
-        );
-
-        const transformedResources = [
-          {
-            name: "Processors",
-            used: response.data.cpu.used_cpu,
-            allocated: response.data.cpu.total_cpu,
-            unit: "vCPUs",
-          },
-          {
-            name: "Memory",
-            used:
-              Math.round(
-                (response.data.memory.used_bytes / (1024 * 1024 * 1024)) * 10,
-              ) / 10,
-            allocated:
-              Math.round(
-                (response.data.memory.total_bytes / (1024 * 1024 * 1024)) * 10,
-              ) / 10,
-            unit: "GB",
-          },
-        ];
-
-        setResources(transformedResources);
-
-        // Extract accelerator card IDs from the response
-        if (
-          response.data.accelerators &&
-          Object.keys(response.data.accelerators).length > 0
-        ) {
-          // Get the array of PCI addresses from ibm.com/spyre_pf
-          const spyreCards = response.data.accelerators["ibm.com/spyre_pf"];
-
-          if (Array.isArray(spyreCards) && spyreCards.length > 0) {
-            const cards: AcceleratorCardType[] = spyreCards.map((cardId) => ({
-              id: cardId,
-              label: cardId,
-            }));
-            setAcceleratorCards(cards);
-          } else {
-            setAcceleratorCards([]);
-          }
-        } else {
-          setAcceleratorCards([]);
-        }
-      } catch (error) {
-        console.error("Error fetching application resources:", error);
-        setResources([]);
-        setAcceleratorCards([]);
-      } finally {
-        setIsLoadingResources(false);
-      }
-    };
-
-    fetchResources();
-  }, [deployment.id]);
-
-  useEffect(() => {
-    setIntegrationFetchError(null);
     const fetchServiceDetails = async () => {
+      setIntegrationFetchError(null);
       try {
         const [applicationDetailsResponse, servicesResponse] =
           await Promise.all([
@@ -211,50 +154,41 @@ const DeploymentDetails = ({
             : deploymentServices.length > 0 &&
               serviceMetadataById[deploymentServices[0].catalog_id]
                 ?.certifiedBy === "IBM";
-        const knownComponentTypes = new Set<string>(
-          Object.values(COMPONENT_TYPES),
-        );
-
         const transformedServices: DeploymentServiceData[] =
           deploymentServices.map((service) => {
-            const components = service.components ?? [];
-            const llmComponent = components.find(
-              (c) => c.type === COMPONENT_TYPES.LLM,
-            );
-            const embeddingComponent = components.find(
-              (c) => c.type === COMPONENT_TYPES.EMBEDDING,
-            );
-            const vectorStoreComponent = components.find(
-              (c) => c.type === COMPONENT_TYPES.VECTOR_STORE,
-            );
-            const rerankerComponent = components.find(
-              (c) => c.type === COMPONENT_TYPES.RERANKER,
+            const rawComponents = service.components ?? [];
+            const components: DeploymentServiceComponent[] = rawComponents.map(
+              (c) => ({
+                label:
+                  c.component_type?.short_name ??
+                  c.component_type?.name ??
+                  formatTypeFallback(c.type),
+                name: c.name,
+                model: c.metadata?.model,
+                providerName: c.provider?.name,
+              }),
             );
 
-            // Collect custom/unknown component types not handled by the known set.
-            const customComponents = components
-              .filter((c) => !knownComponentTypes.has(c.type))
+            // Remote models are not deployed as components; they appear as
+            // connectors of type "models". Show their model and provider name.
+            const remoteModelRows: DeploymentServiceComponent[] = (
+              service.connectors ?? []
+            )
+              .filter((c) => c.type === MODEL_COMPONENT_CATEGORY)
               .map((c) => ({
-                label: c.type
-                  .split("_")
-                  .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-                  .join(" "),
+                label:
+                  c.component_type?.short_name ??
+                  c.component_type?.name ??
+                  c.name,
+                name: c.name,
                 model: c.metadata?.model,
                 providerName: c.provider?.name,
               }));
+            components.push(...remoteModelRows);
 
             const serviceDescription =
               serviceMetadataById[service.catalog_id]?.description ??
               `${service.type} service`;
-
-            // Inference backend is derived only from known component types.
-            // Custom components already render their own row (with providerName),
-            // so including them here would duplicate the value.
-            const inferenceBackend =
-              llmComponent?.provider?.name ||
-              embeddingComponent?.provider?.name ||
-              rerankerComponent?.provider?.name ||
-              undefined;
 
             return {
               id: service.id,
@@ -262,13 +196,7 @@ const DeploymentDetails = ({
                 service.type.charAt(0).toUpperCase() + service.type.slice(1),
               description: serviceDescription,
               serviceVersion: service.version,
-              largeLanguageModel: llmComponent?.metadata?.model,
-              inferenceBackend,
-              embeddingModel: embeddingComponent?.metadata?.model,
-              vectorStore: vectorStoreComponent?.provider?.name,
-              rankerModel: rerankerComponent?.metadata?.model,
-              customComponents:
-                customComponents.length > 0 ? customComponents : undefined,
+              components,
             };
           });
 
@@ -321,11 +249,6 @@ const DeploymentDetails = ({
 
     fetchServiceDetails();
   }, [deployment.id, deployment.type]);
-
-  const calculatePercentage = (used: number, allocated: number) => {
-    if (allocated === 0) return 0;
-    return Math.round((used / allocated) * 100);
-  };
 
   // Persists the edited deployment name and notifies the parent
   const handleNameSave = async (newName: string) => {
@@ -465,119 +388,12 @@ const DeploymentDetails = ({
 
             <Grid className={styles.resourcesGrid}>
               <Column sm={4} md={8} lg={16}>
-                <ProductiveCard
-                  title="Allocated resources"
-                  className={styles.resourceCard}
-                >
-                  <div className={styles.resourcesRow}>
-                    {isLoadingResources ? (
-                      <>
-                        {[0, 1].map((index) => (
-                          <div key={index} className={styles.resourceItem}>
-                            <SkeletonText lineCount={1} width="30%" />
-                            <SkeletonPlaceholder
-                              className={styles.resourceSkeletonBar}
-                            />
-                            <div className={styles.resourceStats}>
-                              <SkeletonText lineCount={1} width="35%" />
-                              <SkeletonText lineCount={1} width="40%" />
-                            </div>
-                          </div>
-                        ))}
-                      </>
-                    ) : (
-                      resources.map((resource, index) => {
-                        const percentage = calculatePercentage(
-                          resource.used,
-                          resource.allocated,
-                        );
-
-                        return (
-                          <div key={index} className={styles.resourceItem}>
-                            <h4 className={styles.resourceName}>
-                              {resource.name}
-                            </h4>
-                            <ProgressBar
-                              value={percentage}
-                              max={100}
-                              label="Progress"
-                              helperText=""
-                              hideLabel
-                              className={
-                                percentage > 90
-                                  ? styles.progressDanger
-                                  : percentage > 80
-                                    ? styles.progressWarning
-                                    : styles.progressSuccess
-                              }
-                            />
-                            <div className={styles.resourceStats}>
-                              <span className={styles.usedValue}>
-                                {resource.used} {`(${percentage}%)`} used
-                              </span>
-                              <span className={styles.allocatedValue}>
-                                {resource.used} / {resource.allocated}{" "}
-                                {resource.unit} allocated
-                              </span>
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-
-                  {/* Accelerator Cards Section - Integrated */}
-                  {acceleratorCards.length > 0 && (
-                    <Column
-                      sm={4}
-                      md={8}
-                      lg={16}
-                      className={styles.acceleratorCardsColumn}
-                    >
-                      <div className={styles.acceleratorCardsItem}>
-                        <h4 className={styles.acceleratorCardsTitle}>
-                          Accelerator cards
-                        </h4>
-                        <Grid className={styles.acceleratorCardsGrid}>
-                          <Column sm={2} md={3} lg={3}>
-                            <ol className={styles.acceleratorCardsList}>
-                              {acceleratorCards
-                                .slice(
-                                  0,
-                                  Math.ceil(acceleratorCards.length / 2),
-                                )
-                                .map((card) => (
-                                  <li
-                                    key={card.id}
-                                    className={styles.acceleratorCardItem}
-                                  >
-                                    {card.label}
-                                  </li>
-                                ))}
-                            </ol>
-                          </Column>
-                          <Column sm={2} md={3} lg={3}>
-                            <ol
-                              className={styles.acceleratorCardsList}
-                              start={Math.ceil(acceleratorCards.length / 2) + 1}
-                            >
-                              {acceleratorCards
-                                .slice(Math.ceil(acceleratorCards.length / 2))
-                                .map((card) => (
-                                  <li
-                                    key={card.id}
-                                    className={styles.acceleratorCardItem}
-                                  >
-                                    {card.label}
-                                  </li>
-                                ))}
-                            </ol>
-                          </Column>
-                        </Grid>
-                      </div>
-                    </Column>
-                  )}
-                </ProductiveCard>
+                <AllocatedResources
+                  resources={resources}
+                  acceleratorCards={acceleratorCards}
+                  isLoading={isLoadingResources}
+                  error={resourcesError}
+                />
               </Column>
             </Grid>
           </>
@@ -608,87 +424,43 @@ const DeploymentDetails = ({
                       </span>
                     </div>
 
-                    {deploymentServiceData.embeddingModel && (
-                      <div className={styles.serviceDetailRow}>
-                        <span className={styles.serviceDetailLabel}>
-                          Embedding model
-                        </span>
-                        <span className={styles.serviceDetailValue}>
-                          {deploymentServiceData.embeddingModel}
-                        </span>
-                      </div>
-                    )}
-
-                    {deploymentServiceData.vectorStore && (
-                      <div className={styles.serviceDetailRow}>
-                        <span className={styles.serviceDetailLabel}>
-                          Vector store
-                        </span>
-                        <span className={styles.serviceDetailValue}>
-                          {deploymentServiceData.vectorStore}
-                        </span>
-                      </div>
-                    )}
-
-                    {deploymentServiceData.largeLanguageModel && (
-                      <div className={styles.serviceDetailRow}>
-                        <span className={styles.serviceDetailLabel}>
-                          Large Language Model (LLM)
-                        </span>
-                        <span className={styles.serviceDetailValue}>
-                          {deploymentServiceData.largeLanguageModel}
-                        </span>
-                      </div>
-                    )}
-
-                    {deploymentServiceData.rankerModel && (
-                      <div className={styles.serviceDetailRow}>
-                        <span className={styles.serviceDetailLabel}>
-                          Reranker model
-                        </span>
-                        <span className={styles.serviceDetailValue}>
-                          {deploymentServiceData.rankerModel}
-                        </span>
-                      </div>
-                    )}
-
-                    {deploymentServiceData.customComponents?.map(
-                      (customComponent) => (
-                        <React.Fragment key={customComponent.label}>
+                    {deploymentServiceData.components.map(
+                      (component, index) => (
+                        <React.Fragment
+                          key={`${component.label}-${component.model ?? component.providerName ?? index}`}
+                        >
                           <div className={styles.serviceDetailRow}>
                             <span className={styles.serviceDetailLabel}>
-                              {customComponent.label}
+                              {component.label}
                             </span>
                             <span className={styles.serviceDetailValue}>
-                              {customComponent.model ??
-                                customComponent.providerName ??
+                              {component.model ??
+                                component.providerName ??
                                 "Unknown"}
                             </span>
                           </div>
-                          {customComponent.model &&
-                            customComponent.providerName && (
-                              <div className={styles.serviceDetailRow}>
-                                <span className={styles.serviceDetailLabel}>
-                                  {customComponent.label} backend
-                                </span>
-                                <span className={styles.serviceDetailValue}>
-                                  {customComponent.providerName}
-                                </span>
-                              </div>
-                            )}
+                          {component.model && component.providerName && (
+                            <div className={styles.serviceDetailRow}>
+                              <span className={styles.serviceDetailLabel}>
+                                {component.label} backend
+                              </span>
+                              <span className={styles.serviceDetailValue}>
+                                {component.providerName}
+                              </span>
+                            </div>
+                          )}
+                          {component.model && component.name && (
+                            <div className={styles.serviceDetailRow}>
+                              <span className={styles.serviceDetailLabel}>
+                                {component.label} instance name
+                              </span>
+                              <span className={styles.serviceDetailValue}>
+                                {component.name}
+                              </span>
+                            </div>
+                          )}
                         </React.Fragment>
                       ),
-                    )}
-
-                    {deploymentServiceData.inferenceBackend && (
-                      <div className={styles.serviceDetailRow}>
-                        <span className={styles.serviceDetailLabel}>
-                          Inference backend
-                        </span>
-                        <span className={styles.serviceDetailValue}>
-                          {deploymentServiceData.inferenceBackend}
-                        </span>
-                      </div>
                     )}
                   </div>
                 </ProductiveCard>

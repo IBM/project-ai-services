@@ -26,6 +26,7 @@ import type {
   DeleteApplicationResponse,
   DeployApplicationResponse,
   ResourcesResponse,
+  UsedResourcesResponse,
   Service,
   ServiceDeployOptions,
   DeployOptions,
@@ -280,6 +281,18 @@ export async function deleteApplication(
 ): Promise<DeleteApplicationResponse> {
   const response = await api.delete<DeleteApplicationResponse>(
     APPLICATION_ENDPOINTS.DELETE_APPLICATION(id),
+  );
+  return response.data;
+}
+
+// Fetches the CPU, memory and accelerator consumption of an application
+export async function fetchApplicationResources(
+  id: string,
+  options?: { signal?: AbortSignal },
+): Promise<UsedResourcesResponse> {
+  const response = await api.get<UsedResourcesResponse>(
+    APPLICATION_ENDPOINTS.GET_APPLICATION_RESOURCES(id),
+    { signal: options?.signal },
   );
   return response.data;
 }

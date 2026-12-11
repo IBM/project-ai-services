@@ -5,6 +5,18 @@
   color: $text-secondary;
 }
 
+.typeRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  // Keeps the tag clear of the selected-state checkmark in the tile corner
+  padding-right: $spacing-06;
+}
+
+.techPreviewTag {
+  margin: 0;
+}
+
 // Tile height from the design; `a` outranks the shared min-height
 a.modelTile {
   min-height: 328px;

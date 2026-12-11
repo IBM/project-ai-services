@@ -342,6 +342,7 @@ type Model struct {
 	Description    string     `yaml:"description" json:"description"` // markdown description
 	License        string     `yaml:"license" json:"-"`               // e.g. "Apache-2.0"
 	CertifiedBy    string     `yaml:"certified_by" json:"-"`          // e.g. "IBM"
+	TechPreview    bool       `yaml:"tech_preview" json:"-"`          // whether the model is offered as a tech preview
 	About          *yaml.Node `yaml:"-" json:"-"`                     // free-form details, kept as YAML
 	ComponentType  string     `yaml:"component_type" json:"-"`        // model role; set in connector models.yaml only
 	DefaultProfile string     `yaml:"default_profile" json:"-"`       // default hardware profile ID; local providers only
@@ -354,6 +355,7 @@ type ModelCatalogEntry struct {
 	Name          string                 `json:"name"`
 	ComponentType ComponentType          `json:"component_type"`
 	CertifiedBy   string                 `json:"certified_by"`
+	TechPreview   bool                   `json:"tech_preview,omitempty"`
 	Description   string                 `json:"description"`
 	Providers     []ModelCatalogProvider `json:"providers"`
 }
@@ -388,6 +390,7 @@ func (m Model) Entry() ModelCatalogEntry {
 		ID:          m.ID,
 		Name:        m.Name,
 		CertifiedBy: m.CertifiedBy,
+		TechPreview: m.TechPreview,
 		Description: m.Description,
 	}
 }
