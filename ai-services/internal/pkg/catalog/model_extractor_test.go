@@ -81,7 +81,7 @@ func TestGetModels(t *testing.T) {
 	require.Contains(t, byID, "ibm-granite/granite-3.3-8b-instruct")
 	assert.Equal(t, "Granite 3.3 8B Instruct", byID["ibm-granite/granite-3.3-8b-instruct"].Name)
 	require.Contains(t, byID, "ibm/granite-4-h-small", "remote-only models are listed")
-	assert.Equal(t, "Granite 4 H Small", byID["ibm/granite-4-h-small"].Name)
+	assert.Equal(t, "Granite 4-H-Small", byID["ibm/granite-4-h-small"].Name)
 
 	slices.Sort(ids)
 	assert.Equal(t, ids, slices.Compact(slices.Clone(ids)), "each model is listed once, although several providers serve it")
