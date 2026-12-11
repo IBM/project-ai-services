@@ -22,6 +22,8 @@ export { default as ModelsTable } from "./ModelsTable";
 export type { ModelsTableProps } from "./ModelsTable";
 export { default as ModelDetails } from "./ModelDetails";
 export type { ModelDetailsProps } from "./ModelDetails";
+export { default as AllocatedResources } from "./AllocatedResources";
+export type { AllocatedResourcesProps } from "./AllocatedResources";
 export { default as DetailsLayout } from "./DetailsLayout";
 export type { DetailsLayoutProps, DetailsLayoutNavItem } from "./DetailsLayout";
 export { default as StatusTag } from "./StatusTag";

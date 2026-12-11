@@ -1,19 +1,21 @@
 import {
   Button,
+  ButtonSkeleton,
   Column,
   Grid,
   InlineNotification,
   SkeletonText,
   Tag,
   TextInput,
+  TextInputSkeleton,
 } from "@carbon/react";
 import { ProductiveCard } from "@carbon/ibm-products";
 import { Badge } from "@carbon/icons-react";
-import DetailsLayout from "@/components/DetailsLayout";
-import StatusTag from "@/components/StatusTag";
+import { AllocatedResources, DetailsLayout, StatusTag } from "@/components";
 import { PROVIDER_DEPLOYMENT_TYPES, WORKER_RUNTIME_LABELS } from "@/constants";
 import { useModelDetails } from "@/hooks/useModelDetails";
 import { useGenerateModelKey } from "@/hooks/useGenerateModelKey";
+import { useResourceConsumption } from "@/hooks/useResourceConsumption";
 import GenerateKeyModal from "./GenerateKeyModal";
 import styles from "./ModelDetails.module.scss";
 
@@ -43,6 +45,12 @@ const DetailRow = ({ label, value }: DetailRowProps) => (
 const ModelDetails = ({ modelId, modelName, onBack }: ModelDetailsProps) => {
   const { detail, certifiedBy, isLoading, error } = useModelDetails(modelId);
   const keyGen = useGenerateModelKey(modelId);
+  const {
+    resources,
+    acceleratorCards,
+    error: resourcesError,
+    isLoading: isLoadingResources,
+  } = useResourceConsumption("model", modelId);
 
   const runtimeType = detail?.worker?.runtime_type;
   // Remote models have no worker
@@ -74,11 +82,63 @@ const ModelDetails = ({ modelId, modelName, onBack }: ModelDetailsProps) => {
     }
 
     if (isLoading || !detail) {
-      return <SkeletonText paragraph lineCount={6} />;
+      return (
+        <Grid className={styles.cardsGrid}>
+          <Column sm={4} md={8} lg={16}>
+            <AllocatedResources
+              resources={resources}
+              acceleratorCards={acceleratorCards}
+              isLoading={isLoadingResources}
+              error={resourcesError}
+            />
+          </Column>
+
+          <Column sm={4} md={8} lg={16}>
+            <ProductiveCard title="Details" className={styles.card}>
+              <div role="status">
+                <span className="cds--visually-hidden">
+                  Loading model details
+                </span>
+                <div className={styles.deploymentName}>
+                  <TextInputSkeleton />
+                </div>
+                <SkeletonText paragraph lineCount={6} />
+              </div>
+            </ProductiveCard>
+          </Column>
+
+          <Column sm={4} md={8} lg={16}>
+            <ProductiveCard
+              title="Integration endpoints"
+              className={styles.card}
+            >
+              <div className={styles.endpointBlock}>
+                <SkeletonText lineCount={1} width="40%" />
+                <ButtonSkeleton size="md" />
+              </div>
+            </ProductiveCard>
+          </Column>
+
+          <Column sm={4} md={8} lg={16}>
+            <ProductiveCard title="Services" className={styles.card}>
+              <SkeletonText paragraph lineCount={2} />
+            </ProductiveCard>
+          </Column>
+        </Grid>
+      );
     }
 
     return (
       <Grid className={styles.cardsGrid}>
+        <Column sm={4} md={8} lg={16}>
+          <AllocatedResources
+            resources={resources}
+            acceleratorCards={acceleratorCards}
+            isLoading={isLoadingResources}
+            error={resourcesError}
+          />
+        </Column>
+
         <Column sm={4} md={8} lg={16}>
           <ProductiveCard title="Details" className={styles.card}>
             <div className={styles.deploymentName}>
