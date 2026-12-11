@@ -122,7 +122,13 @@ async def validate_file_content(file: UploadFile) -> None:
         )
 
 
-def validate_query_length(query: str, emb_endpoint: str, max_token_length: int) -> tuple[bool, str | None]:
+def validate_query_length(
+    query: str,
+    emb_endpoint: str,
+    max_token_length: int,
+    model_config=None,
+    api_key: str | None = None,
+) -> tuple[bool, str | None]:
     """
     Validate that query length does not exceed maximum allowed tokens.
 
@@ -130,16 +136,21 @@ def validate_query_length(query: str, emb_endpoint: str, max_token_length: int) 
         query: The query string to validate
         emb_endpoint: Endpoint used for tokenization
         max_token_length: Maximum allowed token count (service-specific)
+        model_config: Settings of the model to tokenize with. Defaults to the embedding model.
+        api_key: Key to tokenize with. Defaults to the embedding model's key.
 
     Returns:
         (is_valid, error_message) tuple
     """
     try:
+        model_config = model_config or settings.embedding
+        if api_key is None:
+            api_key = model_config.api_key.get_secret_value()
         tokens = tokenize_with_llm(
             query,
             emb_endpoint,
-            settings.embedding.api_key.get_secret_value(),
-            model_config=settings.embedding,
+            api_key,
+            model_config=model_config,
         )
         token_count = len(tokens)
 

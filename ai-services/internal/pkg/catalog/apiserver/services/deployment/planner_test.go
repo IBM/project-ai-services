@@ -450,7 +450,7 @@ func TestResolveConnectors(t *testing.T) {
 		}
 	}
 	ref := apimodels.ConnectorRef{ID: connID.String(), Type: catalogconstants.ConnectorTypeModels}
-	// chat depends on vector_store, embedding and llm.
+	// chat depends on vector_store and llm.
 	chat := apimodels.Service{CatalogID: "chat", Connectors: []apimodels.ConnectorRef{ref}}
 
 	t.Run("a model connector becomes the model component of its role", func(t *testing.T) {

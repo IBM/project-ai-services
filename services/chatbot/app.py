@@ -29,7 +29,7 @@ logger = get_logger("chatbot")
 
 from common.diagnostic_logger import setup_comprehensive_crash_handler
 import common.db_utils as db
-from common.misc_utils import get_embedding_endpoint, get_llm_endpoint, get_reranker_endpoint, set_request_id, create_llm_session, configure_uvicorn_logging
+from common.misc_utils import get_llm_endpoint, set_request_id, create_llm_session, configure_uvicorn_logging
 from common.llm_utils import query_vllm_stream, query_vllm_non_stream, query_vllm_models, query_gateway_key_info, tokenize_with_llm
 from common.perf_utils import perf_registry
 from common.error_utils import APIError, ErrorCode, http_error_responses, http_exception_handler
@@ -50,9 +50,7 @@ vectorstore = None
 vectorstore_lock = asyncio.Lock()
 
 # Globals to be set dynamically
-emb_model_dict = {}
 llm_model_dict = {}
-reranker_model_dict = {}
 
 # Language-specific messages
 NO_DOCUMENTS_FOUND_MESSAGES = {
@@ -66,15 +64,14 @@ NO_DOCUMENTS_FOUND_MESSAGES = {
 concurrency_limiter = BoundedSemaphore(settings.common.llm.max_batch_size)
 
 def initialize_models():
-    """Initialize endpoint configurations for embedding, LLM, and reranker models.
+    """Initialize the LLM endpoint configuration.
 
-    Retrieves model details (endpoints, model names, and maximum token lengths)
-    and caches them in global variables.
+    Retrieves model details (endpoint, model name, and maximum token length)
+    and caches them in a global variable. Embedding and reranking are done by the
+    similarity service, so the chatbot needs no endpoint for them.
     """
-    global emb_model_dict, llm_model_dict, reranker_model_dict
-    emb_model_dict = get_embedding_endpoint()
+    global llm_model_dict
     llm_model_dict = get_llm_endpoint()
-    reranker_model_dict = get_reranker_endpoint()
 
 def initialize_vectorstore():
     """Initialize the global vectorstore instance.
@@ -504,14 +501,13 @@ async def chat_completion(req: ChatCompletionRequest, include_docs: bool = False
         await ensure_vectorstore_initialized()
 
     try:
-        emb_endpoint = emb_model_dict['emb_endpoint']
         llm_model = llm_model_dict['llm_model']
         llm_endpoint = llm_model_dict['llm_endpoint']
 
 
         # Validate query length
         is_valid, error_msg = await asyncio.to_thread(
-            validate_query_length, current_query, emb_endpoint
+            validate_query_length, current_query, llm_endpoint, api_key
         )
         if not is_valid:
             # Return streaming error response for consistency
