@@ -114,6 +114,8 @@ export interface SharedStepOneProps {
   // Defaults to "not empty"
   isNameValid?: (name: string) => boolean;
   deploymentTypeHeading?: string;
+  // Optional label rendered between the heading and the runtime tiles
+  deploymentTypeSubLabel?: string;
   // Overrides the default worker-runtime tiles
   runtimeOptions?: Record<string, { label: string; description: string }>;
   // Runtime tiles shown grayed out and not selectable
@@ -121,7 +123,6 @@ export interface SharedStepOneProps {
   // Worker picker copy
   locationLabel?: string;
   locationTooltip?: string;
-  showLocationHeading?: boolean;
   // Shown instead of the worker picker for remote
   remoteSection?: React.ReactNode;
   components?: StepOneComponentRow[];
@@ -136,7 +137,7 @@ export interface SharedStepOneProps {
 }
 
 const DEFAULT_LOCATION_TOOLTIP =
-  "A worker is a compute resource — such as a partition, virtual machine, or OpenShift cluster — that runs AI workloads on the platform. If the worker resource you need isn't listed, click the Register worker resource button to connect it to the platform.";
+  "The host and partition or namespace where this deployment will run.";
 
 export const SharedStepOne = ({
   title,
@@ -148,11 +149,11 @@ export const SharedStepOne = ({
   nameInvalidText = "Name is required",
   isNameValid: isNameValidFn = (name) => !!name.trim(),
   deploymentTypeHeading = "Deployment type",
+  deploymentTypeSubLabel,
   runtimeOptions = WORKER_RUNTIME_LABELS,
   disabledRuntimes = [],
-  locationLabel = "Worker resource",
+  locationLabel = "Location",
   locationTooltip = DEFAULT_LOCATION_TOOLTIP,
-  showLocationHeading = true,
   remoteSection,
   components = [],
   onComponentChange,
@@ -197,7 +198,7 @@ export const SharedStepOne = ({
     return [
       ...localOption,
       ...remotes,
-      { id: "__register__", text: "Register worker resource" },
+      { id: "__register__", text: "Register location" },
     ];
   }, [filteredWorkers]);
 
@@ -386,6 +387,11 @@ export const SharedStepOne = ({
             <p className={styles.deploymentSectionHeading}>
               {deploymentTypeHeading}
             </p>
+            {deploymentTypeSubLabel && (
+              <p className={styles.deploymentTypeSubLabel}>
+                {deploymentTypeSubLabel}
+              </p>
+            )}
             <div className={styles.deploymentTypeGrid}>
               {Object.entries(runtimeOptions).map(
                 ([value, { label, description }]) => {
@@ -422,11 +428,6 @@ export const SharedStepOne = ({
           {showLocation && (
             <Column sm={4} md={8} lg={16}>
               <div className={styles.deploymentLocationField}>
-                {showLocationHeading && (
-                  <p className={styles.deploymentSectionHeading}>
-                    Deployment location
-                  </p>
-                )}
                 <div className={styles.deploymentLocationLabel}>
                   <span>{locationLabel}</span>
                   <Toggletip align="top-start">
@@ -449,7 +450,7 @@ export const SharedStepOne = ({
                       itemToString={(item) => (item ? item.text : "")}
                       disabled={isLoadingWorkers}
                       invalid={showWorkerError && !formData.workerName}
-                      invalidText="Worker resource is required"
+                      invalidText="Location is required"
                       selectedItem={
                         workerOptions.find(
                           (w) => w.id === formData.workerName,

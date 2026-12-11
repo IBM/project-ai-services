@@ -12,6 +12,26 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
+	dbmodels "github.com/project-ai-services/ai-services/internal/pkg/catalog/db/models"
+)
+
+// modelStatusPriority ranks models for listing: failed or offline first, then in-progress
+// states, then healthy ones. It covers both local (component) and remote (connector) statuses.
+var modelStatusPriority = buildStatusPriorityCase("status",
+	[]string{
+		string(dbmodels.ComponentStatusError),
+		string(dbmodels.ConnectorStatusOffline),
+	},
+	[]string{
+		string(dbmodels.ComponentStatusInitializing),
+		string(dbmodels.ComponentStatusDownloading),
+		string(dbmodels.ComponentStatusDeploying),
+		string(dbmodels.ComponentStatusDeleting),
+	},
+	[]string{
+		string(dbmodels.ComponentStatusRunning),
+		string(dbmodels.ConnectorStatusConnected),
+	},
 )
 
 // modelSearchColumns defines the columns searched when a ?q= term is provided.
@@ -187,13 +207,13 @@ func buildModelWhere(f *ModelFilters, componentTypes []string) (string, []interf
 	return " WHERE " + strings.Join(clauses, " AND "), args
 }
 
-// buildModelListQuery builds the paged SELECT over the union. Newest first, with the id as a
-// tie-breaker so that pages are stable.
+// buildModelListQuery builds the paged SELECT over the union. Ordered by status priority, then
+// alphabetically by name, with the id as a tie-breaker so that pages are stable.
 func buildModelListQuery(f *ModelFilters, componentTypes []string) (string, []interface{}) {
 	where, args := buildModelWhere(f, componentTypes)
 
 	query := "SELECT " + modelColumns + " FROM (" + modelUnionQuery + ") m" + where +
-		" ORDER BY created_at DESC, id ASC"
+		" ORDER BY " + modelStatusPriority + ", LOWER(name) ASC, id ASC"
 
 	if f.Limit > 0 {
 		query += fmt.Sprintf(" LIMIT $%d", len(args)+1)
