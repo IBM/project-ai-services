@@ -60,9 +60,9 @@
           layout: full
           links:
             - label: "View Model Card & Evaluation Benchmarks"
-              url: "https://example.com/granite-3.3-8b-instruct/model-card"
+              url: "https://huggingface.co/ibm-granite/granite-3.3-8b-instruct"
             - label: "API Schema & Endpoint Documentation"
-              url: "https://example.com/granite-3.3-8b-instruct/api-docs"
+              url: "https://cloud.ibm.com/apidocs/watsonx-ai#text-chat"
 
 - id: ibm-granite/granite-4.1-8b
   name: Granite 4.1 8B
@@ -134,9 +134,9 @@
           layout: full
           links:
             - label: "View Model Card & Evaluation Benchmarks"
-              url: "https://example.com/granite-4.1-8b/model-card"
+              url: "https://huggingface.co/ibm-granite/granite-4.1-8b"
             - label: "API Schema & Endpoint Documentation"
-              url: "https://example.com/granite-4.1-8b/api-docs"
+              url: "https://cloud.ibm.com/apidocs/watsonx-ai#text-chat"
 
 - id: ibm-granite/granite-4.1-8b-fp8
   name: Granite 4.1 8B FP8
@@ -214,9 +214,9 @@
           layout: full
           links:
             - label: "View Model Card & Evaluation Benchmarks"
-              url: "https://example.com/granite-4.1-8b-fp8/model-card"
+              url: "https://huggingface.co/ibm-granite/granite-4.1-8b-fp8"
             - label: "API Schema & Endpoint Documentation"
-              url: "https://example.com/granite-4.1-8b-fp8/api-docs"
+              url: "https://cloud.ibm.com/apidocs/watsonx-ai#text-chat"
 
 - id: mistralai/Mistral-Small-3.2-24B-Instruct-2506
   name: Mistral Small 3.2 24B Instruct 2506
@@ -270,9 +270,9 @@
           layout: full
           links:
             - label: "View Model Card & Evaluation Benchmarks"
-              url: "https://example.com/mistral-small-3.2-24b-instruct-2506/model-card"
+              url: "https://huggingface.co/mistralai/Mistral-Small-3.2-24B-Instruct-2506"
             - label: "API Schema & Endpoint Documentation"
-              url: "https://example.com/mistral-small-3.2-24b-instruct-2506/api-docs"
+              url: "https://docs.mistral.ai/api/"
 
 - id: mistralai/Ministral-3-14B-Instruct-2512-BF16
   name: Ministral 3 14B Instruct 2512 BF16
@@ -327,9 +327,9 @@
           layout: full
           links:
             - label: "View Model Card & Evaluation Benchmarks"
-              url: "https://example.com/ministral-3-14b-instruct-2512-bf16/model-card"
+              url: "https://huggingface.co/mistralai/Ministral-3-14B-Instruct-2512-BF16"
             - label: "API Schema & Endpoint Documentation"
-              url: "https://example.com/ministral-3-14b-instruct-2512-bf16/api-docs"
+              url: "https://docs.mistral.ai/api/"
 
 - id: BAAI/bge-reranker-v2-m3
   name: BGE Reranker v2 M3
@@ -378,6 +378,11 @@
         - title: "Model Registry ID"
           layout: full
           value: "BAAI/bge-reranker-v2-m3"
+        - title: "Links & Resources"
+          layout: full
+          links:
+            - label: "View Model Card & Evaluation Benchmarks"
+              url: "https://huggingface.co/BAAI/bge-reranker-v2-m3"
 
 - id: ibm-granite/granite-embedding-278m-multilingual
   name: Granite Embedding 278M Multilingual
@@ -449,6 +454,6 @@
           layout: full
           links:
             - label: "View Model Card & Evaluation Benchmarks"
-              url: "https://example.com/granite-embedding-278m-multilingual/model-card"
+              url: "https://huggingface.co/ibm-granite/granite-embedding-278m-multilingual"
             - label: "API Schema & Endpoint Documentation"
-              url: "https://example.com/granite-embedding-278m-multilingual/api-docs"
+              url: "https://cloud.ibm.com/apidocs/watsonx-ai#text-embeddings"

@@ -68,9 +68,9 @@
           layout: full
           links:
             - label: "View Model Card & Evaluation Benchmarks"
-              url: "https://example.com/granite-embedding-278m-multilingual/model-card"
+              url: "https://huggingface.co/ibm-granite/granite-embedding-278m-multilingual"
             - label: "API Schema & Endpoint Documentation"
-              url: "https://example.com/granite-embedding-278m-multilingual/api-docs"
+              url: "https://cloud.ibm.com/apidocs/watsonx-ai#text-embeddings"
   default_profile: standard
   profiles:
     - standard
@@ -126,9 +126,7 @@
           layout: full
           links:
             - label: "View Model Card & Evaluation Benchmarks"
-              url: "https://example.com/all-minilm-l12-v2/model-card"
-            - label: "API Schema & Endpoint Documentation"
-              url: "https://example.com/all-minilm-l12-v2/api-docs"
+              url: "https://huggingface.co/sentence-transformers/all-MiniLM-L12-v2"
   default_profile: compact-128
   profiles:
     - compact-128
@@ -177,9 +175,7 @@
           layout: full
           links:
             - label: "View Model Card & Evaluation Benchmarks"
-              url: "https://example.com/siglip-base-patch16-224/model-card"
-            - label: "API Schema & Endpoint Documentation"
-              url: "https://example.com/siglip-base-patch16-224/api-docs"
+              url: "https://huggingface.co/google/siglip-base-patch16-224"
   default_profile: compact-64
   profiles:
     - compact-64

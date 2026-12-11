@@ -60,9 +60,9 @@
           layout: full
           links:
             - label: "View Model Card & Evaluation Benchmarks"
-              url: "https://example.com/granite-3.3-8b-instruct/model-card"
+              url: "https://huggingface.co/ibm-granite/granite-3.3-8b-instruct"
             - label: "API Schema & Endpoint Documentation"
-              url: "https://example.com/granite-3.3-8b-instruct/api-docs"
+              url: "https://cloud.ibm.com/apidocs/watsonx-ai#text-chat"
   default_profile: standard
   profiles:
     - standard
@@ -137,9 +137,9 @@
           layout: full
           links:
             - label: "View Model Card & Evaluation Benchmarks"
-              url: "https://example.com/granite-4.1-8b/model-card"
+              url: "https://huggingface.co/ibm-granite/granite-4.1-8b"
             - label: "API Schema & Endpoint Documentation"
-              url: "https://example.com/granite-4.1-8b/api-docs"
+              url: "https://cloud.ibm.com/apidocs/watsonx-ai#text-chat"
   default_profile: standard
   profiles:
     - standard

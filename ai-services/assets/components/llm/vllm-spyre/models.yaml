@@ -60,9 +60,9 @@
           layout: full
           links:
             - label: "View Model Card & Evaluation Benchmarks"
-              url: "https://example.com/granite-3.3-8b-instruct/model-card"
+              url: "https://huggingface.co/ibm-granite/granite-3.3-8b-instruct"
             - label: "API Schema & Endpoint Documentation"
-              url: "https://example.com/granite-3.3-8b-instruct/api-docs"
+              url: "https://cloud.ibm.com/apidocs/watsonx-ai#text-chat"
   default_profile: standard
   profiles:
     - standard
@@ -144,9 +144,9 @@
           layout: full
           links:
             - label: "View Model Card & Evaluation Benchmarks"
-              url: "https://example.com/granite-4.1-8b-fp8/model-card"
+              url: "https://huggingface.co/ibm-granite/granite-4.1-8b-fp8"
             - label: "API Schema & Endpoint Documentation"
-              url: "https://example.com/granite-4.1-8b-fp8/api-docs"
+              url: "https://cloud.ibm.com/apidocs/watsonx-ai#text-chat"
   default_profile: standard
   profiles:
     - standard
@@ -204,9 +204,9 @@
           layout: full
           links:
             - label: "View Model Card & Evaluation Benchmarks"
-              url: "https://example.com/mistral-small-3.2-24b-instruct-2506/model-card"
+              url: "https://huggingface.co/mistralai/Mistral-Small-3.2-24B-Instruct-2506"
             - label: "API Schema & Endpoint Documentation"
-              url: "https://example.com/mistral-small-3.2-24b-instruct-2506/api-docs"
+              url: "https://docs.mistral.ai/api/"
   default_profile: standard
   profiles:
     - standard
@@ -265,9 +265,9 @@
           layout: full
           links:
             - label: "View Model Card & Evaluation Benchmarks"
-              url: "https://example.com/ministral-3-14b-instruct-2512-bf16/model-card"
+              url: "https://huggingface.co/mistralai/Ministral-3-14B-Instruct-2512-BF16"
             - label: "API Schema & Endpoint Documentation"
-              url: "https://example.com/ministral-3-14b-instruct-2512-bf16/api-docs"
+              url: "https://docs.mistral.ai/api/"
   default_profile: standard
   profiles:
     - standard

@@ -46,6 +46,11 @@
         - title: "Model Registry ID"
           layout: full
           value: "BAAI/bge-reranker-v2-m3"
+        - title: "Links & Resources"
+          layout: full
+          links:
+            - label: "View Model Card & Evaluation Benchmarks"
+              url: "https://huggingface.co/BAAI/bge-reranker-v2-m3"
   default_profile: standard
   profiles:
     - standard

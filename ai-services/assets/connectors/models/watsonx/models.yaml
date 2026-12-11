@@ -50,6 +50,6 @@
           layout: full
           links:
             - label: "View Model Card & Evaluation Benchmarks"
-              url: "https://example.com/granite-4-h-small/model-card"
+              url: "https://huggingface.co/ibm-granite/granite-4.0-h-small"
             - label: "API Schema & Endpoint Documentation"
-              url: "https://example.com/granite-4-h-small/api-docs"
+              url: "https://cloud.ibm.com/apidocs/watsonx-ai#text-chat"
