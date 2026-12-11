@@ -26,6 +26,12 @@
   margin: 0 0 $spacing-04 0;
 }
 
+.deploymentTypeSubLabel {
+  @include type-style("label-01");
+  color: $text-secondary;
+  margin: 0 0 $spacing-03 0;
+}
+
 .deploymentTypeGrid {
   display: grid;
   grid-template-columns: 1fr;

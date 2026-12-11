@@ -88,8 +88,8 @@ export const HEADERS: DataTableHeader[] = [
   { header: "Name", key: "name" },
   { header: "Status", key: "status" },
   { header: "Uptime", key: "uptime" },
-  { header: "Worker resource", key: "workerResource" },
-  { header: "Worker type", key: "workerType" },
+  { header: "Location", key: "workerResource" },
+  { header: "Deployment type", key: "workerType" },
   { header: "Messages", key: "messages" },
   { header: "", key: "actions" },
 ];

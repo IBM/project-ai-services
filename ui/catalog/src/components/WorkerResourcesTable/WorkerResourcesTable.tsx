@@ -163,9 +163,7 @@ const WorkerResourcesTable = ({
         }
 
         const errorMessage =
-          error instanceof Error
-            ? error.message
-            : "Failed to load worker resources";
+          error instanceof Error ? error.message : "Failed to load locations";
         dispatch({ type: "SHARED_SET_LOADING", payload: false });
         dispatch({ type: "SHARED_SET_FETCH_ERROR", payload: errorMessage });
       }
@@ -313,7 +311,7 @@ const WorkerResourcesTable = ({
         toastOpen={state.toastOpen}
         deleteErrorRowName={state.deleteErrorRowName}
         deleteErrorMessage={state.deleteErrorMessage}
-        entityLabel="worker resource"
+        entityLabel="location"
         onDeleteErrorClose={() => dispatch({ type: "SHARED_HIDE_ERROR" })}
         onDeleteErrorRetry={() => dispatch({ type: "SHARED_RETRY_DELETE" })}
         exportToastOpen={state.exportToastOpen}
@@ -444,9 +442,9 @@ const WorkerResourcesTable = ({
                         fetchError={state.fetchError}
                         noData={noData}
                         noSearchResults={noSearchResults}
-                        entityName="worker resource"
-                        noDataTitle="No worker resources registered yet"
-                        noDataSubtitle="To register a new worker resource, click Register."
+                        entityName="location"
+                        noDataTitle="No locations registered yet"
+                        noDataSubtitle="To register a new location, click Register."
                         className={styles.noDataContent}
                       />
                     </TableContainer>

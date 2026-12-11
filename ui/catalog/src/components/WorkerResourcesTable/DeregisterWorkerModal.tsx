@@ -31,7 +31,7 @@ const DeregisterWorkerModal = ({
       size="sm"
       danger
       modalLabel={`Deregister ${workerName}`}
-      modalHeading="Deregister worker resource"
+      modalHeading="Deregister location"
       primaryButtonText={isDeregistering ? "Deregistering..." : "Deregister"}
       secondaryButtonText="Cancel"
       primaryButtonDisabled={isDeregistering}
@@ -57,7 +57,7 @@ const DeregisterWorkerModal = ({
         )}
 
         <p className={styles.description}>
-          Deregistering a worker resource will remove the node from IBM Power AI
+          Deregistering a location will remove the node from IBM Power AI
           Launchpad. The resource itself will not be deleted and can be
           re-registered at any time.
         </p>
