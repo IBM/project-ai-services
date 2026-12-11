@@ -25,6 +25,10 @@ models:
             profile: compact-4k
           - model: ibm-granite/granite-3.3-8b-instruct
             profile: compact-4k
+          - model: mistralai/Mistral-Small-3.2-24B-Instruct-2506
+            profile: compact-4k
+          - model: mistralai/Ministral-3-14B-Instruct-2512-BF16
+            profile: compact-4k
 
 # About field containing detailed service information
 about:
