@@ -358,7 +358,7 @@ export const ServiceConfigCard: React.FC<ServiceConfigCardProps> = ({
       {isEditing && (
         <div className={styles.cardEditAction}>
           <Button
-            kind="secondary"
+            kind="ghost"
             size="sm"
             onClick={() => {
               setHasValidationError(false);
@@ -369,8 +369,8 @@ export const ServiceConfigCard: React.FC<ServiceConfigCardProps> = ({
           >
             Cancel
           </Button>
-          <Button kind="primary" size="sm" onClick={handleApplyWithValidation}>
-            Save
+          <Button kind="tertiary" size="sm" onClick={handleApplyWithValidation}>
+            Apply
           </Button>
         </div>
       )}
@@ -766,6 +766,9 @@ export const ServiceConfigCard: React.FC<ServiceConfigCardProps> = ({
             .filter((field) => {
               if (field.uiOnly) return false;
               if (field.controlledBy) {
+                // Always show the system prompt field so the user can see the
+                // current value and knows it is editable. This is only scoped to "editSystemPrompt".
+                if (field.controlledBy === "editSystemPrompt") return true;
                 const currentValue = config.params?.[field.key];
                 const hasValue =
                   currentValue !== undefined && currentValue !== null;
