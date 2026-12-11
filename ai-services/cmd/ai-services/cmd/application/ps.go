@@ -119,11 +119,10 @@ func renderApplicationPS(ctx context.Context, opts appTypes.ListOptions) error {
 			printer.AppendRow(cliUtils.WithInstanceName(row, instanceName, opts.OutputWide)...)
 		}
 
-		// Remote models (watsonx, remote vLLM) run outside the cluster, so they have no worker, runtime or
-		// namespace, and no pod: the pod column reads "(remote)". One row each, with the model's name as
-		// its instance and its own status.
+		// Remote models (watsonx, remote vLLM) run outside the cluster, so they have no worker, runtime,
+		// namespace or pod. One row each, with the model's name as its instance and its own status.
 		for _, m := range psResp.RemoteModels {
-			pod := catalogTypes.Pod{PodName: "(remote)", Status: catalogTypes.Status(m.Status)}
+			pod := catalogTypes.Pod{Status: catalogTypes.Status(m.Status)}
 			row := cliUtils.BuildPodRowFromAPI(psResp.Name, "", "", "", pod, opts.OutputWide)
 			printer.AppendRow(cliUtils.WithInstanceName(row, m.Name, opts.OutputWide)...)
 		}
