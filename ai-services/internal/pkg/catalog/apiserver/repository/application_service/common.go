@@ -1242,11 +1242,6 @@ func (s *ApplicationServiceBase) ApplicationsPs(ctx context.Context, appID uuid.
 
 	servicePods := s.collectServicePods(ctx, rt, app.Services)
 
-	componentPods, err := s.collectComponentPods(ctx, rt, app.Services)
-	if err != nil {
-		return nil, fmt.Errorf("failed to collect component pods: %w", err)
-	}
-
 	if app.WorkerID == nil {
 		return nil, fmt.Errorf("application %s has no worker_id", app.ID)
 	}
@@ -1256,13 +1251,19 @@ func (s *ApplicationServiceBase) ApplicationsPs(ctx context.Context, appID uuid.
 		return nil, fmt.Errorf("failed to resolve worker for application %s: %w", app.ID, err)
 	}
 
+	componentPods, err := s.collectComponentPods(ctx, rt, workerInfo, app.Services)
+	if err != nil {
+		return nil, fmt.Errorf("failed to collect component pods: %w", err)
+	}
+
 	psResp := &types.ApplicationPSResponse{
-		ID:          app.ID.String(),
-		Name:        app.Name,
-		RuntimeType: workerInfo.RuntimeType,
-		WorkerName:  workerInfo.Name,
-		Services:    servicePods,
-		Components:  componentPods,
+		ID:           app.ID.String(),
+		Name:         app.Name,
+		RuntimeType:  workerInfo.RuntimeType,
+		WorkerName:   workerInfo.Name,
+		Services:     servicePods,
+		Components:   componentPods,
+		RemoteModels: s.collectRemoteModels(ctx, app.Services),
 	}
 
 	// Namespace is only meaningful for OpenShift workers
@@ -1298,6 +1299,7 @@ func (s *ApplicationServiceBase) collectServicePods(
 func (s *ApplicationServiceBase) collectComponentPods(
 	ctx context.Context,
 	rt runtime.Runtime,
+	appWorker *types.ApplicationWorker,
 	services []models.Service,
 ) ([]types.Pod, error) {
 	componentMap := make(map[string][]types.Pod)
@@ -1319,11 +1321,22 @@ func (s *ApplicationServiceBase) collectComponentPods(
 				continue
 			}
 
-			componentPod, err := loadApplicationPods(ctx, rt, componentID)
+			componentRT, namespace, instanceName, err := s.componentPodContext(ctx, rt, appWorker, dependency.DependencyID)
+			if err != nil {
+				logger.ErrorfCtx(ctx, "failed to resolve component %s: %v", componentID, err)
+
+				continue
+			}
+
+			componentPod, err := loadApplicationPods(ctx, componentRT, componentID)
 			if err != nil {
 				logger.ErrorfCtx(ctx, "failed to load component pod %s: %v", componentID, err)
 
 				continue
+			}
+			for i := range componentPod {
+				componentPod[i].Namespace = namespace
+				componentPod[i].InstanceName = instanceName
 			}
 
 			componentMap[componentID] = componentPod
@@ -1338,6 +1351,84 @@ func (s *ApplicationServiceBase) collectComponentPods(
 	logger.InfofCtx(ctx, "Successfully collected %d unique component pods", len(componentPods))
 
 	return componentPods, nil
+}
+
+// componentPodContext picks the runtime a component's pods are read from, the namespace to report for
+// them and the component's instance name.
+func (s *ApplicationServiceBase) componentPodContext(
+	ctx context.Context,
+	appRT runtime.Runtime,
+	appWorker *types.ApplicationWorker,
+	componentID uuid.UUID,
+) (runtime.Runtime, string, string, error) {
+	comp, err := s.ComponentRepo.GetByID(ctx, componentID)
+	if err != nil || comp == nil {
+		return nil, "", "", fmt.Errorf("failed to get component %s: %v", componentID, err)
+	}
+
+	if !s.Provider.IsModelComponentType(comp.Type) {
+		return appRT, "", comp.Name, nil
+	}
+
+	workerName, runtimeType := appWorker.Name, appWorker.RuntimeType
+	if comp.WorkerID != nil {
+		workerName, runtimeType, err = s.Workers.Info(ctx, *comp.WorkerID)
+		if err != nil || workerName == "" {
+			return nil, "", "", fmt.Errorf("failed to resolve worker of model %s: %v", componentID, err)
+		}
+	}
+
+	rt, err := s.Workers.NewRuntime(ctx, workerName, catalogutils.ModelsNamespace())
+	if err != nil {
+		return nil, "", "", fmt.Errorf("failed to create runtime for model %s on worker %q: %w", componentID, workerName, err)
+	}
+
+	namespace := ""
+	if runtimeTypes.RuntimeType(runtimeType) == runtimeTypes.RuntimeTypeOpenShift {
+		namespace = catalogutils.ModelsNamespace()
+	}
+
+	return rt, namespace, comp.Name, nil
+}
+
+// collectRemoteModels returns the status of the remote models the services use. A remote model is a
+// connector dependency and has no pods. Connectors that are not models are skipped.
+func (s *ApplicationServiceBase) collectRemoteModels(ctx context.Context, services []models.Service) []types.ModelPSResponse {
+	remoteModels := []types.ModelPSResponse{}
+	if s.Models == nil {
+		return remoteModels
+	}
+
+	seen := make(map[uuid.UUID]bool)
+
+	for _, service := range services {
+		deps, err := s.ServiceDependencyRepo.GetDependenciesByServiceID(ctx, service.ID)
+		if err != nil {
+			logger.ErrorfCtx(ctx, "failed to get dependencies for service %s: %v", service.ID, err)
+
+			continue
+		}
+
+		for _, dep := range deps {
+			if dep.DependencyType != models.DependencyTypeConnector || seen[dep.DependencyID] {
+				continue
+			}
+
+			seen[dep.DependencyID] = true
+
+			// An empty owner skips the ownership check: the caller was already authorised for the application.
+			ps, err := s.Models.GetModelPS(ctx, dep.DependencyID, "")
+			if err != nil {
+				logger.DebugfCtx(ctx, "connector %s is not a model, skipping in ps: %v", dep.DependencyID, err)
+
+				continue
+			}
+
+			remoteModels = append(remoteModels, *ps)
+		}
+	}
+
+	return remoteModels
 }
 
 func loadApplicationPods(ctx context.Context, rt runtime.Runtime, appID string) ([]types.Pod, error) {

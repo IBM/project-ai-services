@@ -9,6 +9,7 @@ import (
 
 	appTypes "github.com/project-ai-services/ai-services/internal/pkg/application/types"
 	catalogClient "github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
+	catalogTypes "github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	appFlags "github.com/project-ai-services/ai-services/internal/pkg/cli/constants/application"
 	cliUtils "github.com/project-ai-services/ai-services/internal/pkg/cli/utils"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
@@ -97,7 +98,7 @@ func renderApplicationPS(ctx context.Context, opts appTypes.ListOptions) error {
 	defer printer.CloseTableWriter()
 
 	// Set table headers and collapse indices based on output format
-	cliUtils.SetPSTableHeaders(printer, "APPLICATION NAME", opts.OutputWide)
+	cliUtils.SetApplicationPSTableHeaders(printer, opts.OutputWide)
 
 	// Process each application ID
 	for _, app := range applicationList {
@@ -108,8 +109,22 @@ func renderApplicationPS(ctx context.Context, opts appTypes.ListOptions) error {
 		}
 
 		pods := append(psResp.Services, psResp.Components...)
-		for _, row := range cliUtils.BuildPSRows(psResp.Name, psResp.WorkerName, psResp.Namespace, psResp.RuntimeType, "", pods, opts.OutputWide) {
-			printer.AppendRow(row...)
+		// BuildPSRows returns one row per pod, in order, or a single placeholder row when there are none.
+		for i, row := range cliUtils.BuildPSRows(psResp.Name, psResp.WorkerName, psResp.Namespace, psResp.RuntimeType, "", pods, opts.OutputWide) {
+			instanceName := "-"
+			if i < len(pods) && pods[i].InstanceName != "" {
+				instanceName = pods[i].InstanceName
+			}
+
+			printer.AppendRow(cliUtils.WithInstanceName(row, instanceName, opts.OutputWide)...)
+		}
+
+		// Remote models (watsonx, remote vLLM) run outside the cluster, so they have no worker, runtime,
+		// namespace or pod. One row each, with the model's name as its instance and its own status.
+		for _, m := range psResp.RemoteModels {
+			pod := catalogTypes.Pod{Status: catalogTypes.Status(m.Status)}
+			row := cliUtils.BuildPodRowFromAPI(psResp.Name, "", "", "", pod, opts.OutputWide)
+			printer.AppendRow(cliUtils.WithInstanceName(row, m.Name, opts.OutputWide)...)
 		}
 	}
 

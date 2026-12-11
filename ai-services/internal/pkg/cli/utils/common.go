@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -68,6 +69,18 @@ func SetPSTableHeaders(printer *utils.Printer, resourceHeader string, outputWide
 	printer.SetCollapseIndices(PSColResourceName, PSColWorker, PSColRuntime)
 }
 
+// WithInstanceName inserts the INSTANCE NAME cell right after POD NAME in an application PS header or row.
+func WithInstanceName(cells []string, instanceName string, outputWide bool) []string {
+	return slices.Insert(cells, slices.Index(psTableHeaders("", outputWide), "POD NAME")+1, instanceName)
+}
+
+// SetApplicationPSTableHeaders sets the headers of the application PS table: the common PS columns
+// plus INSTANCE NAME after POD NAME, filled for component pods (models, opensearch, ...).
+func SetApplicationPSTableHeaders(printer *utils.Printer, outputWide bool) {
+	printer.SetHeaders(WithInstanceName(psTableHeaders("APPLICATION NAME", outputWide), "INSTANCE NAME", outputWide)...)
+	printer.SetCollapseIndices(PSColResourceName, PSColWorker, PSColRuntime)
+}
+
 const (
 	emptyValue         = "-"
 	maxPodIDDisplayLen = 12
@@ -106,7 +119,7 @@ func BuildPodRowFromAPI(appName, workerName, namespace, runtimeType string, pod 
 	status := cmp.Or(getPodStatusFromAPI(pod), emptyValue)
 	worker := cmp.Or(workerName, emptyValue)
 	runtime := cmp.Or(runtimeType, emptyValue)
-	ns := cmp.Or(namespace, emptyValue)
+	ns := cmp.Or(pod.Namespace, namespace, emptyValue)
 	podName := cmp.Or(pod.PodName, emptyValue)
 
 	// If wide option flag is not set, return normal columns only
