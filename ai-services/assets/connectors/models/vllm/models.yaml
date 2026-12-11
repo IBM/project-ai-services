@@ -361,6 +361,24 @@
             - Arabic
             - And 90+ more
 
+    - title: "Hardware compatibility"
+      sections:
+        - title: "IBM Power10 / Power11 On-Chip (MMA)"
+          value: "Supported"
+        - title: "IBM Spyre™ for Power"
+          value: "Supported"
+
+    - title: "Governance, Security & Licensing"
+      sections:
+        - title: "License"
+          value: "MIT"
+
+    - title: "Technical Assets & Integration"
+      sections:
+        - title: "Model Registry ID"
+          layout: full
+          value: "BAAI/bge-reranker-v2-m3"
+
 - id: ibm-granite/granite-embedding-278m-multilingual
   name: Granite Embedding 278M Multilingual
   description: "A lightweight multilingual embedding model designed for efficient vector generation and dense semantic search across 100+ languages. Developed by IBM Research using contrastive fine-tuning and model distillation, it converts queries and document chunks into 768-dimensional dense vector embeddings with sub-5ms latency, powering similarity search, recommendation, and clustering."
