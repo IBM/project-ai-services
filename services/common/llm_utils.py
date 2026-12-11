@@ -4,6 +4,8 @@ import threading
 import time
 import json
 from concurrent.futures import ThreadPoolExecutor
+from typing import NoReturn
+from common.error_utils import APIError, ErrorCode
 from common.misc_utils import get_logger, resolve_model_max_len
 from common.settings import settings
 from common.retry_utils import retry_on_transient_error
@@ -269,6 +271,39 @@ def raise_for_status_with_details(response) -> None:
                 request=e.request,
             ) from e
         raise
+
+
+try:  # httpx is only installed for the services that use it
+    import httpx
+    _HTTPX_ERRORS = (httpx.RequestError, httpx.HTTPStatusError)
+except ImportError:
+    _HTTPX_ERRORS = ()
+
+# What an LLM call can fail with, for ``except LLM_CALL_ERRORS``. Both libraries expose the HTTP
+# response as ``exc.response`` (None when there was none), which is all the helpers below use.
+LLM_CALL_ERRORS = (requests.exceptions.RequestException, *_HTTPX_ERRORS)
+
+# LiteLLM reports a backend it cannot reach as a 500 whose message names the connection failure.
+_UNREACHABLE_MARKERS = ("apiconnectionerror", "connection error", "connection refused")
+
+
+def is_llm_unreachable(exc) -> bool:
+    """True when the LLM, or the gateway in front of it, could not be reached."""
+    response = getattr(exc, "response", None)
+    if response is None:  # connection refused, DNS failure, timeout: no HTTP response at all
+        return True
+    status = response.status_code
+    return status in (502, 503, 504) or (
+        status >= 500 and any(m in extract_error_message(response).lower() for m in _UNREACHABLE_MARKERS)
+    )
+
+
+def raise_llm_error(exc, message: str) -> NoReturn:
+    """Raise 503 ``LLM_UNAVAILABLE`` when the LLM is unreachable, else 500 ``LLM_ERROR`` with the upstream message."""
+    if is_llm_unreachable(exc):
+        APIError.raise_error(ErrorCode.LLM_UNAVAILABLE, message)
+    detail = extract_error_message(exc.response)
+    APIError.raise_error(ErrorCode.LLM_ERROR, f"{message} Upstream error: {detail}" if detail else message)
 
 
 def get_vllm_headers(api_key: str | None = None):
