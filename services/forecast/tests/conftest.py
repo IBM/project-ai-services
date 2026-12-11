@@ -5,7 +5,7 @@ The tests run without a real database or Triton.
 """
 
 import os
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -57,12 +57,13 @@ def authenticated_admin(request, monkeypatch):
 @pytest.fixture(scope="session", autouse=True)
 def mock_diagnostic_crash_handler():
     """Keep DISABLE_CRASH_HANDLER set for any late-bound code paths."""
-    # Nothing that starts the app has a database, so no boot recovery or scheduler can run either.
+    # Nothing that starts the app has a database, so no boot recovery or scheduler can run either, and no
+    # Triton, so the reload of the forecasters must not run: startup waits for it.
     with patch.dict(os.environ, {"DISABLE_CRASH_HANDLER": "1"}), patch(
         "forecast.app.check_db_configured", return_value=None
     ), patch("forecast.app.recover"), patch("forecast.app.start_scheduler"), patch(
         "forecast.app.register_missing_scheduled_jobs"
-    ), patch("forecast.app.stop_scheduler"):
+    ), patch("forecast.app.stop_scheduler"), patch("forecast.app.reload_forecasters", new_callable=AsyncMock):
         yield
 
 

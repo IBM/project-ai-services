@@ -1011,13 +1011,13 @@ This is the Triton-facing half of Sections 9.1 and 9.2. Triton is addressed over
 | Readiness of the server | `GET /v2/health/ready` | Used by `GET /health` (Section 6.3) and boot reconciliation. |
 | State of all models | `POST /v2/repository/index` | Used for load and unload checks and for boot reconciliation. |
 
-**Reconciliation.** Explicit mode means Triton forgets every loaded model when it restarts, and the pod has `restartPolicy: always`. The database says what should be loaded (Section 2.2), so the API reconciles on boot, once, in the background after boot recovery. A Triton that restarts alone while the API keeps running is not reconciled until the API restarts:
+**Reconciliation.** Explicit mode means Triton forgets every loaded model when it restarts, and the pod has `restartPolicy: always`. The database says what should be loaded (Section 2.2), so the API reconciles on boot, once, after boot recovery and before the scheduler starts. The API does not serve until the reconciliation is done, so a forecast does not answer 503 for a model that is only waiting to be loaded. A Triton that restarts alone while the API keeps running is not reconciled until the API restarts:
 
-1. Wait for `GET /v2/health/ready`, for up to `TRITON_STARTUP_WAIT_S`, with backoff. The Forecast API still starts, answers `/health` and accepts connectors while Triton is down (Section 6.3).
+1. Wait for `GET /v2/health/ready`, for up to `TRITON_STARTUP_WAIT_S`, with backoff. When Triton is still not ready after that, the Forecast API starts anyway and accepts connectors (Section 6.3). The API does not listen while it waits, so the liveness probe of the API waits for it too (`initialDelaySeconds: 150`).
 2. Read `/v2/repository/index` to check currently loaded models in Triton.
 3. For every `ready` row in `forecasters` whose model is not `READY` in Triton, newest version first, call `POST /v2/repository/models/fc_<connector_id>_<version>/load`. A `retiring` row is not loaded. A model that fails to load is logged and skipped. If Triton is not ready after `TRITON_STARTUP_WAIT_S`, nothing is loaded and the log says so.
 
-During the gap between a Triton restart and step 3, a forecast request returns `503 TRITON_UNAVAILABLE`. After a Triton-only restart, the gap lasts until the API restarts, because the reconciliation runs once at boot.
+After a restart of the API, no forecast request is served until step 3 is done, and only a model that failed to load or a Triton that stayed down answers `503 TRITON_UNAVAILABLE`. After a Triton-only restart, forecasts answer `503 TRITON_UNAVAILABLE` until the API restarts, because the reconciliation runs once at boot.
 
 **Boot cleanup (API only).** At startup the API removes `.staging/*` (leftovers of an interrupted publish) and any `fc_*` directory on the volume that has no corresponding `ready` or `retiring` row in PostgreSQL. This extends the existing boot-time recovery scan; the worker still never deletes.
 
@@ -1376,7 +1376,7 @@ These stories break the design above into units of work. Each one has a descript
 - After a successful worker run, the API calls `load` for `fc_<connector_id>_<version>`, reads the repository index, and inserts the `forecasters` row only when the state is `READY`.
 - When a load fails, Triton is unloaded and the load is run again after `TRAINING_RETRY_DELAY_SECONDS`, up to `TRAINING_MAX_ATTEMPTS` loads in total, without training again. When the last load fails, the job is `FAILED`, no `forecasters` row is written, and the published directory is removed.
 - After each load, when the connector has more than `FORECASTER_RETENTION_COUNT` forecasters, the oldest is retired in this order: delete its row, `unload`, wait for `UNAVAILABLE`, delete the directory.
-- At boot, the API waits for Triton to be ready for up to `TRITON_STARTUP_WAIT_S`, reads the repository index, and loads every `ready` forecaster that Triton does not serve, newest version first, in the background. A forecaster that fails to load is logged and skipped, and a `retiring` one is not loaded. The API also removes every `fc_*` directory that has no row. The API starts and answers `/health` while Triton is down.
+- At boot, the API waits for Triton to be ready for up to `TRITON_STARTUP_WAIT_S`, reads the repository index, and loads every `ready` forecaster that Triton does not serve, newest version first, one at a time, before it serves and before the scheduler starts. A forecaster that fails to load is logged and skipped, and a `retiring` one is not loaded. The API also removes every `fc_*` directory that has no row. When Triton is still not ready after the wait, the API starts without it.
 - Calls use `TRITON_LOAD_TIMEOUT_S` and `TRITON_INFER_TIMEOUT_S`.
 - Only the API process talks to Triton.
 

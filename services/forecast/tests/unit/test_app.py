@@ -743,46 +743,61 @@ def test_the_scheduler_does_not_start_when_boot_recovery_fails():
 
 
 @pytest.mark.unit
-def test_the_reload_starts_after_the_scheduled_jobs_and_the_api_serves_while_it_runs():
+def test_the_reload_runs_after_boot_recovery_and_before_the_scheduler_starts():
     import forecast.app as forecast_app
 
     order = []
 
-    async def never_ends():
+    async def reload():
         order.append("reload")
-        await asyncio.Event().wait()  # Triton down: the reload waits, the API must not.
 
     with patch.object(forecast_app, "close_db_connections"), patch.object(
         forecast_app, "recover", side_effect=lambda: order.append("recover")
-    ), patch.object(forecast_app, "start_scheduler"), patch.object(
+    ), patch.object(
+        forecast_app, "start_scheduler", side_effect=lambda engine: order.append("start_scheduler")
+    ), patch.object(
         forecast_app, "register_missing_scheduled_jobs", side_effect=lambda: order.append("register_scheduled_jobs")
-    ), patch.object(forecast_app, "reload_forecasters", side_effect=never_ends):
-        with TestClient(forecast_app.app) as client:
-            assert client.get("/health").status_code == 200
+    ), patch.object(forecast_app, "reload_forecasters", side_effect=reload):
+        with TestClient(forecast_app.app):
+            pass
 
-    assert order == ["recover", "register_scheduled_jobs", "reload"]
+    assert order == ["recover", "reload", "start_scheduler", "register_scheduled_jobs"]
 
 
 @pytest.mark.unit
-def test_shutdown_cancels_the_reload_before_closing_the_triton_client():
+def test_the_api_does_not_serve_until_the_reload_is_done():
     import forecast.app as forecast_app
 
     events = []
 
-    async def never_ends():
-        try:
-            await asyncio.Event().wait()
-        except asyncio.CancelledError:
-            events.append("reload cancelled")
-            raise
-
-    async def close():
-        events.append("client closed")
+    async def slow_reload():
+        await asyncio.sleep(0.2)  # The models load one at a time: startup waits for all of them.
+        events.append("reload done")
 
     with patch.object(forecast_app, "close_db_connections"), patch.object(
-        forecast_app, "close_client", side_effect=close
-    ), patch.object(forecast_app, "reload_forecasters", side_effect=never_ends):
+        forecast_app, "reload_forecasters", side_effect=slow_reload
+    ):
+        with TestClient(forecast_app.app) as client:
+            events.append("serving")
+            assert client.get("/health").status_code == 200
+
+    assert events == ["reload done", "serving"]
+
+
+@pytest.mark.unit
+def test_the_scheduler_does_not_start_while_the_reload_is_running():
+    import forecast.app as forecast_app
+
+    events = []
+
+    async def reload():
+        await asyncio.sleep(0.1)
+        events.append("reload done")
+
+    with patch.object(forecast_app, "close_db_connections"), patch.object(
+        forecast_app, "start_scheduler", side_effect=lambda engine: events.append("start_scheduler")
+    ), patch.object(forecast_app, "reload_forecasters", side_effect=reload):
         with TestClient(forecast_app.app):
             pass
 
-    assert events == ["reload cancelled", "client closed"]
+    assert events == ["reload done", "start_scheduler"]

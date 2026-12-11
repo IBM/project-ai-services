@@ -68,9 +68,10 @@ def recover() -> None:
 async def reload_forecasters() -> None:
     """Load into Triton every ready forecaster that it does not serve. Never raises.
 
-    Waits up to TRITON_STARTUP_WAIT_S for Triton to be ready and gives up when it is not. It runs once, so the
-    API calls it as a background task: the API starts and answers /health while Triton is down. Loads one
-    forecaster at a time, newest first. A forecaster that fails to load is logged and skipped, so the others still load.
+    Waits up to TRITON_STARTUP_WAIT_S for Triton to be ready and gives up when it is not. It runs once, and the
+    API waits for it before it serves, so the API starts after at most the wait for Triton plus the loads, even
+    when Triton is down. Loads one forecaster at a time, newest first. A forecaster that fails to load is logged
+    and skipped, so the others still load.
     """
     try:
         if not await triton.wait_until_ready(settings.forecast.triton_startup_wait_s):

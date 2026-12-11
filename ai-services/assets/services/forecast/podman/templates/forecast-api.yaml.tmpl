@@ -71,7 +71,9 @@ spec:
         httpGet:
           path: /health
           port: 8500
-        initialDelaySeconds: 30
+        # The API does not listen until it has loaded the forecasters into Triton: up to TRITON_STARTUP_WAIT_S
+        # (120 s) for Triton, then the loads.
+        initialDelaySeconds: 150
         periodSeconds: 10
         timeoutSeconds: 5
         failureThreshold: 3

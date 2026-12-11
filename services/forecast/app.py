@@ -103,22 +103,21 @@ async def lifespan(app: FastAPI):
     # It runs in a thread: it reads the database and the repository volume.
     await asyncio.to_thread(recover)
 
+    # The API does not serve until every ready forecaster is loaded into Triton, so that no forecast
+    # answers 503 for a model that is only waiting to be loaded. It waits up to TRITON_STARTUP_WAIT_S for Triton,
+    # then loads one model at a time. It never raises: a Triton that stays down or a model that fails to
+    # load is logged, and the API starts without it. It runs before the scheduler, so no training publishes
+    # a forecaster while the models load.
+    await reload_forecasters()
+
     # Every training run starts from the scheduler, so it starts last, when the API can serve.
     start_scheduler(engine)
     # Only a scheduled connector without a job gets one: the others keep their stored next run time.
     await asyncio.to_thread(register_missing_scheduled_jobs)
 
-    # Once, in the background, so that the API starts while Triton is down. Forecasts answer 503 until it is done.
-    reload_task = asyncio.create_task(reload_forecasters())
-
     yield
 
     logger.info("Forecast service shutting down...")
-    reload_task.cancel()
-    try:
-        await reload_task
-    except asyncio.CancelledError:
-        pass
     try:
         stop_scheduler()
     except Exception as exc:
