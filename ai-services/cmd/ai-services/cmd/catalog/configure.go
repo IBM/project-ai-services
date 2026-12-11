@@ -57,7 +57,7 @@ var (
 
 const (
 	defaultHTTPSPort          = 443
-	defaultPrivateIngressPort = 9443
+	defaultPrivateIngressPort = 9444
 )
 
 var configureCmd = &cobra.Command{
@@ -83,7 +83,7 @@ Note: --workergateway-port is supported for podman runtime only (default 9191).`
 	 ai-services catalog configure --runtime podman --workergateway-port 9191
 
 	 # Configure with custom HTTPS port and custom private ingress port
-	 ai-services catalog configure --runtime podman --https-port 8443 --private-ingress-port 9443`,
+	 ai-services catalog configure --runtime podman --https-port 8443 --private-ingress-port 9445`,
 	Args: cobra.NoArgs,
 	PreRunE: func(cmd *cobra.Command, args []string) error {
 		cmd.SilenceUsage = true
