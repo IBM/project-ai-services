@@ -35,7 +35,7 @@ set_log_level(settings.common.app.log_level)
 from forecast.api.v1 import connectors, forecast as forecast_routes  # noqa: E402
 from forecast.db.connection import check_db_configured, close_db_connections, engine  # noqa: E402
 from forecast.errors import register_exception_handlers  # noqa: E402
-from forecast.orchestrator.recovery import recover  # noqa: E402
+from forecast.orchestrator.recovery import recover, reload_forecasters  # noqa: E402
 from forecast.training.scheduler import register_missing_scheduled_jobs, start_scheduler, stop_scheduler  # noqa: E402
 from forecast.triton_client.triton import triton_url_check  # noqa: E402
 from forecast.utils.encryption import EncryptionKeyError, validate_cipher  # noqa: E402
@@ -102,6 +102,13 @@ async def lifespan(app: FastAPI):
     # Boot recovery finishes before the scheduler starts, so that no training runs while it works.
     # It runs in a thread: it reads the database and the repository volume.
     await asyncio.to_thread(recover)
+
+    # The API does not serve until every ready forecaster is loaded into Triton, so that no forecast
+    # answers 503 for a model that is only waiting to be loaded. It waits up to TRITON_STARTUP_WAIT_S for Triton,
+    # then loads one model at a time. It never raises: a Triton that stays down or a model that fails to
+    # load is logged, and the API starts without it. It runs before the scheduler, so no training publishes
+    # a forecaster while the models load.
+    await reload_forecasters()
 
     # Every training run starts from the scheduler, so it starts last, when the API can serve.
     start_scheduler(engine)

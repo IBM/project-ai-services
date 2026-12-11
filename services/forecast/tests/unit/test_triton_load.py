@@ -12,7 +12,7 @@ import pytest
 
 from forecast.settings import settings
 from forecast.triton_client import triton
-from forecast.triton_client.triton import TritonLoadError, load_model, unload_and_wait, unload_model
+from forecast.triton_client.triton import TritonLoadError, load_model, unload_and_wait, unload_model, wait_until_ready
 
 pytestmark = pytest.mark.unit
 
@@ -178,3 +178,72 @@ def test_unload_swallows_every_error(triton_env, caplog, error):
     asyncio.run(unload_model(NAME))
 
     assert any("Could not unload" in r.getMessage() for r in caplog.records)
+
+
+# ---------------------------------------------------------------------------
+# The wait for Triton to be ready
+# ---------------------------------------------------------------------------
+
+
+class FakeHealth:
+    """``answers`` are the replies (or exceptions) to successive GET /v2/health/ready calls. The last one repeats."""
+
+    def __init__(self, *answers):
+        self.answers = list(answers)
+        self.calls = []
+
+    async def get(self, url, timeout=None):
+        self.calls.append(url)
+        answer = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+def test_a_triton_that_is_ready_is_reported_at_once(triton_env):
+    fake = triton_env(FakeHealth(reply(200)))
+
+    assert asyncio.run(wait_until_ready(120)) is True
+
+    assert fake.calls == [f"{URL}/v2/health/ready"]
+
+
+def test_the_wait_goes_on_while_triton_is_down_or_not_ready_and_ends_when_it_is_ready(triton_env):
+    fake = triton_env(FakeHealth(httpx.ConnectError("down"), reply(503), reply(200)))
+
+    assert asyncio.run(wait_until_ready(120)) is True
+
+    assert len(fake.calls) == 3
+
+
+def test_a_triton_that_stays_down_is_reported_not_ready_at_the_time_limit(triton_env):
+    fake = triton_env(FakeHealth(httpx.ConnectError("down")))
+
+    assert asyncio.run(wait_until_ready(10)) is False
+
+    assert len(fake.calls) > 1
+
+
+def test_the_pause_between_polls_grows_but_stays_within_the_time_limit(triton_env, monkeypatch):
+    triton_env(FakeHealth(reply(503)))
+    pauses = []
+
+    async def sleep(seconds):
+        pauses.append(seconds)
+        clock_now[0] += seconds
+
+    clock_now = [0.0]
+    monkeypatch.setattr(triton, "_monotonic", lambda: clock_now[0])
+    monkeypatch.setattr(triton, "_sleep", sleep)
+
+    assert asyncio.run(wait_until_ready(30)) is False
+
+    assert pauses == [1.0, 2.0, 4.0, 8.0, 10.0, 5.0]
+
+
+def test_one_poll_is_made_when_there_is_no_time_to_wait(triton_env):
+    fake = triton_env(FakeHealth(reply(503)))
+
+    assert asyncio.run(wait_until_ready(0)) is False
+
+    assert len(fake.calls) == 1

@@ -11,8 +11,10 @@ Tests cover:
  - Startup checks: DB_ENCRYPTION_KEY validation and the TRITON_URL check
  - The worker command line
  - The training scheduler's start and stop
+ - The reload of the forecasters into Triton at boot
 """
 
+import asyncio
 import logging
 from unittest.mock import AsyncMock, patch
 
@@ -36,16 +38,19 @@ from forecast.errors import (
 
 @pytest.fixture(autouse=True)
 def _startup_dependencies_stubbed():
-    """Give every app startup a valid key and a stubbed TRITON_URL check.
+    """Give every app startup a valid key, a stubbed TRITON_URL check and no reload into Triton.
 
     Startup validates DB_ENCRYPTION_KEY and checks TRITON_URL, so tests that start
-    the app need both settled. Tests that need another value patch it again.
+    the app need both settled. The reload of the forecasters would call a Triton that is not there.
+    Tests that need another value patch it again.
     """
     from forecast.settings import settings
 
     with patch.object(
         settings.forecast, "db_encryption_key", SecretStr("0123456789abcdef0123456789abcdef")
-    ), patch("forecast.app.triton_url_check", return_value=None):
+    ), patch("forecast.app.triton_url_check", return_value=None), patch(
+        "forecast.app.reload_forecasters", new_callable=AsyncMock
+    ):
         yield
 
 
@@ -730,3 +735,69 @@ def test_the_scheduler_does_not_start_when_boot_recovery_fails():
                 pass
 
     start.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# Reload of the forecasters into Triton at boot
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_the_reload_runs_after_boot_recovery_and_before_the_scheduler_starts():
+    import forecast.app as forecast_app
+
+    order = []
+
+    async def reload():
+        order.append("reload")
+
+    with patch.object(forecast_app, "close_db_connections"), patch.object(
+        forecast_app, "recover", side_effect=lambda: order.append("recover")
+    ), patch.object(
+        forecast_app, "start_scheduler", side_effect=lambda engine: order.append("start_scheduler")
+    ), patch.object(
+        forecast_app, "register_missing_scheduled_jobs", side_effect=lambda: order.append("register_scheduled_jobs")
+    ), patch.object(forecast_app, "reload_forecasters", side_effect=reload):
+        with TestClient(forecast_app.app):
+            pass
+
+    assert order == ["recover", "reload", "start_scheduler", "register_scheduled_jobs"]
+
+
+@pytest.mark.unit
+def test_the_api_does_not_serve_until_the_reload_is_done():
+    import forecast.app as forecast_app
+
+    events = []
+
+    async def slow_reload():
+        await asyncio.sleep(0.2)  # The models load one at a time: startup waits for all of them.
+        events.append("reload done")
+
+    with patch.object(forecast_app, "close_db_connections"), patch.object(
+        forecast_app, "reload_forecasters", side_effect=slow_reload
+    ):
+        with TestClient(forecast_app.app) as client:
+            events.append("serving")
+            assert client.get("/health").status_code == 200
+
+    assert events == ["reload done", "serving"]
+
+
+@pytest.mark.unit
+def test_the_scheduler_does_not_start_while_the_reload_is_running():
+    import forecast.app as forecast_app
+
+    events = []
+
+    async def reload():
+        await asyncio.sleep(0.1)
+        events.append("reload done")
+
+    with patch.object(forecast_app, "close_db_connections"), patch.object(
+        forecast_app, "start_scheduler", side_effect=lambda engine: events.append("start_scheduler")
+    ), patch.object(forecast_app, "reload_forecasters", side_effect=reload):
+        with TestClient(forecast_app.app):
+            pass
+
+    assert events == ["reload done", "start_scheduler"]
