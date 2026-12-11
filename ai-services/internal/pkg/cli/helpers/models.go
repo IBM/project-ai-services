@@ -123,7 +123,7 @@ func StartModelDownloadContainer(ctx context.Context, model, targetDir string) (
 			Type:        "bind",
 			Source:      absTargetDir,
 			Destination: "/models",
-			Options:     []string{"Z"},
+			Options:     []string{"z"},
 		},
 	}
 
