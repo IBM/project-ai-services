@@ -428,11 +428,11 @@ func recvLoop(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRout
 				workerName, msg.cmd.GetCommandId(), msg.cmd.GetType())
 
 			wg.Add(1)
-	
-				go func(c *workerpb.Command, dispatchCtx context.Context) {
-					defer wg.Done()
-					dispatchCommand(dispatchCtx, ctx, d, rt, pr, c, workerName, sendCh)
-				}(msg.cmd, cmdCtx)
+
+			go func(c *workerpb.Command, dispatchCtx context.Context) {
+				defer wg.Done()
+				dispatchCommand(dispatchCtx, ctx, d, rt, pr, c, workerName, sendCh)
+			}(msg.cmd, cmdCtx)
 		}
 	}
 }

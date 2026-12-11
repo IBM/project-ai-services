@@ -44,6 +44,11 @@ func TestSanitizeLiteLLMError(t *testing.T) {
 			want: "Service is not reachable",
 		},
 		{
+			name: "non-litellm client status error returned verbatim",
+			err:  errors.New("vllm returned status code 401: unauthorized"),
+			want: "vllm returned status code 401: unauthorized",
+		},
+		{
 			name: "non-litellm error returned verbatim",
 			err:  errors.New("failed to delete 1 pod(s)"),
 			want: "failed to delete 1 pod(s)",
@@ -61,7 +66,6 @@ func TestSanitizeLiteLLMError(t *testing.T) {
 		})
 	}
 }
-
 
 func TestSanitizeProbeError(t *testing.T) {
 	tests := []struct {
@@ -96,18 +100,8 @@ func TestSanitizeProbeError(t *testing.T) {
 			want: "Service is not reachable",
 		},
 		{
-			name: "503 numeric in raw string",
-			raw:  "HTTPStatusError: 503 Service Unavailable",
-			want: "Service is not reachable",
-		},
-		{
 			name: "litellm.BadGatewayError class prefix",
 			raw:  "litellm.BadGatewayError: Bad Gateway",
-			want: "Service is not reachable",
-		},
-		{
-			name: "502 numeric in raw string",
-			raw:  "502 Bad Gateway from upstream proxy",
 			want: "Service is not reachable",
 		},
 		{
@@ -135,11 +129,6 @@ func TestSanitizeProbeError(t *testing.T) {
 		{
 			name: "litellm.RateLimitError class prefix",
 			raw:  "litellm.RateLimitError: LiteLLM Retried: 3 times",
-			want: "Model endpoint is rate limited",
-		},
-		{
-			name: "429 numeric",
-			raw:  "429 Too Many Requests",
 			want: "Model endpoint is rate limited",
 		},
 		// ── Auth failure ─────────────────────────────────────────────────────────
@@ -175,6 +164,11 @@ func TestSanitizeProbeError(t *testing.T) {
 			name: "multiline strips after first newline",
 			raw:  "some short error\nTraceback (most recent call last):\n  ...",
 			want: "Health probe failed: some short error",
+		},
+		{
+			name: "stack trace line numbers are not status codes",
+			raw:  "litellm.BadRequestError: model weights not loaded\nstack trace: Traceback (most recent call last):\n  File \"/app/litellm/main.py\", line 4015, in ahealth_check",
+			want: "Health probe failed: model weights not loaded",
 		},
 		{
 			name: "generic short message",

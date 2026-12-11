@@ -68,15 +68,16 @@ func SanitizeLiteLLMError(err error) string {
 	raw := err.Error()
 
 	// Pattern 1: "litellm <endpoint> returned status <N>: <body>"
-	// The Go client uses this format exclusively for HTTP non-2xx responses.
-	if idx := strings.Index(raw, " returned status "); idx != -1 {
-		afterStatus := raw[idx+len(" returned status "):]
+	// The LiteLLM Go client uses this format exclusively for HTTP non-2xx responses. Other clients
+	// (vllm, caddy, ...) use the same wording, so require the "litellm " marker before the match.
+	if before, after, ok := strings.Cut(raw, " returned status "); ok && strings.Contains(before, "litellm ") {
+		afterStatus := after
 		statusCode := afterStatus
-		if colonIdx := strings.Index(afterStatus, ":"); colonIdx != -1 {
-			statusCode = strings.TrimSpace(afterStatus[:colonIdx])
+		if before0, _, ok := strings.Cut(afterStatus, ":"); ok {
+			statusCode = strings.TrimSpace(before0)
 		}
 		// Extract the endpoint path, stripping any outer wrapping context ("failed to ...: litellm /path").
-		prefix := raw[:idx]
+		prefix := before
 		if lastColon := strings.LastIndex(prefix, ": "); lastColon != -1 {
 			prefix = strings.TrimSpace(prefix[lastColon+2:])
 		}
@@ -107,12 +108,14 @@ func SanitizeProbeError(raw string) string {
 
 	raw = extractJSONEndpointError(raw)
 
-	if msg, ok := classifyProbeError(raw); ok {
-		return msg
-	}
-
+	// LiteLLM appends "\nstack trace: ..." to the error. Drop it before classifying so line numbers
+	// and file paths in the trace (e.g. "line 4015") are never mistaken for HTTP status codes.
 	if tbIdx := strings.Index(raw, "\n"); tbIdx != -1 {
 		raw = raw[:tbIdx]
+	}
+
+	if msg, ok := classifyProbeError(raw); ok {
+		return msg
 	}
 
 	// Strip the "litellm.<ClassName>: " prefix so the message shown to users
@@ -172,14 +175,12 @@ func isConnectionRefused(msg string) bool {
 // and the timeout sentinel litellm returns when the health check deadline fires.
 func isServiceUnavailable(msg string) bool {
 	return strings.Contains(msg, "litellm.ServiceUnavailableError") ||
-		strings.Contains(msg, "503") ||
 		strings.Contains(msg, "Service Unavailable")
 }
 
 // isBadGateway matches litellm.BadGatewayError (status 502).
 func isBadGateway(msg string) bool {
 	return strings.Contains(msg, "litellm.BadGatewayError") ||
-		strings.Contains(msg, "502") ||
 		strings.Contains(msg, "Bad Gateway")
 }
 
@@ -196,7 +197,6 @@ func isTimeout(msg string) bool {
 // isRateLimit matches litellm.RateLimitError (status 429).
 func isRateLimit(msg string) bool {
 	return strings.Contains(msg, "litellm.RateLimitError") ||
-		strings.Contains(msg, "429") ||
 		strings.Contains(msg, "RateLimitError")
 }
 
@@ -204,18 +204,15 @@ func isRateLimit(msg string) bool {
 func isAuthFailure(msg string) bool {
 	return strings.Contains(msg, "litellm.AuthenticationError") ||
 		strings.Contains(msg, "invalid api key") ||
-		strings.Contains(msg, "401") ||
 		strings.Contains(msg, "Unauthorized")
 }
 
 // isNotFound matches litellm.NotFoundError (status 404).
 func isNotFound(msg string) bool {
-	return strings.Contains(msg, "litellm.NotFoundError") ||
-		strings.Contains(msg, "404")
+	return strings.Contains(msg, "litellm.NotFoundError")
 }
 
 // isInternalServerError matches litellm.InternalServerError (status 500).
 func isInternalServerError(msg string) bool {
-	return strings.Contains(msg, "litellm.InternalServerError") ||
-		strings.Contains(msg, "500")
+	return strings.Contains(msg, "litellm.InternalServerError")
 }
