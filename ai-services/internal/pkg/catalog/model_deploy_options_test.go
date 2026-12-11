@@ -88,7 +88,7 @@ func TestGetModelDeployOptions(t *testing.T) {
 			// watsonx is only a remote connector, so only the connector is returned.
 			name:          "remote-only model",
 			modelID:       "ibm/granite-4-h-small",
-			wantName:      "Granite 4 H Small",
+			wantName:      "Granite 4-H-Small",
 			wantType:      "llm",
 			wantProviders: []string{"watsonx"},
 		},

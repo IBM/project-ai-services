@@ -1,32 +1,55 @@
 - id: ibm/granite-4-h-small
-  name: Granite 4 H Small
-  description: "A 32B parameter long-context instruct model finetuned from Granite-4.0-H-Small-Base, powering tasks such as summarization, text classification, text extraction, question-answering, RAG, code-related tasks, function-calling, and multilingual dialog."
+  name: Granite 4-H-Small
+  description: "A compact, highly efficient Granite architecture variant designed specifically for small-footprint enterprise environments and high-density multi-tenant microservices."
   license: Apache-2.0
   certified_by: IBM
   component_type: llm
   about:
-    - title: "Model strengths"
+    - title: "Platform Services & Workflow Integration"
       sections:
-        - title: "Strengths"
+        - title: "Services"
+          layout: full
           values:
-            - Improved instruction following
-            - Tool-calling capabilities
-            - Natural conversation
-            - Strong reasoning
-            - Enterprise-grade accuracy
-    - title: "Supported languages"
+            - "Digital assistant (RAG): Compatible (Recommended) — Context-aware responses for knowledge base Q&A, with post-OCR text formatting and markdown conversion. Requires a dense embedding model (use Granite Embedding 278M)."
+            - "Extract information: Compatible (Recommended) — Parses unstructured text into user-supplied JSON schemas (emails, invoices, contracts)."
+            - "Summarize: Compatible (Recommended) — Condenses long-form content into concise, accurate summaries."
+            - "Translate: Compatible — Synchronous and asynchronous token-aware multilingual translation."
+
+    - title: "Capabilities"
       sections:
-        - title: "Languages"
+        - title: "Primary Supported Tasks"
+          layout: full
           values:
-            - English
-            - German
-            - Spanish
-            - French
-            - Japanese
-            - Portuguese
-            - Arabic
-            - Czech
-            - Italian
-            - Korean
-            - Dutch
-            - Chinese
+            - Intent Routing
+            - Fast Summarization
+            - Lightweight Extraction
+
+    - title: "Parameters and Limits"
+      sections:
+        - title: "Parameters"
+          value: "~3.5 Billion (FP8 / FP16)"
+
+    - title: "Hardware compatibility"
+      sections:
+        - title: "IBM watsonx.ai"
+          value: "Supported"
+
+    - title: "Governance, Security & Licensing"
+      sections:
+        - title: "License"
+          value: "Apache 2.0"
+        - title: "Validation"
+          value: "Validated by IBM"
+
+    - title: "Technical Assets & Integration"
+      sections:
+        - title: "Registry ID"
+          layout: full
+          value: "ibm-granite/granite-4-h-small"
+        - title: "Links & Resources"
+          layout: full
+          links:
+            - label: "View Model Card & Evaluation Benchmarks"
+              url: "https://huggingface.co/ibm-granite/granite-4.0-h-small"
+            - label: "API Schema & Endpoint Documentation"
+              url: "https://cloud.ibm.com/apidocs/watsonx-ai#text-chat"

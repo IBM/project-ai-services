@@ -1,33 +1,68 @@
 - id: ibm-granite/granite-3.3-8b-instruct
   name: Granite 3.3 8B Instruct
   default: false
-  description: |-
-    An 8b-parameter instruction-tuned LLM used for natural language understanding and generation tasks. In this project, it powers tasks such as prompt-based reasoning, summarization, answer generation, and other LLM-driven functionalities.
+  description: "An 8B-parameter instruction-tuned LLM used for natural language understanding and generation tasks across chat, reasoning, and document analysis. Trained on 12 trillion tokens of curated enterprise datasets, it delivers stable, predictable performance across classification, question answering, and text condensation with broad hardware support."
   license: Apache-2.0
   certified_by: IBM
   about:
-    - title: "Model strengths"
+    - title: "Platform Services & Workflow Integration"
       sections:
-        - title: "Strengths"
+        - title: "Services"
+          layout: full
           values:
-            - Reliable instruction-following
-            - Natural conversation and dialogue
-            - Strong reasoning and tool calling
-            - Enterprise-grade accuracy
-    - title: "Supported languages"
+            - "Digital assistant (RAG): Compatible — Automated customer support and internal Q&A, with post-OCR text formatting. Requires a dense embedding model."
+            - "Extract information: Compatible — General entity extraction from emails and invoices."
+            - "Summarize: Compatible — Concise long-form content summarization."
+            - "Translate: Compatible — Paragraph-level text translation."
+
+    - title: "Capabilities"
       sections:
-        - title: "Languages"
+        - title: "Primary Supported Tasks"
           values:
-            - English
-            - Spanish
-            - French
-            - German
-            - Portuguese
-            - Italian
-            - Japanese
-            - Korean
-            - Chinese
-            - Arabic
+            - Text Summarization
+            - Entity Classification
+            - Conversational Chat
+            - Document Q&A
+        - title: "Supported Natural Languages"
+          layout: column
+          value: "12 core languages."
+
+    - title: "Parameters and Limits"
+      sections:
+        - title: "Parameter Count"
+          value: "8 Billion"
+        - title: "Precision"
+          value: "BF16 / FP16"
+
+    - title: "Hardware compatibility"
+      sections:
+        - title: "IBM Power10 / Power11 On-Chip (MMA)"
+          value: "Supported"
+        - title: "IBM Spyre™ for Power"
+          value: "Supported"
+
+    - title: "Governance, Security & Licensing"
+      sections:
+        - title: "License"
+          value: "Apache 2.0"
+        - title: "Validation"
+          value: "Validated by IBM"
+
+    - title: "Technical Assets & Integration"
+      sections:
+        - title: "Model Registry ID"
+          layout: full
+          value: "ibm-granite/granite-3.3-8b-instruct"
+        - title: "Inference Protocol"
+          layout: full
+          value: "OpenAI Chat Completions API (POST /v1/chat/completions)"
+        - title: "Links & Resources"
+          layout: full
+          links:
+            - label: "View Model Card & Evaluation Benchmarks"
+              url: "https://huggingface.co/ibm-granite/granite-3.3-8b-instruct"
+            - label: "API Schema & Endpoint Documentation"
+              url: "https://cloud.ibm.com/apidocs/watsonx-ai#text-chat"
   default_profile: standard
   profiles:
     - standard
@@ -35,33 +70,76 @@
 - id: ibm-granite/granite-4.1-8b
   name: Granite 4.1 8B
   default: true
-  description: |-
-    An 8b-parameter instruction-tuned LLM used for natural language understanding and generation tasks. In this project, it powers tasks such as prompt-based reasoning, summarization, answer generation, and other LLM-driven functionalities.
+  description: "The full-precision 8B-parameter model from the Granite 4.1 series, delivering high-fidelity instruction following and complex reasoning on CPU. Trained by IBM Research on curated enterprise domains, it serves as the baseline reference model for high-accuracy text extraction, complex multi-step summarization, and fine-tuning workflows where unquantized 16-bit weight representation is required."
   license: Apache-2.0
   certified_by: IBM
   about:
-    - title: "Model strengths"
+    - title: "Platform Services & Workflow Integration"
       sections:
-        - title: "Strengths"
+        - title: "Services"
+          layout: full
           values:
-            - Reliable instruction-following
-            - Natural conversation and dialogue
-            - Strong reasoning and tool calling
-            - Enterprise-grade accuracy
-    - title: "Supported languages"
+            - "Digital assistant (RAG): Compatible — Primary conversational reasoning engine, with post-OCR structured markdown formatting. Requires a dense embedding model."
+            - "Extract information: Compatible (Default 16-bit) — High-fidelity entity extraction and complex JSON schema population."
+            - "Summarize: Compatible (Default 16-bit) — High-precision long-form document condensation."
+            - "Translate: Compatible — Accurate multilingual document and paragraph translation."
+        - title: "Business workflows"
+          layout: full
+          values:
+            - "Mission-critical document compliance extraction requiring unquantized precision."
+            - "Highly detailed legal contract summarization and clause comparison."
+
+    - title: "Capabilities"
       sections:
-        - title: "Languages"
+        - title: "Primary Supported Tasks"
           values:
-            - English
-            - Spanish
-            - French
-            - German
-            - Portuguese
-            - Italian
-            - Japanese
-            - Korean
-            - Chinese
-            - Arabic
+            - Instruction Following
+            - Text Summarization
+            - JSON Data Extraction
+            - Complex Document QA
+            - Translation
+        - title: "Key Architectural Strengths"
+          values:
+            - Full-precision 16-bit fidelity
+            - optimal execution on multi-core Power10 CPU configurations
+        - title: "Supported Natural Languages"
+          layout: full
+          value: "12 core languages (English, German, Spanish, French, Japanese, Portuguese, Arabic, Czech, Italian, Korean, Dutch, Chinese)."
+
+    - title: "Parameters and Limits"
+      sections:
+        - title: "Parameter Count"
+          value: "8 Billion Dense Parameters"
+        - title: "Precision / Format"
+          value: "FP16 / BF16 (Full Precision)"
+
+    - title: "Hardware compatibility"
+      sections:
+        - title: "IBM Power10 / Power11 On-Chip (MMA)"
+          value: "Supported (Optimal CPU execution)"
+
+    - title: "Governance, Security & Licensing"
+      sections:
+        - title: "License"
+          value: "Apache 2.0"
+        - title: "Validation"
+          value: "Validated by IBM"
+
+    - title: "Technical Assets & Integration"
+      sections:
+        - title: "Model Registry ID"
+          layout: full
+          value: "ibm-granite/granite-4.1-8b"
+        - title: "Inference Protocol"
+          layout: full
+          value: "OpenAI Chat Completions API (POST /v1/chat/completions)"
+        - title: "Links & Resources"
+          layout: full
+          links:
+            - label: "View Model Card & Evaluation Benchmarks"
+              url: "https://huggingface.co/ibm-granite/granite-4.1-8b"
+            - label: "API Schema & Endpoint Documentation"
+              url: "https://cloud.ibm.com/apidocs/watsonx-ai#text-chat"
   default_profile: standard
   profiles:
     - standard

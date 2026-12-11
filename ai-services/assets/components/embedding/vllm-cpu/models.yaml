@@ -1,28 +1,76 @@
 - id: ibm-granite/granite-embedding-278m-multilingual
   name: Granite Embedding 278M Multilingual
   default: true
-  description: |-
-    A multilingual embedding model used to generate vector representations of text for semantic search and document retrieval.
+  description: "A lightweight multilingual embedding model designed for efficient vector generation and dense semantic search across 100+ languages. Developed by IBM Research using contrastive fine-tuning and model distillation, it converts queries and document chunks into 768-dimensional dense vector embeddings with sub-5ms latency, powering similarity search, recommendation, and clustering."
   license: Apache-2.0
   certified_by: IBM
   about:
-    - title: "Model strengths"
+    - title: "Platform Services & Workflow Integration"
       sections:
-        - title: "Strengths"
+        - title: "Services"
+          layout: full
           values:
-            - Excellent multilingual support
-            - Efficient 278M parameter model
-            - Strong performance across diverse languages
-        - title: "Use cases"
+            - "Digital assistant (RAG): Compatible (Core Engine) — Generates dense embeddings for document indexing, first-stage semantic retrieval, and similar-item search."
+            - "Extract information / Summarize / Translate: Incompatible — Requires generative language model."
+        - title: "Business workflows"
+          layout: full
           values:
-            - Cross-lingual semantic search
-            - Multilingual document retrieval
-            - International content matching
-    - title: "Supported languages"
+            - "Cross-lingual document search across international enterprise repositories."
+            - "Duplicate record detection across customer databases and product catalogs."
+
+    - title: "Capabilities"
       sections:
-        - title: "Languages"
+        - title: "Primary Supported Tasks"
           values:
-            - Multilingual (100+ languages)
+            - Dense Vector Retrieval
+            - Cross-Lingual Semantic Search
+            - Duplicate Detection
+            - Document Clustering
+        - title: "Key Architectural Strengths"
+          values:
+            - Sub-5ms embedding speed
+            - top MTEB multilingual retrieval benchmarks
+            - 100+ language parity
+        - title: "Supported Natural Languages"
+          layout: full
+          value: "Multilingual (100+ languages)."
+
+    - title: "Parameters and Limits"
+      sections:
+        - title: "Embedding Dimensions"
+          value: "768 dimensions (Float32 / Float16 dense vector output)"
+        - title: "Parameter Count"
+          value: "278 Million"
+        - title: "Vocabulary Size"
+          value: "250,002 tokens"
+
+    - title: "Hardware compatibility"
+      sections:
+        - title: "IBM Power10 / Power11 On-Chip (MMA)"
+          value: "Supported (Optimal CPU execution)"
+
+    - title: "Governance, Security & Licensing"
+      sections:
+        - title: "License"
+          value: "Apache 2.0"
+        - title: "Validation"
+          value: "Validated by IBM"
+
+    - title: "Technical Assets & Integration"
+      sections:
+        - title: "Model Registry ID"
+          layout: full
+          value: "ibm-granite/granite-embedding-278m-multilingual"
+        - title: "Inference Protocol"
+          layout: full
+          value: "OpenAI Embeddings API (POST /v1/embeddings)"
+        - title: "Links & Resources"
+          layout: full
+          links:
+            - label: "View Model Card & Evaluation Benchmarks"
+              url: "https://huggingface.co/ibm-granite/granite-embedding-278m-multilingual"
+            - label: "API Schema & Endpoint Documentation"
+              url: "https://cloud.ibm.com/apidocs/watsonx-ai#text-embeddings"
   default_profile: standard
   profiles:
     - standard
@@ -31,28 +79,54 @@
   name: All MiniLM L12 v2
   default: false
   description: |-
-    A lightweight text embedding model that maps sentences and paragraphs to 384-dimensional vectors for semantic search, clustering, and similarity tasks. It supports English only and a maximum input of 128 tokens. Please note that this model is not recommended for use with the Digital assistant (RAG) service. We kindly ask users to review the intended use cases of this model before deploying it.
+    A lightweight text embedding model that maps sentences and paragraphs to 384-dimensional vectors for semantic search, clustering, and similarity tasks. It supports English only. Please note that this model is not compatible with any of the services provided by AI Launchpad. We kindly ask users to review the intended use cases of this model before deploying it.
   license: Apache-2.0
   certified_by: Sentence Transformers
   tech_preview: true
   about:
-    - title: "Model strengths"
+    - title: "Capabilities"
       sections:
-        - title: "Strengths"
+        - title: "Primary Supported Tasks"
+          values:
+            - Semantic Search
+            - Text Clustering
+            - Sentence Similarity
+        - title: "Key Architectural Strengths"
           values:
             - Compact 33M parameter model with low memory footprint
             - Fast inference on CPU
             - Strong general-purpose English sentence embeddings
-        - title: "Use cases"
-          values:
-            - Semantic search
-            - Text clustering
-            - Sentence similarity
-    - title: "Supported languages"
+        - title: "Supported Natural Languages"
+          layout: full
+          value: "English only."
+
+    - title: "Parameters and Limits"
       sections:
-        - title: "Languages"
-          values:
-            - English
+        - title: "Embedding Dimensions"
+          value: "384 dimensions"
+        - title: "Parameter Count"
+          value: "33 Million"
+
+    - title: "Hardware compatibility"
+      sections:
+        - title: "IBM Power10 / Power11 On-Chip (MMA)"
+          value: "Supported"
+
+    - title: "Governance, Security & Licensing"
+      sections:
+        - title: "License"
+          value: "Apache 2.0"
+
+    - title: "Technical Assets & Integration"
+      sections:
+        - title: "Model Registry ID"
+          layout: full
+          value: "sentence-transformers/all-MiniLM-L12-v2"
+        - title: "Links & Resources"
+          layout: full
+          links:
+            - label: "View Model Card & Evaluation Benchmarks"
+              url: "https://huggingface.co/sentence-transformers/all-MiniLM-L12-v2"
   default_profile: compact-128
   profiles:
     - compact-128
@@ -61,28 +135,47 @@
   name: SigLIP Base Patch16 224
   default: false
   description: |-
-    A multimodal embedding model that generates vector representations for both text and images in a shared embedding space, enabling text-to-image and image-to-text retrieval. It supports English only and a maximum text input of 64 tokens. Please note that this model is not recommended for use with the Digital assistant (RAG) service. We kindly ask users to review the intended use cases of this model before deploying it.
+    A multimodal embedding model that generates vector representations for both text and images in a shared embedding space, enabling text-to-image and image-to-text retrieval. It supports English only. Please note that this model is not compatible with any of the services provided by AI Launchpad. We kindly ask users to review the intended use cases of this model before deploying it.
   license: Apache-2.0
   certified_by: Google
   tech_preview: true
   about:
-    - title: "Model strengths"
+    - title: "Capabilities"
       sections:
-        - title: "Strengths"
+        - title: "Primary Supported Tasks"
+          values:
+            - Cross-Modal (Text-to-Image) Search
+            - Image Retrieval
+            - Zero-Shot Image Classification
+        - title: "Key Architectural Strengths"
           values:
             - Text and image embeddings in a shared vector space
             - Sigmoid loss pre-training for strong zero-shot performance
             - Efficient base-size model
-        - title: "Use cases"
-          values:
-            - Cross-modal (text-to-image) search
-            - Image retrieval
-            - Zero-shot image classification
-    - title: "Supported languages"
+        - title: "Supported Natural Languages"
+          layout: full
+          value: "English only."
+
+    - title: "Hardware compatibility"
       sections:
-        - title: "Languages"
-          values:
-            - English
+        - title: "IBM Power10 / Power11 On-Chip (MMA)"
+          value: "Supported"
+
+    - title: "Governance, Security & Licensing"
+      sections:
+        - title: "License"
+          value: "Apache 2.0"
+
+    - title: "Technical Assets & Integration"
+      sections:
+        - title: "Model Registry ID"
+          layout: full
+          value: "google/siglip-base-patch16-224"
+        - title: "Links & Resources"
+          layout: full
+          links:
+            - label: "View Model Card & Evaluation Benchmarks"
+              url: "https://huggingface.co/google/siglip-base-patch16-224"
   default_profile: compact-64
   profiles:
     - compact-64

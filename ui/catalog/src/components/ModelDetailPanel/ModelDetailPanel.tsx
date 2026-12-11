@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { Tag } from "@carbon/react";
 import { Badge } from "@carbon/icons-react";
 import { fetchCatalogModelDetails } from "@/api/models.api";
 import { useModelsStore } from "@/store/models.store";
@@ -62,15 +63,27 @@ const ModelDetailPanel = ({
       onClose={onClose}
       title={model?.name || "Model Details"}
       description={model?.description}
-      certifiedBy={model?.certified_by}
-      license={model?.license}
       techPreview={model?.tech_preview}
       badges={
-        model?.component_type && (
-          <div className={styles.componentTypeBadge}>
-            <Badge size={16} className={styles.checkIcon} />
-            {model.component_type.name || model.component_type.short_name}
-          </div>
+        model && (
+          <>
+            {model.certified_by && (
+              <Tag type="gray" size="md">
+                By {model.certified_by}
+              </Tag>
+            )}
+            {model.component_type && (
+              <Tag type="gray" size="md">
+                {model.component_type.name || model.component_type.short_name}
+              </Tag>
+            )}
+            {model.certified_by && (
+              <div className={styles.verifiedBadge}>
+                <Badge size={16} className={styles.checkIcon} />
+                Verified
+              </div>
+            )}
+          </>
         )
       }
       about={model?.about}
