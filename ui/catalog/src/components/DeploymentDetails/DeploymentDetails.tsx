@@ -19,6 +19,7 @@ import { Badge, DiamondFill } from "@carbon/icons-react";
 import type {
   DeploymentDetails as DeploymentDetailsType,
   DeploymentServiceData,
+  DeploymentServiceComponent,
   DeployIntegrationEndpoints,
   ApplicationDetailsApiResponse,
   ApplicationWorker,
@@ -30,10 +31,16 @@ import { api } from "@/api/axios";
 import {
   APPLICATION_ENDPOINTS,
   SERVICE_ENDPOINTS,
-  COMPONENT_TYPES,
+  MODEL_COMPONENT_CATEGORY,
   WORKER_RUNTIME_LABELS,
   PAGE_TITLES,
 } from "@/constants";
+
+const formatTypeFallback = (type: string): string =>
+  type
+    .split("_")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
 
 interface DeploymentDetailsProps {
   deployment: DeploymentDetailsType;
@@ -147,50 +154,41 @@ const DeploymentDetails = ({
             : deploymentServices.length > 0 &&
               serviceMetadataById[deploymentServices[0].catalog_id]
                 ?.certifiedBy === "IBM";
-        const knownComponentTypes = new Set<string>(
-          Object.values(COMPONENT_TYPES),
-        );
-
         const transformedServices: DeploymentServiceData[] =
           deploymentServices.map((service) => {
-            const components = service.components ?? [];
-            const llmComponent = components.find(
-              (c) => c.type === COMPONENT_TYPES.LLM,
-            );
-            const embeddingComponent = components.find(
-              (c) => c.type === COMPONENT_TYPES.EMBEDDING,
-            );
-            const vectorStoreComponent = components.find(
-              (c) => c.type === COMPONENT_TYPES.VECTOR_STORE,
-            );
-            const rerankerComponent = components.find(
-              (c) => c.type === COMPONENT_TYPES.RERANKER,
+            const rawComponents = service.components ?? [];
+            const components: DeploymentServiceComponent[] = rawComponents.map(
+              (c) => ({
+                label:
+                  c.component_type?.short_name ??
+                  c.component_type?.name ??
+                  formatTypeFallback(c.type),
+                name: c.name,
+                model: c.metadata?.model,
+                providerName: c.provider?.name,
+              }),
             );
 
-            // Collect custom/unknown component types not handled by the known set.
-            const customComponents = components
-              .filter((c) => !knownComponentTypes.has(c.type))
+            // Remote models are not deployed as components; they appear as
+            // connectors of type "models". Show their model and provider name.
+            const remoteModelRows: DeploymentServiceComponent[] = (
+              service.connectors ?? []
+            )
+              .filter((c) => c.type === MODEL_COMPONENT_CATEGORY)
               .map((c) => ({
-                label: c.type
-                  .split("_")
-                  .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-                  .join(" "),
+                label:
+                  c.component_type?.short_name ??
+                  c.component_type?.name ??
+                  c.name,
+                name: c.name,
                 model: c.metadata?.model,
                 providerName: c.provider?.name,
               }));
+            components.push(...remoteModelRows);
 
             const serviceDescription =
               serviceMetadataById[service.catalog_id]?.description ??
               `${service.type} service`;
-
-            // Inference backend is derived only from known component types.
-            // Custom components already render their own row (with providerName),
-            // so including them here would duplicate the value.
-            const inferenceBackend =
-              llmComponent?.provider?.name ||
-              embeddingComponent?.provider?.name ||
-              rerankerComponent?.provider?.name ||
-              undefined;
 
             return {
               id: service.id,
@@ -198,13 +196,7 @@ const DeploymentDetails = ({
                 service.type.charAt(0).toUpperCase() + service.type.slice(1),
               description: serviceDescription,
               serviceVersion: service.version,
-              largeLanguageModel: llmComponent?.metadata?.model,
-              inferenceBackend,
-              embeddingModel: embeddingComponent?.metadata?.model,
-              vectorStore: vectorStoreComponent?.provider?.name,
-              rankerModel: rerankerComponent?.metadata?.model,
-              customComponents:
-                customComponents.length > 0 ? customComponents : undefined,
+              components,
             };
           });
 
@@ -432,87 +424,43 @@ const DeploymentDetails = ({
                       </span>
                     </div>
 
-                    {deploymentServiceData.embeddingModel && (
-                      <div className={styles.serviceDetailRow}>
-                        <span className={styles.serviceDetailLabel}>
-                          Embedding model
-                        </span>
-                        <span className={styles.serviceDetailValue}>
-                          {deploymentServiceData.embeddingModel}
-                        </span>
-                      </div>
-                    )}
-
-                    {deploymentServiceData.vectorStore && (
-                      <div className={styles.serviceDetailRow}>
-                        <span className={styles.serviceDetailLabel}>
-                          Vector store
-                        </span>
-                        <span className={styles.serviceDetailValue}>
-                          {deploymentServiceData.vectorStore}
-                        </span>
-                      </div>
-                    )}
-
-                    {deploymentServiceData.largeLanguageModel && (
-                      <div className={styles.serviceDetailRow}>
-                        <span className={styles.serviceDetailLabel}>
-                          Large Language Model (LLM)
-                        </span>
-                        <span className={styles.serviceDetailValue}>
-                          {deploymentServiceData.largeLanguageModel}
-                        </span>
-                      </div>
-                    )}
-
-                    {deploymentServiceData.rankerModel && (
-                      <div className={styles.serviceDetailRow}>
-                        <span className={styles.serviceDetailLabel}>
-                          Reranker model
-                        </span>
-                        <span className={styles.serviceDetailValue}>
-                          {deploymentServiceData.rankerModel}
-                        </span>
-                      </div>
-                    )}
-
-                    {deploymentServiceData.customComponents?.map(
-                      (customComponent) => (
-                        <React.Fragment key={customComponent.label}>
+                    {deploymentServiceData.components.map(
+                      (component, index) => (
+                        <React.Fragment
+                          key={`${component.label}-${component.model ?? component.providerName ?? index}`}
+                        >
                           <div className={styles.serviceDetailRow}>
                             <span className={styles.serviceDetailLabel}>
-                              {customComponent.label}
+                              {component.label}
                             </span>
                             <span className={styles.serviceDetailValue}>
-                              {customComponent.model ??
-                                customComponent.providerName ??
+                              {component.model ??
+                                component.providerName ??
                                 "Unknown"}
                             </span>
                           </div>
-                          {customComponent.model &&
-                            customComponent.providerName && (
-                              <div className={styles.serviceDetailRow}>
-                                <span className={styles.serviceDetailLabel}>
-                                  {customComponent.label} backend
-                                </span>
-                                <span className={styles.serviceDetailValue}>
-                                  {customComponent.providerName}
-                                </span>
-                              </div>
-                            )}
+                          {component.model && component.providerName && (
+                            <div className={styles.serviceDetailRow}>
+                              <span className={styles.serviceDetailLabel}>
+                                {component.label} backend
+                              </span>
+                              <span className={styles.serviceDetailValue}>
+                                {component.providerName}
+                              </span>
+                            </div>
+                          )}
+                          {component.model && component.name && (
+                            <div className={styles.serviceDetailRow}>
+                              <span className={styles.serviceDetailLabel}>
+                                {component.label} instance name
+                              </span>
+                              <span className={styles.serviceDetailValue}>
+                                {component.name}
+                              </span>
+                            </div>
+                          )}
                         </React.Fragment>
                       ),
-                    )}
-
-                    {deploymentServiceData.inferenceBackend && (
-                      <div className={styles.serviceDetailRow}>
-                        <span className={styles.serviceDetailLabel}>
-                          Inference backend
-                        </span>
-                        <span className={styles.serviceDetailValue}>
-                          {deploymentServiceData.inferenceBackend}
-                        </span>
-                      </div>
                     )}
                   </div>
                 </ProductiveCard>
