@@ -1251,13 +1251,7 @@ func (s *ApplicationServiceBase) ApplicationsPs(ctx context.Context, appID uuid.
 		return nil, fmt.Errorf("failed to resolve worker for application %s: %w", app.ID, err)
 	}
 
-	// Local models are deployed in the shared models namespace on OpenShift, not the application namespace.
-	modelRT, err := s.Workers.NewRuntime(ctx, workerInfo.Name, catalogutils.ModelsNamespace())
-	if err != nil {
-		return nil, fmt.Errorf("failed to init models runtime client: %w", err)
-	}
-
-	componentPods, err := s.collectComponentPods(ctx, rt, modelRT, workerInfo.RuntimeType, app.Services)
+	componentPods, err := s.collectComponentPods(ctx, rt, workerInfo, app.Services)
 	if err != nil {
 		return nil, fmt.Errorf("failed to collect component pods: %w", err)
 	}
@@ -1305,8 +1299,7 @@ func (s *ApplicationServiceBase) collectServicePods(
 func (s *ApplicationServiceBase) collectComponentPods(
 	ctx context.Context,
 	rt runtime.Runtime,
-	modelRT runtime.Runtime,
-	runtimeType string,
+	appWorker *types.ApplicationWorker,
 	services []models.Service,
 ) ([]types.Pod, error) {
 	componentMap := make(map[string][]types.Pod)
@@ -1328,7 +1321,12 @@ func (s *ApplicationServiceBase) collectComponentPods(
 				continue
 			}
 
-			componentRT, namespace, instanceName := s.componentPodContext(ctx, rt, modelRT, runtimeType, dependency.DependencyID)
+			componentRT, namespace, instanceName, err := s.componentPodContext(ctx, rt, appWorker, dependency.DependencyID)
+			if err != nil {
+				logger.ErrorfCtx(ctx, "failed to resolve component %s: %v", componentID, err)
+
+				continue
+			}
 
 			componentPod, err := loadApplicationPods(ctx, componentRT, componentID)
 			if err != nil {
@@ -1359,27 +1357,38 @@ func (s *ApplicationServiceBase) collectComponentPods(
 // them and the component's instance name.
 func (s *ApplicationServiceBase) componentPodContext(
 	ctx context.Context,
-	rt runtime.Runtime,
-	modelRT runtime.Runtime,
-	runtimeType string,
+	appRT runtime.Runtime,
+	appWorker *types.ApplicationWorker,
 	componentID uuid.UUID,
-) (runtime.Runtime, string, string) {
+) (runtime.Runtime, string, string, error) {
 	comp, err := s.ComponentRepo.GetByID(ctx, componentID)
 	if err != nil || comp == nil {
-		logger.ErrorfCtx(ctx, "failed to get component %s to check model type: %v", componentID, err)
-
-		return rt, "", ""
+		return nil, "", "", fmt.Errorf("failed to get component %s: %v", componentID, err)
 	}
 
 	if !s.Provider.IsModelComponentType(comp.Type) {
-		return rt, "", comp.Name
+		return appRT, "", comp.Name, nil
 	}
 
+	workerName, runtimeType := appWorker.Name, appWorker.RuntimeType
+	if comp.WorkerID != nil {
+		workerName, runtimeType, err = s.Workers.Info(ctx, *comp.WorkerID)
+		if err != nil || workerName == "" {
+			return nil, "", "", fmt.Errorf("failed to resolve worker of model %s: %v", componentID, err)
+		}
+	}
+
+	rt, err := s.Workers.NewRuntime(ctx, workerName, catalogutils.ModelsNamespace())
+	if err != nil {
+		return nil, "", "", fmt.Errorf("failed to create runtime for model %s on worker %q: %w", componentID, workerName, err)
+	}
+
+	namespace := ""
 	if runtimeTypes.RuntimeType(runtimeType) == runtimeTypes.RuntimeTypeOpenShift {
-		return modelRT, catalogutils.ModelsNamespace(), comp.Name
+		namespace = catalogutils.ModelsNamespace()
 	}
 
-	return modelRT, "", comp.Name
+	return rt, namespace, comp.Name, nil
 }
 
 // collectRemoteModels returns the status of the remote models the services use. A remote model is a
