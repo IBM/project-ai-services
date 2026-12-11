@@ -10,11 +10,11 @@
         - title: "Services"
           layout: full
           values:
+            - "Digital assistant (RAG): Compatible (Recommended) — Context-aware responses for knowledge base Q&A, with post-OCR text formatting and markdown conversion. Requires a dense embedding model (use Granite Embedding 278M)."
             - "Extract information: Compatible (Recommended) — Parses unstructured text into user-supplied JSON schemas (emails, invoices, contracts)."
             - "Summarize: Compatible (Recommended) — Condenses long-form content into concise, accurate summaries."
             - "Translate: Compatible — Synchronous and asynchronous token-aware multilingual translation."
-            - "Redact: Compatible — Contextual detection and structured extraction of sensitive PII entities."
-            - "Digital assistant (RAG): Compatible (Recommended) — Context-aware responses for knowledge base Q&A, with post-OCR text formatting and markdown conversion. Requires a dense embedding model (use Granite Embedding 278M)."
+            - "Bring your own service (BYOS): Compatible — Can be used as the LLM dependency of a custom service bundle."
 
     - title: "Capabilities"
       sections:
