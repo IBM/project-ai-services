@@ -40,6 +40,8 @@ import (
 const (
 	logChannelBufferSize      = 50
 	execCommandFixedArgsCount = 2 // "exec" and containerID
+	// shortContainerIDLen is the number of ID characters `podman ps` shows.
+	shortContainerIDLen = 12
 )
 
 type PodmanClient struct {
@@ -1048,6 +1050,10 @@ func hasExited(state *define.InspectContainerState) bool {
 func exitCodeError(containerID string, state *define.InspectContainerState) error {
 	if state.ExitCode == 0 {
 		return nil
+	}
+
+	if len(containerID) > shortContainerIDLen {
+		containerID = containerID[:shortContainerIDLen]
 	}
 
 	msg := fmt.Sprintf("container %s exited with code %d", containerID, state.ExitCode)
