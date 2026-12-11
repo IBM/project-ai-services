@@ -9,6 +9,7 @@ import (
 
 	appTypes "github.com/project-ai-services/ai-services/internal/pkg/application/types"
 	catalogClient "github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
+	catalogTypes "github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	appFlags "github.com/project-ai-services/ai-services/internal/pkg/cli/constants/application"
 	cliUtils "github.com/project-ai-services/ai-services/internal/pkg/cli/utils"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
@@ -118,11 +119,13 @@ func renderApplicationPS(ctx context.Context, opts appTypes.ListOptions) error {
 			printer.AppendRow(cliUtils.WithInstanceName(row, instanceName, opts.OutputWide)...)
 		}
 
-		// Remote models (watsonx, remote vLLM) run outside the cluster, so they have no pod, worker,
-		// runtime or namespace: one row each with the model's name marked "(remote)" and its own status.
+		// Remote models (watsonx, remote vLLM) run outside the cluster, so they have no worker, runtime or
+		// namespace, and no pod: the pod column reads "(remote)". One row each, with the model's name as
+		// its instance and its own status.
 		for _, m := range psResp.RemoteModels {
-			row := cliUtils.BuildEmptyPSRow(psResp.Name, "", "", "", m.Status, opts.OutputWide)
-			printer.AppendRow(cliUtils.WithInstanceName(row, m.Name+" (remote)", opts.OutputWide)...)
+			pod := catalogTypes.Pod{PodName: "(remote)", Status: catalogTypes.Status(m.Status)}
+			row := cliUtils.BuildPodRowFromAPI(psResp.Name, "", "", "", pod, opts.OutputWide)
+			printer.AppendRow(cliUtils.WithInstanceName(row, m.Name, opts.OutputWide)...)
 		}
 	}
 
