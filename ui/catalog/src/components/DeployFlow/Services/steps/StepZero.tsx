@@ -8,6 +8,7 @@ import {
 } from "@carbon/react";
 import { Badge, CheckmarkFilled } from "@carbon/icons-react";
 import { useServices } from "@/hooks/useServices";
+import { compareByIBMCertification } from "@/utils/certification";
 import styles from "../../Shared/DeployFlow.shared.module.scss";
 
 interface StepZeroProps {
@@ -27,10 +28,15 @@ export const StepZero: React.FC<StepZeroProps> = ({
   // Only auto-fetch when StepZero is actually visible (isOpen = true)
   const { services, isLoading, error } = useServices(isOpen);
 
-  // Filter services to show only standalone services and sort alphabetically by name
+  // Filter services to show only standalone services, with non-IBM certified ones last,
+  // and sort alphabetically by name within each group
   const standaloneServices = services
     .filter((service) => service.standalone === true)
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .sort(
+      (a, b) =>
+        compareByIBMCertification(a.certified_by, b.certified_by) ||
+        a.name.localeCompare(b.name),
+    );
 
   return (
     <>
