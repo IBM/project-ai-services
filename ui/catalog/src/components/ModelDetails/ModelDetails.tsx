@@ -6,8 +6,6 @@ import {
   InlineNotification,
   SkeletonText,
   Tag,
-  TextInput,
-  TextInputSkeleton,
 } from "@carbon/react";
 import { ProductiveCard } from "@carbon/ibm-products";
 import { Badge } from "@carbon/icons-react";
@@ -99,10 +97,7 @@ const ModelDetails = ({ modelId, modelName, onBack }: ModelDetailsProps) => {
                 <span className="cds--visually-hidden">
                   Loading model details
                 </span>
-                <div className={styles.deploymentName}>
-                  <TextInputSkeleton />
-                </div>
-                <SkeletonText paragraph lineCount={6} />
+                <SkeletonText paragraph lineCount={7} />
               </div>
             </ProductiveCard>
           </Column>
@@ -141,15 +136,8 @@ const ModelDetails = ({ modelId, modelName, onBack }: ModelDetailsProps) => {
 
         <Column sm={4} md={8} lg={16}>
           <ProductiveCard title="Details" className={styles.card}>
-            <div className={styles.deploymentName}>
-              <TextInput
-                id="model-deployment-name"
-                labelText="Deployment name"
-                value={detail.name}
-                readOnly
-              />
-            </div>
             <div className={styles.detailRows}>
+              <DetailRow label="Deployment name" value={detail.name} />
               <DetailRow
                 label="Type"
                 value={detail.component_type.name || detail.component_type.id}
