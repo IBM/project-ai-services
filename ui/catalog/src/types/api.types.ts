@@ -310,21 +310,19 @@ export interface DeploymentDetails {
   acceleratorCards?: AcceleratorCards[];
 }
 
+export interface DeploymentServiceComponent {
+  label: string;
+  name?: string;
+  model?: string;
+  providerName?: string;
+}
+
 export interface DeploymentServiceData {
   id: string;
   title: string;
   description: string;
   serviceVersion: string;
-  largeLanguageModel?: string;
-  inferenceBackend?: string;
-  embeddingModel?: string;
-  vectorStore?: string;
-  rankerModel?: string;
-  customComponents?: Array<{
-    label: string;
-    model?: string;
-    providerName?: string;
-  }>;
+  components: DeploymentServiceComponent[];
 }
 
 export interface DeployIntegrationEndpoints {
@@ -349,12 +347,25 @@ export interface ApplicationDetailsApiResponse {
     catalog_id: string;
     version: string;
     components?: Array<{
+      id?: string;
+      name?: string;
       type: string;
-      provider: {
+      component_type?: { id: string; name: string; short_name: string };
+      provider?: {
         id: string;
         name: string;
       };
       metadata?: { model?: string };
+    }>;
+    /** Remote (connector-backed) models appear here with type "models". */
+    connectors?: Array<{
+      id: string;
+      name: string;
+      type: string;
+      component_type?: { id: string; name: string; short_name: string };
+      provider?: { id: string; name: string };
+      metadata?: { model?: string };
+      status?: string;
     }>;
     endpoints: Array<{
       type: string;
