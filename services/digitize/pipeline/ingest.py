@@ -121,7 +121,7 @@ def create_indexing_handler(
                 logger.error(f"Failed to reinitialize connections: {reinit_error}")
 
             # Classify into user-friendly error message via the VectorStore abstraction
-            err_info = vector_store.classify_error(e) if vector_store and hasattr(vector_store, "classify_error") else None
+            err_info = vector_store.classify_error(e) if vector_store else None
             error_message = err_info.message if err_info else f"Vector store indexing failed: {str(e)}"
 
             # Mark document as failed
