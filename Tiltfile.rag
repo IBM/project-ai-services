@@ -135,18 +135,21 @@ rag_env = """
     export OPENSEARCH_PASSWORD="{os_pass}"
     export OPENSEARCH_NUM_SHARDS="1"
     export LOG_LEVEL="INFO"
-    export CHATBOT_SEARCH_MODE="hybrid"
-    export CHATBOT_NUM_CHUNKS_POST_RERANKER="3"
-    export CHATBOT_RERANK="true"
-    export CHATBOT_SIMILARITY_SERVICE_URL="http://localhost:{sim_port}"
     export DISABLE_CRASH_HANDLER="1"
 """.format(
     ms=model_server_url,
     llm_model=llm_model,
     os_port=opensearch_port,
     os_pass=opensearch_pass,
-    sim_port=rag_similarity_port,
 )
+
+# Search settings, used by the chatbot only (it searches through the similarity service).
+rag_search_env = """
+    export CHATBOT_SEARCH_MODE="hybrid"
+    export CHATBOT_NUM_CHUNKS_POST_RERANKER="3"
+    export CHATBOT_RERANK="true"
+    export CHATBOT_SIMILARITY_SERVICE_URL="http://localhost:{sim_port}"
+""".format(sim_port=rag_similarity_port)
 
 # Embedding model: used by similarity (query embedding), digitize (chunk sizing and embedding) and ingest.
 rag_emb_env = """
@@ -302,7 +305,7 @@ local_resource(
         exec ../{venv}/bin/python -m uvicorn chatbot.app:app \
             --host 0.0.0.0 --port {port} --reload \
             --reload-dir chatbot --reload-dir common
-    """.format(env=rag_env, port=rag_chatbot_port, venv=rag_venv),
+    """.format(env=rag_env + rag_search_env, port=rag_chatbot_port, venv=rag_venv),
     resource_deps=["rag-opensearch", "rag-model-server", "rag-similarity"],
     labels=["rag", "backend"],
     links=[link("http://localhost:{}".format(rag_chatbot_port), "Chatbot API (Swagger)")],
