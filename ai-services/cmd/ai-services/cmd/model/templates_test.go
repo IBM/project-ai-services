@@ -68,6 +68,23 @@ func TestSortCatalogEntries(t *testing.T) {
 	assert.Equal(t, []string{"embed", "a-model", "z-model"}, ids)
 }
 
+func templateTestDeployOptions() *catalogTypes.ModelDeployOptions {
+	return &catalogTypes.ModelDeployOptions{
+		ID: "z-model",
+		Providers: []catalogTypes.ModelDeployProvider{
+			{
+				ID: "vllm-spyre", DeploymentType: catalogConstants.DeploymentTypeLocal,
+				Profiles: []catalogTypes.ModelDeployProfile{{ID: "standard", Default: true}, {ID: "compact-4k"}},
+			},
+			{
+				ID: "vllm-cpu", DeploymentType: catalogConstants.DeploymentTypeLocal,
+				Profiles: []catalogTypes.ModelDeployProfile{{ID: "standard", Default: true}},
+			},
+			{ID: "watsonx", DeploymentType: catalogConstants.DeploymentTypeRemote},
+		},
+	}
+}
+
 func TestModelLines(t *testing.T) {
 	entries := templateTestEntries()
 
@@ -100,6 +117,35 @@ func TestModelLines(t *testing.T) {
 	})
 }
 
+func TestProfileLines(t *testing.T) {
+	entries := templateTestEntries()
+
+	t.Run("one line per local provider under a heading, default marked", func(t *testing.T) {
+		assert.Equal(t, []string{
+			"  Supported Profiles:",
+			"    vllm-spyre: standard (default), compact-4k",
+			"    vllm-cpu: standard (default)",
+		}, profileLines(entries[0].Providers, templateTestDeployOptions()))
+	})
+
+	t.Run("only the providers of the entry are listed", func(t *testing.T) {
+		narrowed := filterByProvider(templateTestEntries(), "vllm-cpu")[0]
+
+		assert.Equal(t, []string{
+			"  Supported Profiles:",
+			"    vllm-cpu: standard (default)",
+		}, profileLines(narrowed.Providers, templateTestDeployOptions()))
+	})
+
+	t.Run("nothing without deploy options", func(t *testing.T) {
+		assert.Empty(t, profileLines(entries[0].Providers, nil))
+	})
+
+	t.Run("nothing for remote providers", func(t *testing.T) {
+		assert.Empty(t, profileLines(entries[1].Providers, templateTestDeployOptions()))
+	})
+}
+
 func TestProvidersString_NoProviders(t *testing.T) {
 	assert.Equal(t, "-", providersString(nil))
 }
@@ -107,7 +153,7 @@ func TestProvidersString_NoProviders(t *testing.T) {
 func TestNewTemplatesCmd(t *testing.T) {
 	cmd := newTemplatesCmd()
 
-	for name, short := range map[string]string{"type": "t", "provider": "p", "output": "o"} {
+	for name, short := range map[string]string{"type": "t", "provider": "p", "output": "o", "runtime": "r", "show-profiles": ""} {
 		f := cmd.Flags().Lookup(name)
 		if assert.NotNil(t, f, name) {
 			assert.Equal(t, short, f.Shorthand)
@@ -115,6 +161,60 @@ func TestNewTemplatesCmd(t *testing.T) {
 	}
 
 	assert.Nil(t, cmd.Flags().Lookup("template"))
-	assert.Nil(t, cmd.Flags().Lookup("runtime"))
 	assert.Error(t, cmd.Args(cmd, []string{"extra"}))
+}
+
+func TestTemplatesCmd_RuntimeAlwaysRequired(t *testing.T) {
+	t.Run("missing runtime is rejected", func(t *testing.T) {
+		cmd := newTemplatesCmd()
+
+		assert.ErrorContains(t, cmd.PreRunE(cmd, nil), `required flag(s) "runtime" not set`)
+	})
+
+	t.Run("missing runtime is rejected with --show-profiles too", func(t *testing.T) {
+		cmd := newTemplatesCmd()
+		assert.NoError(t, cmd.Flags().Set("show-profiles", "true"))
+
+		assert.ErrorContains(t, cmd.PreRunE(cmd, nil), `required flag(s) "runtime" not set`)
+	})
+
+	t.Run("invalid runtime is rejected", func(t *testing.T) {
+		cmd := newTemplatesCmd()
+		assert.NoError(t, cmd.Flags().Set("runtime", "docker"))
+
+		assert.ErrorContains(t, cmd.PreRunE(cmd, nil), "invalid runtime type")
+	})
+
+	t.Run("valid runtime is accepted", func(t *testing.T) {
+		cmd := newTemplatesCmd()
+		assert.NoError(t, cmd.Flags().Set("runtime", "podman"))
+
+		assert.NoError(t, cmd.PreRunE(cmd, nil))
+	})
+}
+
+func TestNarrowToRuntime(t *testing.T) {
+	entry := templateTestEntries()[0]
+	// vllm-cpu does not support the runtime: it is missing from the deploy options.
+	options := &catalogTypes.ModelDeployOptions{
+		Providers: []catalogTypes.ModelDeployProvider{
+			{ID: "vllm-spyre", DeploymentType: catalogConstants.DeploymentTypeLocal},
+			{ID: "watsonx", DeploymentType: catalogConstants.DeploymentTypeRemote},
+		},
+	}
+
+	t.Run("drops the local providers missing from the deploy options and keeps remote ones", func(t *testing.T) {
+		got := narrowToRuntime(entry, options)
+
+		assert.Equal(t, []catalogTypes.ModelCatalogProvider{
+			{ID: "vllm-spyre", DeploymentType: catalogConstants.DeploymentTypeLocal, DefaultModel: true},
+			{ID: "watsonx", DeploymentType: catalogConstants.DeploymentTypeRemote},
+		}, got.Providers)
+		// the input is not modified
+		assert.Len(t, entry.Providers, 3)
+	})
+
+	t.Run("without deploy options the entry is unchanged", func(t *testing.T) {
+		assert.Equal(t, entry, narrowToRuntime(entry, nil))
+	})
 }
