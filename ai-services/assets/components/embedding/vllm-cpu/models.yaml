@@ -44,23 +44,6 @@
         - title: "Vocabulary Size"
           value: "250,002 tokens"
 
-    - title: "Concurrency & Performance SLA"
-      sections:
-        - title: "Base Profile (10 Concurrent Queries)"
-          layout: full
-          values:
-            - "Rated Concurrency: 10 active query streams"
-            - "Latency per Request: < 12 ms"
-            - "Vector Throughput: ~800 queries/sec"
-            - "SLA: < 25 ms"
-        - title: "High-Throughput Ingestion Profile (50 Concurrent Chunks)"
-          layout: full
-          values:
-            - "Rated Concurrency: 50 parallel vectorization requests"
-            - "Latency per Request: < 28 ms"
-            - "Vector Throughput: ~2,500 chunks/sec"
-            - "SLA: < 50 ms"
-
     - title: "Hardware compatibility"
       sections:
         - title: "IBM Power10 / Power11 On-Chip (MMA)"

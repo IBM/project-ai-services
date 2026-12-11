@@ -34,21 +34,6 @@
         - title: "Precision"
           value: "BF16 / FP16"
 
-    - title: "Concurrency & Performance SLA"
-      sections:
-        - title: "Base Serving Profile (5 Concurrent Users)"
-          values:
-            - "Rated Concurrency: 5 active streams"
-            - "TTFT: < 450 ms"
-            - "Generation Speed: 35–45 tokens/sec"
-            - "SLA: < 4.2s"
-        - title: "High-Density Serving Profile (15 Concurrent Users)"
-          values:
-            - "Rated Concurrency: 15 active streams"
-            - "TTFT: < 950 ms"
-            - "Generation Speed: 18–25 tokens/sec"
-            - "SLA: < 7.0s"
-
     - title: "Hardware compatibility"
       sections:
         - title: "IBM Power10 / Power11 On-Chip (MMA)"
@@ -127,21 +112,6 @@
           value: "8 Billion Dense Parameters"
         - title: "Precision / Format"
           value: "FP16 / BF16 (Full Precision)"
-
-    - title: "Concurrency & Performance SLA"
-      sections:
-        - title: "Base Serving Profile (5 Concurrent Users)"
-          values:
-            - "Rated Concurrency: 5 active streams"
-            - "Time to First Token (TTFT): < 420 ms"
-            - "Generation Speed: 38–50 tokens/sec per user stream"
-            - "End-to-End SLA (150-token response): < 3.8 seconds"
-        - title: "High-Density Serving Profile (15 Concurrent Users)"
-          values:
-            - "Rated Concurrency: 15 active streams"
-            - "Time to First Token (TTFT): < 880 ms"
-            - "Generation Speed: 20–30 tokens/sec per user stream"
-            - "End-to-End SLA (150-token response): < 6.5 seconds"
 
     - title: "Hardware compatibility"
       sections:

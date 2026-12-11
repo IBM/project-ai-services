@@ -29,15 +29,6 @@
         - title: "Parameters"
           value: "~3.5 Billion (FP8 / FP16)"
 
-    - title: "Concurrency & Performance SLA"
-      sections:
-        - title: "Base Serving Profile"
-          layout: full
-          values:
-            - "Rated Concurrency: 30 active streams"
-            - "TTFT: < 180 ms"
-            - "Generation Speed: 65–85 tokens/sec"
-
     - title: "Hardware compatibility"
       sections:
         - title: "IBM watsonx.ai"
