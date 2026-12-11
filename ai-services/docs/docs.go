@@ -5537,6 +5537,9 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_types.ModelCatalogProvider"
                     }
+                },
+                "tech_preview": {
+                    "type": "boolean"
                 }
             }
         },
@@ -5661,6 +5664,9 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_types.ModelCatalogProvider"
                     }
+                },
+                "tech_preview": {
+                    "type": "boolean"
                 }
             }
         },

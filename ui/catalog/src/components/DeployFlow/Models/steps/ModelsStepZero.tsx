@@ -107,9 +107,20 @@ export const ModelsStepZero: React.FC<ModelsStepZeroProps> = ({
                       />
                     )}
                     <div className={sharedStyles.serviceTileContent}>
-                      <span className={styles.componentTypeLabel}>
-                        {model.component_type.short_name}
-                      </span>
+                      <div className={styles.typeRow}>
+                        <span className={styles.componentTypeLabel}>
+                          {model.component_type.short_name}
+                        </span>
+                        {model.tech_preview && (
+                          <Tag
+                            type="purple"
+                            size="sm"
+                            className={styles.techPreviewTag}
+                          >
+                            Tech preview
+                          </Tag>
+                        )}
+                      </div>
                       <h3 className={sharedStyles.serviceTileName}>
                         {model.name}
                       </h3>

@@ -88,6 +88,16 @@
   gap: $spacing-02;
 }
 
+.typeRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.techPreviewTag {
+  margin: 0;
+}
+
 .certifiedBadge {
   @include type-style("label-01");
   display: inline-flex;

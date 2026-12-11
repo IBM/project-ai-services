@@ -34,6 +34,7 @@
     A lightweight text embedding model that maps sentences and paragraphs to 384-dimensional vectors for semantic search, clustering, and similarity tasks. It supports English only and a maximum input of 128 tokens. Please note that this model is not recommended for use with the Digital assistant (RAG) service. We kindly ask users to review the intended use cases of this model before deploying it.
   license: Apache-2.0
   certified_by: Sentence Transformers
+  tech_preview: true
   about:
     - title: "Model strengths"
       sections:
@@ -63,6 +64,7 @@
     A multimodal embedding model that generates vector representations for both text and images in a shared embedding space, enabling text-to-image and image-to-text retrieval. It supports English only and a maximum text input of 64 tokens. Please note that this model is not recommended for use with the Digital assistant (RAG) service. We kindly ask users to review the intended use cases of this model before deploying it.
   license: Apache-2.0
   certified_by: Google
+  tech_preview: true
   about:
     - title: "Model strengths"
       sections:
