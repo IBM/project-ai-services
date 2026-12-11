@@ -29,8 +29,6 @@
 
     - title: "Parameters and Limits"
       sections:
-        - title: "Max Completion Tokens (max_completion_tokens)"
-          value: "16,384 tokens"
         - title: "Parameter Count"
           value: "8 Billion"
         - title: "Precision"
@@ -122,8 +120,6 @@
 
     - title: "Parameters and Limits"
       sections:
-        - title: "Max Completion Tokens (max_completion_tokens)"
-          value: "16,384 tokens"
         - title: "Parameter Count"
           value: "8 Billion Dense Parameters"
         - title: "Precision / Format"
@@ -217,8 +213,6 @@
 
     - title: "Parameters and Limits"
       sections:
-        - title: "Max Completion Tokens (max_completion_tokens)"
-          value: "16,384 tokens (Maximum output tokens generated per request)"
         - title: "Parameter Count"
           value: "8 Billion Dense Parameters"
         - title: "Precision / Format"
@@ -299,8 +293,6 @@
 
     - title: "Parameters and Limits"
       sections:
-        - title: "Max Completion Tokens"
-          value: "4,096"
         - title: "Parameters"
           value: "24 Billion (BF16 / FP8)"
 
@@ -367,8 +359,6 @@
 
     - title: "Parameters and Limits"
       sections:
-        - title: "Max Completion Tokens"
-          value: "8,192"
         - title: "Parameters"
           value: "14 Billion (BF16 / FP8)"
 

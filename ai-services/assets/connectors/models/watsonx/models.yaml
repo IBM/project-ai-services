@@ -26,8 +26,6 @@
 
     - title: "Parameters and Limits"
       sections:
-        - title: "Max Completion Tokens"
-          value: "8,192"
         - title: "Parameters"
           value: "~3.5 Billion (FP8 / FP16)"
 
