@@ -338,28 +338,28 @@
   certified_by: BAAI
   component_type: reranker
   about:
-    - title: "Model strengths"
+    - title: "Platform Services & Workflow Integration"
       sections:
-        - title: "Strengths"
+        - title: "Services"
+          layout: full
           values:
-            - Reliable instruction-following
-            - Contextual reasoning
-            - Accurate response generation across a wide range of natural language tasks from summarization and question answering to prompt-driven workflows
-    - title: "Supported languages"
+            - "Digital assistant (RAG): Compatible — Re-scores and ranks retrieved passages to improve answer relevance. Requires a dense embedding model for first-stage retrieval."
+            - "Extract information / Summarize / Translate: Incompatible — Requires generative language model."
+
+    - title: "Capabilities"
       sections:
-        - title: "Languages"
+        - title: "Primary Supported Tasks"
           values:
-            - English
-            - Spanish
-            - French
-            - German
-            - Portuguese
-            - Italian
-            - Japanese
-            - Korean
-            - Chinese
-            - Arabic
-            - And 90+ more
+            - Passage Reranking
+            - Relevance Scoring
+        - title: "Key Architectural Strengths"
+          values:
+            - Cross-encoder scoring of query and document pairs
+            - High-accuracy reranking on top of initial vector retrieval
+            - Multilingual support
+        - title: "Supported Natural Languages"
+          layout: full
+          value: "Multilingual (English, Spanish, French, German, Portuguese, Italian, Japanese, Korean, Chinese, Arabic and 90+ more)."
 
     - title: "Hardware compatibility"
       sections:
