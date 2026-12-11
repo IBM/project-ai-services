@@ -81,6 +81,7 @@ func SanitizeLiteLLMError(err error) string {
 			prefix = strings.TrimSpace(prefix[lastColon+2:])
 		}
 		prefix = strings.TrimPrefix(prefix, "litellm ")
+
 		return fmt.Sprintf("LiteLLM gateway error on %s (status %s)", prefix, statusCode)
 	}
 
@@ -106,28 +107,8 @@ func SanitizeProbeError(raw string) string {
 
 	raw = extractJSONEndpointError(raw)
 
-	if isConnectionRefused(raw) || isServiceUnavailable(raw) || isBadGateway(raw) {
-		return "Service is not reachable"
-	}
-
-	if isTimeout(raw) {
-		return "Connection to model endpoint timed out"
-	}
-
-	if isRateLimit(raw) {
-		return "Model endpoint is rate limited"
-	}
-
-	if isAuthFailure(raw) {
-		return "Authentication failed: invalid API credentials"
-	}
-
-	if isNotFound(raw) {
-		return "Model not found on endpoint"
-	}
-
-	if isInternalServerError(raw) {
-		return "Model endpoint returned an internal error"
+	if msg, ok := classifyProbeError(raw); ok {
+		return msg
 	}
 
 	if tbIdx := strings.Index(raw, "\n"); tbIdx != -1 {
@@ -141,6 +122,27 @@ func SanitizeProbeError(raw string) string {
 	}
 
 	return fmt.Sprintf("Health probe failed: %s", strings.TrimSpace(raw))
+}
+
+// classifyProbeError maps known error patterns to short user-facing messages.
+// Returns the message and true when the pattern is recognised, false otherwise.
+func classifyProbeError(raw string) (string, bool) {
+	switch {
+	case isConnectionRefused(raw) || isServiceUnavailable(raw) || isBadGateway(raw):
+		return "Service is not reachable", true
+	case isTimeout(raw):
+		return "Connection to model endpoint timed out", true
+	case isRateLimit(raw):
+		return "Model endpoint is rate limited", true
+	case isAuthFailure(raw):
+		return "Authentication failed: invalid API credentials", true
+	case isNotFound(raw):
+		return "Model not found on endpoint", true
+	case isInternalServerError(raw):
+		return "Model endpoint returned an internal error", true
+	default:
+		return "", false
+	}
 }
 
 func extractJSONEndpointError(raw string) string {

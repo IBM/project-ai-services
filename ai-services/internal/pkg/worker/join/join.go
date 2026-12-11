@@ -428,27 +428,32 @@ func recvLoop(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRout
 				workerName, msg.cmd.GetCommandId(), msg.cmd.GetType())
 
 			wg.Add(1)
-
-			go func(c *workerpb.Command, dispatchCtx context.Context) {
-				defer wg.Done()
-
-				result := d.Dispatch(dispatchCtx, rt, pr, c)
-				result.WorkerName = workerName
-
-				if !result.GetSuccess() {
-					logger.ErrorfCtx(dispatchCtx, "Worker %q command id=%s type=%s failed: %s",
-						workerName, c.GetCommandId(), c.GetType(), result.GetError())
-				} else {
-					logger.InfofCtx(dispatchCtx, "Worker %q command id=%s type=%s completed successfully",
-						workerName, c.GetCommandId(), c.GetType())
-				}
-
-				select {
-				case sendCh <- result:
-				case <-ctx.Done():
-				}
-			}(msg.cmd, cmdCtx)
+	
+				go func(c *workerpb.Command, dispatchCtx context.Context) {
+					defer wg.Done()
+					dispatchCommand(dispatchCtx, ctx, d, rt, pr, c, workerName, sendCh)
+				}(msg.cmd, cmdCtx)
 		}
+	}
+}
+
+// dispatchCommand runs a single command through the dispatcher, logs the outcome,
+// and sends the result back on sendCh (or drops it when the stream context is done).
+func dispatchCommand(ctx, streamCtx context.Context, d *dispatch.Dispatcher, rt runtime.Runtime, pr *workercaddy.ProxyRouter, c *workerpb.Command, workerName string, sendCh chan<- *workerpb.CommandResult) {
+	result := d.Dispatch(ctx, rt, pr, c)
+	result.WorkerName = workerName
+
+	if !result.GetSuccess() {
+		logger.ErrorfCtx(ctx, "Worker %q command id=%s type=%s failed: %s",
+			workerName, c.GetCommandId(), c.GetType(), result.GetError())
+	} else {
+		logger.InfofCtx(ctx, "Worker %q command id=%s type=%s completed successfully",
+			workerName, c.GetCommandId(), c.GetType())
+	}
+
+	select {
+	case sendCh <- result:
+	case <-streamCtx.Done():
 	}
 }
 
