@@ -14,7 +14,6 @@
             - "Extract information: Compatible — General entity extraction from emails and invoices."
             - "Summarize: Compatible — Concise long-form content summarization."
             - "Translate: Compatible — Paragraph-level text translation."
-            - "Bring your own service (BYOS): Compatible — Can be used as the LLM dependency of a custom service bundle."
 
     - title: "Capabilities"
       sections:
@@ -98,7 +97,6 @@
             - "Extract information: Compatible (Default 16-bit) — High-fidelity entity extraction and complex JSON schema population."
             - "Summarize: Compatible (Default 16-bit) — High-precision long-form document condensation."
             - "Translate: Compatible — Accurate multilingual document and paragraph translation."
-            - "Bring your own service (BYOS): Compatible — Can be used as the LLM dependency of a custom service bundle."
         - title: "Business workflows"
           layout: full
           values:
@@ -190,7 +188,6 @@
             - "Extract information: Compatible (Recommended) — Parses unstructured text into user-supplied JSON schemas (emails, invoices, contracts)."
             - "Summarize: Compatible (Recommended) — Condenses long-form content into concise, accurate summaries."
             - "Translate: Compatible — Synchronous and asynchronous token-aware multilingual translation."
-            - "Bring your own service (BYOS): Compatible — Can be used as the LLM dependency of a custom service bundle."
         - title: "Business workflows"
           layout: full
           values:
@@ -290,7 +287,6 @@
             - "Extract information: Compatible (Recommended) — Parses unstructured text into user-supplied JSON schemas (emails, invoices, contracts)."
             - "Summarize: Compatible (Recommended) — Condenses long-form content into concise, accurate summaries."
             - "Translate: Compatible — Synchronous and asynchronous token-aware multilingual translation."
-            - "Bring your own service (BYOS): Compatible — Can be used as the LLM dependency of a custom service bundle."
 
     - title: "Capabilities"
       sections:
@@ -358,7 +354,6 @@
             - "Extract information: Compatible (Recommended) — Parses unstructured text into user-supplied JSON schemas (emails, invoices, contracts)."
             - "Summarize: Compatible (Recommended) — Condenses long-form content into concise, accurate summaries."
             - "Translate: Compatible — Synchronous and asynchronous token-aware multilingual translation."
-            - "Bring your own service (BYOS): Compatible — Can be used as the LLM dependency of a custom service bundle."
 
     - title: "Capabilities"
       sections:
@@ -455,7 +450,6 @@
           values:
             - "Digital assistant (RAG): Compatible (Core Engine) — Generates dense embeddings for document indexing, first-stage semantic retrieval, and similar-item search."
             - "Extract information / Summarize / Translate: Incompatible — Requires generative language model."
-            - "Bring your own service (BYOS): Compatible — Can be used as the embedding dependency of a custom service bundle."
         - title: "Business workflows"
           layout: full
           values:

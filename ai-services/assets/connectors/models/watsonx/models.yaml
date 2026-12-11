@@ -14,7 +14,6 @@
             - "Extract information: Compatible (Recommended) — Parses unstructured text into user-supplied JSON schemas (emails, invoices, contracts)."
             - "Summarize: Compatible (Recommended) — Condenses long-form content into concise, accurate summaries."
             - "Translate: Compatible — Synchronous and asynchronous token-aware multilingual translation."
-            - "Bring your own service (BYOS): Compatible — Can be used as the LLM dependency of a custom service bundle."
 
     - title: "Capabilities"
       sections:

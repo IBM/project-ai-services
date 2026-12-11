@@ -12,7 +12,6 @@
           values:
             - "Digital assistant (RAG): Compatible (Core Engine) — Generates dense embeddings for document indexing, first-stage semantic retrieval, and similar-item search."
             - "Extract information / Summarize / Translate: Incompatible — Requires generative language model."
-            - "Bring your own service (BYOS): Compatible — Can be used as the embedding dependency of a custom service bundle."
         - title: "Business workflows"
           layout: full
           values:

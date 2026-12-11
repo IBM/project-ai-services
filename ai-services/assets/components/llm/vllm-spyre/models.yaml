@@ -14,7 +14,6 @@
             - "Extract information: Compatible — General entity extraction from emails and invoices."
             - "Summarize: Compatible — Concise long-form content summarization."
             - "Translate: Compatible — Paragraph-level text translation."
-            - "Bring your own service (BYOS): Compatible — Can be used as the LLM dependency of a custom service bundle."
 
     - title: "Capabilities"
       sections:
@@ -103,7 +102,6 @@
             - "Extract information: Compatible (Recommended) — Parses unstructured text into user-supplied JSON schemas (emails, invoices, contracts)."
             - "Summarize: Compatible (Recommended) — Condenses long-form content into concise, accurate summaries."
             - "Translate: Compatible — Synchronous and asynchronous token-aware multilingual translation."
-            - "Bring your own service (BYOS): Compatible — Can be used as the LLM dependency of a custom service bundle."
         - title: "Business workflows"
           layout: full
           values:
@@ -208,7 +206,6 @@
             - "Extract information: Compatible (Recommended) — Parses unstructured text into user-supplied JSON schemas (emails, invoices, contracts)."
             - "Summarize: Compatible (Recommended) — Condenses long-form content into concise, accurate summaries."
             - "Translate: Compatible — Synchronous and asynchronous token-aware multilingual translation."
-            - "Bring your own service (BYOS): Compatible — Can be used as the LLM dependency of a custom service bundle."
 
     - title: "Capabilities"
       sections:
@@ -280,7 +277,6 @@
             - "Extract information: Compatible (Recommended) — Parses unstructured text into user-supplied JSON schemas (emails, invoices, contracts)."
             - "Summarize: Compatible (Recommended) — Condenses long-form content into concise, accurate summaries."
             - "Translate: Compatible — Synchronous and asynchronous token-aware multilingual translation."
-            - "Bring your own service (BYOS): Compatible — Can be used as the LLM dependency of a custom service bundle."
 
     - title: "Capabilities"
       sections:
