@@ -69,8 +69,6 @@
           links:
             - label: "View Model Card & Evaluation Benchmarks"
               url: "https://huggingface.co/ibm-granite/granite-embedding-278m-multilingual"
-            - label: "API Schema & Endpoint Documentation"
-              url: "https://cloud.ibm.com/apidocs/watsonx-ai#text-embeddings"
   default_profile: standard
   profiles:
     - standard

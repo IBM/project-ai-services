@@ -61,8 +61,6 @@
           links:
             - label: "View Model Card & Evaluation Benchmarks"
               url: "https://huggingface.co/ibm-granite/granite-3.3-8b-instruct"
-            - label: "API Schema & Endpoint Documentation"
-              url: "https://cloud.ibm.com/apidocs/watsonx-ai#text-chat"
   default_profile: standard
   profiles:
     - standard
@@ -138,8 +136,6 @@
           links:
             - label: "View Model Card & Evaluation Benchmarks"
               url: "https://huggingface.co/ibm-granite/granite-4.1-8b"
-            - label: "API Schema & Endpoint Documentation"
-              url: "https://cloud.ibm.com/apidocs/watsonx-ai#text-chat"
   default_profile: standard
   profiles:
     - standard
