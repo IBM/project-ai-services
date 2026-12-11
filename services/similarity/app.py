@@ -25,6 +25,7 @@ from common.auth import AuthConfigError, AuthMiddleware, get_verifier, require_r
 from common.auth.openapi import add_bearer_auth_to_openapi
 from common.misc_utils import get_embedding_endpoint, get_reranker_endpoint, set_request_id, create_llm_session
 from common.error_utils import APIError, ErrorCode, http_error_responses, http_exception_handler
+from common.llm_utils import LLM_CALL_ERRORS, raise_llm_error
 from common.validation_utils import validate_query_length as _validate_query_length
 from common.retry_utils import retry_on_transient_error
 from similarity.settings import settings
@@ -219,6 +220,9 @@ async def similarity_search(req: SimilaritySearchRequest, response: Response) ->
     except HTTPException:
         # Already a structured client error (for example the query-too-long 400).
         raise
+    except LLM_CALL_ERRORS as exc:
+        logging.exception("Similarity search failed")
+        raise_llm_error(exc, "Embedding or reranker service error")
     except Exception:
         # Details go to the log, never to the client.
         logging.exception("Similarity search failed")
