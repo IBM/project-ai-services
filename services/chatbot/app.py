@@ -504,14 +504,13 @@ async def chat_completion(req: ChatCompletionRequest, include_docs: bool = False
         await ensure_vectorstore_initialized()
 
     try:
-        emb_endpoint = emb_model_dict['emb_endpoint']
         llm_model = llm_model_dict['llm_model']
         llm_endpoint = llm_model_dict['llm_endpoint']
 
 
         # Validate query length
         is_valid, error_msg = await asyncio.to_thread(
-            validate_query_length, current_query, emb_endpoint
+            validate_query_length, current_query, llm_endpoint, api_key
         )
         if not is_valid:
             # Return streaming error response for consistency

@@ -62,14 +62,15 @@ def wired(monkeypatch, sample_documents):
     monkeypatch.setattr(chat_app, "vectorstore", Mock())
     monkeypatch.setattr(chat_app, "emb_model_dict", {"emb_model": "m", "emb_endpoint": "http://e", "max_model_len": 512})
     monkeypatch.setattr(chat_app, "llm_model_dict", {"llm_model": "m", "llm_endpoint": "http://llm"})
-    monkeypatch.setattr(chat_app, "validate_query_length", Mock(return_value=(True, None)))
+    validate = Mock(return_value=(True, None))
+    monkeypatch.setattr(chat_app, "validate_query_length", validate)
     monkeypatch.setattr(chat_app, "detect_language", Mock(return_value="EN"))
     monkeypatch.setattr(chat_app, "search_only", Mock(return_value=(sample_documents, {})))
     non_stream = Mock(return_value={"choices": [{"message": {"content": "answer"}}]})
     stream = Mock(return_value=iter(['data: {"choices":[{"delta":{"content":"hi"}}]}\n\n', "data: [DONE]\n\n"]))
     monkeypatch.setattr(chat_app, "query_vllm_non_stream", non_stream)
     monkeypatch.setattr(chat_app, "query_vllm_stream", stream)
-    return Mock(non_stream=non_stream, stream=stream)
+    return Mock(non_stream=non_stream, stream=stream, validate=validate)
 
 
 def _routes():
@@ -185,6 +186,11 @@ def test_inbound_bearer_is_never_sent_to_vllm_stream(client, signer, wired, vllm
     args = wired.stream.call_args.args
     assert args[9] == VLLM_KEY
     assert tok not in map(str, args)
+
+
+def test_query_length_is_validated_against_the_llm(client, signer, wired, vllm_key):
+    assert client.post(CHAT[1], json=BODY, headers=_bearer(_token(signer, "chat:read"))).status_code == 200
+    assert wired.validate.call_args.args[1:] == ("http://llm", VLLM_KEY)
 
 
 def test_no_vllm_key_configured_sends_none(client, signer, wired, monkeypatch):

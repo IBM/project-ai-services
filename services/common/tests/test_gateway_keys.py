@@ -65,6 +65,27 @@ class TestTokenize:
         assert session.post.call_args.args[0] == "http://gw:4000/tokenize/emb-id"
         assert session.post.call_args.kwargs["headers"]["Authorization"] == "Bearer sk-emb"
 
+    def test_llm_query_validation_tokenizes_with_the_llm_key_and_endpoint(self, session, monkeypatch):
+        from common.validation_utils import validate_query_length
+
+        _use(monkeypatch, settings.llm, "sk-llm", "http://gw:4000/tokenize/llm-id")
+        _use(monkeypatch, settings.embedding, "sk-emb", "http://gw:4000/tokenize/emb-id")
+
+        validate_query_length("q", "http://model:8000", 100, model_config=settings.llm, api_key="sk-llm")
+
+        assert session.post.call_args.args[0] == "http://gw:4000/tokenize/llm-id"
+        assert session.post.call_args.kwargs["headers"]["Authorization"] == "Bearer sk-llm"
+
+    def test_query_validation_fails_open_when_tokenization_fails(self, monkeypatch):
+        from common import validation_utils
+
+        monkeypatch.setattr(validation_utils, "tokenize_with_llm", MagicMock(side_effect=RuntimeError("boom")))
+
+        assert validation_utils.validate_query_length("q", "http://model:8000", 100) == (True, None)
+        assert validation_utils.validate_query_length(
+            "q", "http://model:8000", 100, model_config=settings.llm, api_key="sk-llm"
+        ) == (True, None)
+
 
 def test_embeddings_send_the_embedding_key(session, monkeypatch):
     _use(monkeypatch, settings.embedding, "sk-emb")

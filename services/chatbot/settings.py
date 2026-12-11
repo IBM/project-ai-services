@@ -489,7 +489,7 @@ class RAGConfig(BaseSettings):
     max_query_token_length: int = Field(
         default=512,
         gt=0,
-        description="Maximum token length for user queries",
+        description="Maximum token length for user queries, measured with the LLM tokenizer",
     )
 
     history_token_budget: int = Field(
