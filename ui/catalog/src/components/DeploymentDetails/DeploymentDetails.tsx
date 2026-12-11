@@ -361,7 +361,7 @@ const DeploymentDetails = ({
                       {workerInfo.name && (
                         <div className={styles.workerInfoField}>
                           <span className={styles.workerInfoLabel}>
-                            Worker resource
+                            Location
                           </span>
                           <span className={styles.workerInfoValue}>
                             {workerInfo.name}

@@ -344,7 +344,6 @@ export const ModelsDeployFlow = ({
           disabledRuntimes={disabledRuntimes}
           locationLabel="Location"
           locationTooltip="The host and partition or namespace where this deployment will run."
-          showLocationHeading={false}
           remoteSection={
             isRemote ? (
               <RemoteModelConfig

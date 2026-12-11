@@ -52,7 +52,7 @@ export const HEADERS: DataTableHeader[] = [
   { header: "Type", key: "componentType" },
   { header: "Model", key: "model" },
   { header: "Backend", key: "backend" },
-  { header: "Deployment location", key: "workerResource" },
+  { header: "Location", key: "workerResource" },
   { header: "Created on", key: "createdAt" },
   { header: "Services", key: "servicesCount" },
   { header: "Messages", key: "messages" },

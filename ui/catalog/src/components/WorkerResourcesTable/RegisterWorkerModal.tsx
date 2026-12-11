@@ -55,7 +55,7 @@ const RegisterWorkerModal = ({
     <Modal
       open={isOpen}
       size="sm"
-      modalHeading="Register worker resource"
+      modalHeading="Register location"
       passiveModal
       preventCloseOnClickOutside
       className={styles.registerModal}
@@ -65,21 +65,21 @@ const RegisterWorkerModal = ({
     >
       <div className={styles.modalBody}>
         <p className={styles.description}>
-          Registering a worker resource requires a one-time bootstrap token.
-          Generate the token, then run the provided command on the partition,
-          virtual machine, or cluster you want to register. Once registered, the
-          worker resource will appear in the Workers list and be ready to run
+          Registering a location requires a one-time bootstrap token. Generate
+          the token, then run the provided command on the partition, virtual
+          machine, or cluster you want to register. Once registered, the
+          location will appear in the Locations list and be ready to run
           services.
         </p>
 
         <TextInput
           id="register-worker-name"
-          labelText="Worker resource name"
+          labelText="Location name"
           value={workerName}
           disabled={isLoading}
           readOnly={isSuccess}
           invalid={phase === "invalid"}
-          invalidText="Enter a valid worker resource name"
+          invalidText="Enter a valid location name"
           onChange={(e) => onWorkerNameChange(e.target.value)}
           className={styles.textInput}
         />
@@ -87,7 +87,7 @@ const RegisterWorkerModal = ({
         {isError && (
           <InlineNotification
             kind="error"
-            title="Failed to register worker resource."
+            title="Failed to register location."
             subtitle={errorMessage}
             lowContrast
             hideCloseButton

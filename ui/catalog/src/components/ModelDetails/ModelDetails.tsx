@@ -155,7 +155,7 @@ const ModelDetails = ({ modelId, modelName, onBack }: ModelDetailsProps) => {
                 value={detail.component_type.name || detail.component_type.id}
               />
               <DetailRow
-                label="Worker resource"
+                label="Location"
                 value={detail.worker?.name ?? PLACEHOLDER}
               />
               <DetailRow label="Deployment type" value={deploymentType} />
