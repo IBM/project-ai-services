@@ -119,17 +119,14 @@ model_server_url = "http://localhost:{}".format(model_server_port)
 
 # Environment shared by every process that uses services/common (same variables as the
 # podman pod templates in ai-services/assets/services/chat/podman/templates).
+# The embedding and reranker settings are not here: only the processes that call those models
+# add them (rag_emb_env, rag_reranker_env). The chatbot reaches them through the similarity service.
 rag_env = """
     export PYTHONPATH="$(pwd)/services"
     export LLM_ENDPOINT="{ms}/llm"
     export LLM_MODEL="{llm_model}"
     export LLM_MAX_MODEL_LEN="26208"
     export LLM_MAX_BATCH_SIZE="32"
-    export EMB_ENDPOINT="{ms}/emb"
-    export EMB_MODEL="ibm-granite/granite-embedding-278m-multilingual"
-    export EMB_MAX_MODEL_LEN="512"
-    export RERANKER_ENDPOINT="{ms}/rerank"
-    export RERANKER_MODEL="BAAI/bge-reranker-v2-m3"
     export OPENSEARCH_HOST="localhost"
     export OPENSEARCH_PORT="{os_port}"
     export OPENSEARCH_DB_PREFIX="RAG_DB"
@@ -150,6 +147,19 @@ rag_env = """
     os_pass=opensearch_pass,
     sim_port=rag_similarity_port,
 )
+
+# Embedding model: used by similarity (query embedding), digitize (chunk sizing and embedding) and ingest.
+rag_emb_env = """
+    export EMB_ENDPOINT="{ms}/emb"
+    export EMB_MODEL="ibm-granite/granite-embedding-278m-multilingual"
+    export EMB_MAX_MODEL_LEN="512"
+""".format(ms=model_server_url)
+
+# Reranker model: used by similarity only.
+rag_reranker_env = """
+    export RERANKER_ENDPOINT="{ms}/rerank"
+    export RERANKER_MODEL="BAAI/bge-reranker-v2-m3"
+""".format(ms=model_server_url)
 
 # -----------------------------------------------------------------------------
 # Quick links
@@ -268,7 +278,7 @@ local_resource(
         exec ../{venv}/bin/python -m uvicorn similarity.app:app \
             --host 0.0.0.0 --port {port} --reload \
             --reload-dir similarity --reload-dir common
-    """.format(env=rag_env, port=rag_similarity_port, venv=rag_venv),
+    """.format(env=rag_env + rag_emb_env + rag_reranker_env, port=rag_similarity_port, venv=rag_venv),
     resource_deps=["rag-opensearch", "rag-model-server"],
     labels=["rag", "backend"],
     links=[link("http://localhost:{}".format(rag_similarity_port), "Similarity API (Swagger)")],
@@ -333,7 +343,7 @@ local_resource(
 # -----------------------------------------------------------------------------
 # Environment of the digitize API (same variables as templates/digitize.yaml.tmpl).
 # The cache directory (staging + digitized output) lives in hack/tilt/.data and is removed on `tilt down`.
-digitize_env = rag_env + """
+digitize_env = rag_env + rag_emb_env + """
     export POSTGRES_HOST="localhost"
     export POSTGRES_PORT="{db_port}"
     export POSTGRES_DB="digitize_metadata"
@@ -438,7 +448,7 @@ local_resource(
         set -e
         {env}
         exec {venv}/bin/python hack/tilt/ingest.py "{docs}"
-    """.format(env=rag_env, venv=rag_venv, docs=rag_docs_dir or "hack/tilt/sample-docs"),
+    """.format(env=rag_env + rag_emb_env, venv=rag_venv, docs=rag_docs_dir or "hack/tilt/sample-docs"),
     resource_deps=["rag-opensearch", "rag-model-server"],
     trigger_mode=TRIGGER_MODE_MANUAL,
     auto_init=False,

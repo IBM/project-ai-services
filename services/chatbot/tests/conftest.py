@@ -60,19 +60,10 @@ def mock_vectorstore():
 def mock_model_dicts():
     """Mock model endpoint dictionaries."""
     return {
-        'emb_model_dict': {
-            'emb_model': 'test-embedding-model',
-            'emb_endpoint': 'http://localhost:8001',
-            'max_model_len': 512
-        },
         'llm_model_dict': {
             'llm_model': 'test-llm-model',
             'llm_endpoint': 'http://localhost:8002'
         },
-        'reranker_model_dict': {
-            'reranker_model': 'test-reranker-model',
-            'reranker_endpoint': 'http://localhost:8003'
-        }
     }
 
 
@@ -284,9 +275,7 @@ def test_client(monkeypatch, mock_settings, mock_vectorstore, mock_model_dicts, 
     monkeypatch.setattr("chatbot.app.vectorstore", mock_vectorstore)
     
     # Patch model dictionaries
-    monkeypatch.setattr("chatbot.app.emb_model_dict", mock_model_dicts['emb_model_dict'])
     monkeypatch.setattr("chatbot.app.llm_model_dict", mock_model_dicts['llm_model_dict'])
-    monkeypatch.setattr("chatbot.app.reranker_model_dict", mock_model_dicts['reranker_model_dict'])
     
     # Import app after patching
     from chatbot.app import app

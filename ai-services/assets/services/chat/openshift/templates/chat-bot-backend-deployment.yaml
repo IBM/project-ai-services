@@ -39,19 +39,6 @@ spec:
             - "--http"
             - "httptools"
           env:
-            - name: EMB_ENDPOINT
-              value: "http://{{ .Values.embedding.host }}:{{ .Values.embedding.port }}{{ .Values.embedding.path }}"
-            - name: EMB_TOKENIZE_ENDPOINT
-              value: "{{ .Values.embedding.tokenize_endpoint }}"
-            - name: EMB_API_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: "chat-bot-embedding-secret-key"
-                  key: key
-            - name: EMB_MODEL
-              value: {{ .Values.embedding.model | quote }}
-            - name: EMB_MAX_MODEL_LEN
-              value: {{ .Values.embedding.maxModelLen | quote }}
             - name: LLM_ENDPOINT
               value: "http://{{ .Values.llm.host }}:{{ .Values.llm.port }}{{ .Values.llm.path }}"
             - name: LLM_TOKENIZE_ENDPOINT

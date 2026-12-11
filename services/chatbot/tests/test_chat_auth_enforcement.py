@@ -60,7 +60,6 @@ def vllm_key(monkeypatch):
 def wired(monkeypatch, sample_documents):
     """Everything a completion needs, with the vLLM calls mocked so their arguments can be read."""
     monkeypatch.setattr(chat_app, "vectorstore", Mock())
-    monkeypatch.setattr(chat_app, "emb_model_dict", {"emb_model": "m", "emb_endpoint": "http://e", "max_model_len": 512})
     monkeypatch.setattr(chat_app, "llm_model_dict", {"llm_model": "m", "llm_endpoint": "http://llm"})
     validate = Mock(return_value=(True, None))
     monkeypatch.setattr(chat_app, "validate_query_length", validate)
