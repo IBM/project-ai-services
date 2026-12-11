@@ -69,15 +69,15 @@ func SetPSTableHeaders(printer *utils.Printer, resourceHeader string, outputWide
 	printer.SetCollapseIndices(PSColResourceName, PSColWorker, PSColRuntime)
 }
 
-// WithModelName inserts the MODEL NAME cell right after POD NAME in an application PS header or row.
-func WithModelName(cells []string, modelName string, outputWide bool) []string {
-	return slices.Insert(cells, slices.Index(psTableHeaders("", outputWide), "POD NAME")+1, modelName)
+// WithInstanceName inserts the INSTANCE NAME cell right after POD NAME in an application PS header or row.
+func WithInstanceName(cells []string, instanceName string, outputWide bool) []string {
+	return slices.Insert(cells, slices.Index(psTableHeaders("", outputWide), "POD NAME")+1, instanceName)
 }
 
 // SetApplicationPSTableHeaders sets the headers of the application PS table: the common PS columns
-// plus MODEL NAME after POD NAME, filled only for models.
+// plus INSTANCE NAME after POD NAME, filled for component pods (models, opensearch, ...).
 func SetApplicationPSTableHeaders(printer *utils.Printer, outputWide bool) {
-	printer.SetHeaders(WithModelName(psTableHeaders("APPLICATION NAME", outputWide), "MODEL NAME", outputWide)...)
+	printer.SetHeaders(WithInstanceName(psTableHeaders("APPLICATION NAME", outputWide), "INSTANCE NAME", outputWide)...)
 	printer.SetCollapseIndices(PSColResourceName, PSColWorker, PSColRuntime)
 }
 

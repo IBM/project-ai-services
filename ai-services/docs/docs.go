@@ -5769,15 +5769,15 @@ const docTemplate = `{
                 "healthy": {
                     "type": "boolean"
                 },
+                "instance_name": {
+                    "description": "InstanceName is the name of the component instance the pod belongs to (a model, opensearch, ...);\nempty for service pods.",
+                    "type": "string"
+                },
                 "labels": {
                     "type": "object",
                     "additionalProperties": {
                         "type": "string"
                     }
-                },
-                "model_name": {
-                    "description": "ModelName is the name of the model the pod belongs to; empty for pods that are not a model's.",
-                    "type": "string"
                 },
                 "namespace": {
                     "type": "string"

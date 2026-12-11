@@ -110,19 +110,19 @@ func renderApplicationPS(ctx context.Context, opts appTypes.ListOptions) error {
 		pods := append(psResp.Services, psResp.Components...)
 		// BuildPSRows returns one row per pod, in order, or a single placeholder row when there are none.
 		for i, row := range cliUtils.BuildPSRows(psResp.Name, psResp.WorkerName, psResp.Namespace, psResp.RuntimeType, "", pods, opts.OutputWide) {
-			modelName := "-"
-			if i < len(pods) && pods[i].ModelName != "" {
-				modelName = pods[i].ModelName
+			instanceName := "-"
+			if i < len(pods) && pods[i].InstanceName != "" {
+				instanceName = pods[i].InstanceName
 			}
 
-			printer.AppendRow(cliUtils.WithModelName(row, modelName, opts.OutputWide)...)
+			printer.AppendRow(cliUtils.WithInstanceName(row, instanceName, opts.OutputWide)...)
 		}
 
 		// Remote models (watsonx, remote vLLM) run outside the cluster, so they have no pod, worker,
 		// runtime or namespace: one row each with the model's name marked "(remote)" and its own status.
 		for _, m := range psResp.RemoteModels {
 			row := cliUtils.BuildEmptyPSRow(psResp.Name, "", "", "", m.Status, opts.OutputWide)
-			printer.AppendRow(cliUtils.WithModelName(row, m.Name+" (remote)", opts.OutputWide)...)
+			printer.AppendRow(cliUtils.WithInstanceName(row, m.Name+" (remote)", opts.OutputWide)...)
 		}
 	}
 
