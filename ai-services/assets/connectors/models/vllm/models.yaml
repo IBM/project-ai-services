@@ -61,8 +61,6 @@
           links:
             - label: "View Model Card & Evaluation Benchmarks"
               url: "https://huggingface.co/ibm-granite/granite-3.3-8b-instruct"
-            - label: "API Schema & Endpoint Documentation"
-              url: "https://cloud.ibm.com/apidocs/watsonx-ai#text-chat"
 
 - id: ibm-granite/granite-4.1-8b
   name: Granite 4.1 8B
@@ -135,8 +133,6 @@
           links:
             - label: "View Model Card & Evaluation Benchmarks"
               url: "https://huggingface.co/ibm-granite/granite-4.1-8b"
-            - label: "API Schema & Endpoint Documentation"
-              url: "https://cloud.ibm.com/apidocs/watsonx-ai#text-chat"
 
 - id: ibm-granite/granite-4.1-8b-fp8
   name: Granite 4.1 8B FP8
@@ -215,8 +211,6 @@
           links:
             - label: "View Model Card & Evaluation Benchmarks"
               url: "https://huggingface.co/ibm-granite/granite-4.1-8b-fp8"
-            - label: "API Schema & Endpoint Documentation"
-              url: "https://cloud.ibm.com/apidocs/watsonx-ai#text-chat"
 
 - id: mistralai/Mistral-Small-3.2-24B-Instruct-2506
   name: Mistral Small 3.2 24B Instruct 2506
@@ -271,8 +265,6 @@
           links:
             - label: "View Model Card & Evaluation Benchmarks"
               url: "https://huggingface.co/mistralai/Mistral-Small-3.2-24B-Instruct-2506"
-            - label: "API Schema & Endpoint Documentation"
-              url: "https://docs.mistral.ai/api/"
 
 - id: mistralai/Ministral-3-14B-Instruct-2512-BF16
   name: Ministral 3 14B Instruct 2512 BF16
@@ -328,8 +320,6 @@
           links:
             - label: "View Model Card & Evaluation Benchmarks"
               url: "https://huggingface.co/mistralai/Ministral-3-14B-Instruct-2512-BF16"
-            - label: "API Schema & Endpoint Documentation"
-              url: "https://docs.mistral.ai/api/"
 
 - id: BAAI/bge-reranker-v2-m3
   name: BGE Reranker v2 M3
@@ -455,5 +445,3 @@
           links:
             - label: "View Model Card & Evaluation Benchmarks"
               url: "https://huggingface.co/ibm-granite/granite-embedding-278m-multilingual"
-            - label: "API Schema & Endpoint Documentation"
-              url: "https://cloud.ibm.com/apidocs/watsonx-ai#text-embeddings"

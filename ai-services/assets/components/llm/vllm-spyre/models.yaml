@@ -61,8 +61,6 @@
           links:
             - label: "View Model Card & Evaluation Benchmarks"
               url: "https://huggingface.co/ibm-granite/granite-3.3-8b-instruct"
-            - label: "API Schema & Endpoint Documentation"
-              url: "https://cloud.ibm.com/apidocs/watsonx-ai#text-chat"
   default_profile: standard
   profiles:
     - standard
@@ -145,8 +143,6 @@
           links:
             - label: "View Model Card & Evaluation Benchmarks"
               url: "https://huggingface.co/ibm-granite/granite-4.1-8b-fp8"
-            - label: "API Schema & Endpoint Documentation"
-              url: "https://cloud.ibm.com/apidocs/watsonx-ai#text-chat"
   default_profile: standard
   profiles:
     - standard
@@ -205,8 +201,6 @@
           links:
             - label: "View Model Card & Evaluation Benchmarks"
               url: "https://huggingface.co/mistralai/Mistral-Small-3.2-24B-Instruct-2506"
-            - label: "API Schema & Endpoint Documentation"
-              url: "https://docs.mistral.ai/api/"
   default_profile: standard
   profiles:
     - standard
@@ -266,8 +260,6 @@
           links:
             - label: "View Model Card & Evaluation Benchmarks"
               url: "https://huggingface.co/mistralai/Ministral-3-14B-Instruct-2512-BF16"
-            - label: "API Schema & Endpoint Documentation"
-              url: "https://docs.mistral.ai/api/"
   default_profile: standard
   profiles:
     - standard
