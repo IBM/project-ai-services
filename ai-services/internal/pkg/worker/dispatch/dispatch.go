@@ -179,6 +179,7 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 	// ── Images ────────────────────────────────────────────────────────────────
 
 	case workerpb.CommandType_COMMAND_TYPE_LIST_IMAGES:
+		logger.DebugfCtx(ctx, "worker: listing images")
 		images, err := rt.ListImages(ctx)
 
 		return marshalOr(images, err)
@@ -189,7 +190,13 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 			return nil, fmt.Errorf("decode pull_image payload: %w", err)
 		}
 
-		return nil, rt.PullImage(ctx, req.Image)
+		logger.InfofCtx(ctx, "worker: pulling image %q", req.Image)
+
+		if err := rt.PullImage(ctx, req.Image); err != nil {
+			return nil, fmt.Errorf("pull image %q: %w", req.Image, err)
+		}
+
+		return nil, nil
 
 	// ── Pods ──────────────────────────────────────────────────────────────────
 
@@ -199,6 +206,7 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 			return nil, fmt.Errorf("decode list_pods payload: %w", err)
 		}
 		nrt := rtInNamespace(rt, req.Namespace)
+		logger.DebugfCtx(ctx, "worker: listing pods namespace=%q", req.Namespace)
 		pods, err := nrt.ListPods(ctx, req.Filters)
 
 		return marshalOr(pods, err)
@@ -208,6 +216,7 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 		if err := json.Unmarshal(p, &req); err != nil {
 			return nil, fmt.Errorf("decode create_pod payload: %w", err)
 		}
+		logger.InfofCtx(ctx, "worker: creating pod")
 		pods, err := rt.CreatePod(ctx, bytes.NewReader(req.Body), req.Opts)
 
 		return marshalOr(pods, err)
@@ -218,7 +227,13 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 			return nil, fmt.Errorf("decode delete_pod payload: %w", err)
 		}
 
-		return nil, rt.DeletePod(ctx, req.ID, req.Force)
+		logger.InfofCtx(ctx, "worker: deleting pod id=%q force=%v", req.ID, req.Force)
+
+		if err := rt.DeletePod(ctx, req.ID, req.Force); err != nil {
+			return nil, fmt.Errorf("delete pod %q: %w", req.ID, err)
+		}
+
+		return nil, nil
 
 	case workerpb.CommandType_COMMAND_TYPE_STOP_POD:
 		var req payload.NameOrID
@@ -227,7 +242,13 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 		}
 		nrt := rtInNamespace(rt, req.Namespace)
 
-		return nil, nrt.StopPod(ctx, req.NameOrID)
+		logger.InfofCtx(ctx, "worker: stopping pod %q namespace=%q", req.NameOrID, req.Namespace)
+
+		if err := nrt.StopPod(ctx, req.NameOrID); err != nil {
+			return nil, fmt.Errorf("stop pod %q: %w", req.NameOrID, err)
+		}
+
+		return nil, nil
 
 	case workerpb.CommandType_COMMAND_TYPE_START_POD:
 		var req payload.NameOrID
@@ -236,7 +257,13 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 		}
 		nrt := rtInNamespace(rt, req.Namespace)
 
-		return nil, nrt.StartPod(ctx, req.NameOrID)
+		logger.InfofCtx(ctx, "worker: starting pod %q namespace=%q", req.NameOrID, req.Namespace)
+
+		if err := nrt.StartPod(ctx, req.NameOrID); err != nil {
+			return nil, fmt.Errorf("start pod %q: %w", req.NameOrID, err)
+		}
+
+		return nil, nil
 
 	case workerpb.CommandType_COMMAND_TYPE_INSPECT_POD:
 		var req payload.NameOrID
@@ -244,6 +271,7 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 			return nil, fmt.Errorf("decode inspect_pod payload: %w", err)
 		}
 		nrt := rtInNamespace(rt, req.Namespace)
+		logger.DebugfCtx(ctx, "worker: inspecting pod %q namespace=%q", req.NameOrID, req.Namespace)
 		pod, err := nrt.InspectPod(ctx, req.NameOrID)
 
 		return marshalOr(pod, err)
@@ -254,6 +282,7 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 			return nil, fmt.Errorf("decode pod_exists payload: %w", err)
 		}
 		nrt := rtInNamespace(rt, req.Namespace)
+		logger.DebugfCtx(ctx, "worker: checking pod existence %q namespace=%q", req.NameOrID, req.Namespace)
 		exists, err := nrt.PodExists(ctx, req.NameOrID)
 
 		return marshalOr(exists, err)
@@ -265,6 +294,7 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 		}
 		nrt := rtInNamespace(rt, req.Namespace)
 
+		logger.DebugfCtx(ctx, "worker: fetching logs for pod %q namespace=%q", req.NameOrID, req.Namespace)
 		logsLines, err := nrt.PodLogs(ctx, req.NameOrID, false)
 
 		return marshalOr(logsLines, err)
@@ -275,6 +305,7 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 			return nil, fmt.Errorf("decode get_pod_resources payload: %w", err)
 		}
 		nrt := rtInNamespace(rt, req.Namespace)
+		logger.DebugfCtx(ctx, "worker: getting resources for pod %q namespace=%q", req.NameOrID, req.Namespace)
 		pr, err := nrt.GetPodResources(ctx, req.NameOrID)
 
 		return marshalOr(pr, err)
@@ -287,6 +318,7 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 			return nil, fmt.Errorf("decode list_secrets payload: %w", err)
 		}
 		nrt := rtInNamespace(rt, req.Namespace)
+		logger.DebugfCtx(ctx, "worker: listing secrets namespace=%q", req.Namespace)
 		names, err := nrt.ListSecrets(ctx, req.Filters)
 
 		return marshalOr(names, err)
@@ -298,7 +330,13 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 		}
 		nrt := rtInNamespace(rt, req.Namespace)
 
-		return nil, nrt.DeleteSecret(ctx, req.Name)
+		logger.InfofCtx(ctx, "worker: deleting secret %q namespace=%q", req.Name, req.Namespace)
+
+		if err := nrt.DeleteSecret(ctx, req.Name); err != nil {
+			return nil, fmt.Errorf("delete secret %q: %w", req.Name, err)
+		}
+
+		return nil, nil
 
 	case workerpb.CommandType_COMMAND_TYPE_SECRET_EXISTS:
 		var req payload.NameOrID
@@ -306,6 +344,7 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 			return nil, fmt.Errorf("decode secret_exists payload: %w", err)
 		}
 		nrt := rtInNamespace(rt, req.Namespace)
+		logger.DebugfCtx(ctx, "worker: checking secret existence %q namespace=%q", req.NameOrID, req.Namespace)
 		exists, err := nrt.SecretExists(ctx, req.NameOrID)
 
 		return marshalOr(exists, err)
@@ -319,7 +358,13 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 		}
 		nrt := rtInNamespace(rt, req.Namespace)
 
-		return nil, nrt.DeleteVolume(ctx, req.Name)
+		logger.InfofCtx(ctx, "worker: deleting volume %q namespace=%q", req.Name, req.Namespace)
+
+		if err := nrt.DeleteVolume(ctx, req.Name); err != nil {
+			return nil, fmt.Errorf("delete volume %q: %w", req.Name, err)
+		}
+
+		return nil, nil
 
 	case workerpb.CommandType_COMMAND_TYPE_VOLUME_EXISTS:
 		var req payload.NameOrID
@@ -327,6 +372,7 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 			return nil, fmt.Errorf("decode volume_exists payload: %w", err)
 		}
 		nrt := rtInNamespace(rt, req.Namespace)
+		logger.DebugfCtx(ctx, "worker: checking volume existence %q namespace=%q", req.NameOrID, req.Namespace)
 		exists, err := nrt.VolumeExists(ctx, req.NameOrID)
 
 		return marshalOr(exists, err)
@@ -339,6 +385,7 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 			return nil, fmt.Errorf("decode inspect_container payload: %w", err)
 		}
 		nrt := rtInNamespace(rt, req.Namespace)
+		logger.DebugfCtx(ctx, "worker: inspecting container %q namespace=%q", req.NameOrID, req.Namespace)
 		c, err := nrt.InspectContainer(ctx, req.NameOrID)
 
 		return marshalOr(c, err)
@@ -349,6 +396,7 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 			return nil, fmt.Errorf("decode container_exists payload: %w", err)
 		}
 		nrt := rtInNamespace(rt, req.Namespace)
+		logger.DebugfCtx(ctx, "worker: checking container existence %q namespace=%q", req.NameOrID, req.Namespace)
 		exists, err := nrt.ContainerExists(ctx, req.NameOrID)
 
 		return marshalOr(exists, err)
@@ -360,6 +408,8 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 		}
 		nrt := rtInNamespace(rt, req.Namespace)
 
+		logger.DebugfCtx(ctx, "worker: fetching logs for container %q namespace=%q", req.NameOrID, req.Namespace)
+
 		return nil, nrt.ContainerLogs(ctx, req.NameOrID)
 
 	case workerpb.CommandType_COMMAND_TYPE_EXEC_IN_CONTAINER:
@@ -368,6 +418,10 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 			return nil, fmt.Errorf("decode exec_in_container payload: %w", err)
 		}
 		nrt := rtInNamespace(rt, req.Namespace)
+
+		logger.InfofCtx(ctx, "worker: exec in container %q pod=%q namespace=%q command=%v",
+			req.ContainerName, req.PodName, req.Namespace, req.Command)
+
 		out, err := nrt.ExecInContainerWithCmd(ctx, req.PodName, req.ContainerName, req.Command)
 
 		return marshalOr(out, err)
@@ -378,10 +432,14 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 			return nil, fmt.Errorf("decode download_model payload: %w", err)
 		}
 
+		logger.InfofCtx(ctx, "worker: starting model download for %q", req.Model)
+
 		containerID, err := helpers.StartModelDownloadContainer(ctx, req.Model, utils.GetModelsPath())
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("start model download for %q: %w", req.Model, err)
 		}
+
+		logger.InfofCtx(ctx, "worker: model download container started id=%q model=%q", containerID, req.Model)
 
 		// Return the container ID so the control plane can check completion via
 		// COMMAND_TYPE_CHECK_MODEL_DOWNLOAD.
@@ -394,14 +452,23 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 		}
 
 		if req.Abort {
-			return nil, helpers.AbortModelDownload(req.ContainerID)
+			logger.InfofCtx(ctx, "worker: aborting model download container=%q", req.ContainerID)
+
+			if err := helpers.AbortModelDownload(req.ContainerID); err != nil {
+				return nil, fmt.Errorf("abort model download container=%q: %w", req.ContainerID, err)
+			}
+
+			return nil, nil
 		}
 
 		// Reply immediately: true once the container has exited successfully, false while
 		// it is still running, an error if it failed. The control plane owns the polling loop.
 		done, err := helpers.PollModelDownload(req.ContainerID)
+		if err != nil {
+			return nil, fmt.Errorf("poll model download container=%q: %w", req.ContainerID, err)
+		}
 
-		return marshalOr(done, err)
+		return marshalOr(done, nil)
 
 	// ── Caddy proxy management ────────────────────────────────────────────────
 
@@ -414,6 +481,8 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 		if err := json.Unmarshal(p, &req); err != nil {
 			return nil, fmt.Errorf("decode proxy_route payload: %w", err)
 		}
+
+		logger.InfofCtx(ctx, "worker: managing proxy route op=%v id=%q upstream=%q", req.Op, req.ID, req.Upstream)
 
 		route, err := pr.ManageProxyRoute(ctx, req.Op, payload.Route{
 			ID:                     req.ID,
@@ -429,8 +498,11 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 			TrustedCACertPath:      req.TrustedCACertPath,
 			ServerName:             req.ServerName,
 		})
+		if err != nil {
+			return nil, fmt.Errorf("proxy route op=%v id=%q: %w", req.Op, req.ID, err)
+		}
 
-		return marshalOr(route, err)
+		return marshalOr(route, nil)
 
 	// ── HTTP proxy tunnel ──────────────────────────────────────────────────────
 
@@ -439,9 +511,12 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 		if err := json.Unmarshal(p, &req); err != nil {
 			return nil, fmt.Errorf("decode http_proxy payload: %w", err)
 		}
+
+		logger.DebugfCtx(ctx, "worker: http proxy %s %q", req.Method, req.TargetURL)
+
 		result, err := httpproxy.Exec(ctx, req.Method, req.TargetURL, req.Headers, req.Body)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("http proxy %s %q: %w", req.Method, req.TargetURL, err)
 		}
 
 		return marshalOr(*result, nil)
@@ -454,6 +529,7 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 			return nil, fmt.Errorf("decode list_routes payload: %w", err)
 		}
 		nrt := rtInNamespace(rt, req.Namespace)
+		logger.DebugfCtx(ctx, "worker: listing routes namespace=%q", req.Namespace)
 		routes, err := nrt.ListRoutes(ctx, req.LabelSelector)
 
 		return marshalOr(routes, err)
@@ -467,7 +543,13 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 		}
 		nrt := rtInNamespace(rt, req.Namespace)
 
-		return nil, nrt.DeletePVCs(ctx, req.Name)
+		logger.InfofCtx(ctx, "worker: deleting PVCs for %q namespace=%q", req.Name, req.Namespace)
+
+		if err := nrt.DeletePVCs(ctx, req.Name); err != nil {
+			return nil, fmt.Errorf("delete PVCs for %q: %w", req.Name, err)
+		}
+
+		return nil, nil
 
 	case workerpb.CommandType_COMMAND_TYPE_DELETE_SECRETS:
 		var req payload.Name
@@ -476,19 +558,28 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 		}
 		nrt := rtInNamespace(rt, req.Namespace)
 
-		return nil, nrt.DeleteSecrets(ctx, req.Name)
+		logger.InfofCtx(ctx, "worker: deleting secrets for %q namespace=%q", req.Name, req.Namespace)
+
+		if err := nrt.DeleteSecrets(ctx, req.Name); err != nil {
+			return nil, fmt.Errorf("delete secrets for %q: %w", req.Name, err)
+		}
+
+		return nil, nil
 
 	case workerpb.CommandType_COMMAND_TYPE_GET_SYSTEM_INFO:
+		logger.DebugfCtx(ctx, "worker: getting system info")
 		info, err := rt.GetSystemInfo(ctx)
 
 		return marshalOr(info, err)
 
 	case workerpb.CommandType_COMMAND_TYPE_FIND_FREE_SPYRE_CARDS:
+		logger.DebugfCtx(ctx, "worker: finding free Spyre cards")
 		cards, err := helpers.FindFreeSpyreCards(ctx)
 
 		return marshalOr(cards, err)
 
 	case workerpb.CommandType_COMMAND_TYPE_FIND_FREE_AMD_GPU_DEVICES:
+		logger.DebugfCtx(ctx, "worker: finding free AMD GPU devices")
 		devices, err := helpers.FindFreeAMDGPUDevices(ctx)
 
 		return marshalOr(devices, err)
@@ -517,7 +608,14 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 			return nil, fmt.Errorf("helm install: reconstruct chart for release %q: %w", req.Release, err)
 		}
 
-		return nil, helmutil.InstallOrUpgrade(ctx, req.Release, req.Namespace, chart, req.Values, req.TemplateID, timeout)
+		logger.InfofCtx(ctx, "worker: helm install/upgrade release=%q namespace=%q timeout=%s",
+			req.Release, req.Namespace, timeout)
+
+		if err := helmutil.InstallOrUpgrade(ctx, req.Release, req.Namespace, chart, req.Values, req.TemplateID, timeout); err != nil {
+			return nil, fmt.Errorf("helm install/upgrade release=%q namespace=%q: %w", req.Release, req.Namespace, err)
+		}
+
+		return nil, nil
 
 	case workerpb.CommandType_COMMAND_TYPE_HELM_UNINSTALL:
 		var req payload.HelmRelease
@@ -525,7 +623,13 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 			return nil, fmt.Errorf("helm uninstall: decode payload: %w", err)
 		}
 
-		return nil, helmutil.UninstallRelease(ctx, req.Release, req.Namespace)
+		logger.InfofCtx(ctx, "worker: helm uninstall release=%q namespace=%q", req.Release, req.Namespace)
+
+		if err := helmutil.UninstallRelease(ctx, req.Release, req.Namespace); err != nil {
+			return nil, fmt.Errorf("helm uninstall release=%q namespace=%q: %w", req.Release, req.Namespace, err)
+		}
+
+		return nil, nil
 
 	case workerpb.CommandType_COMMAND_TYPE_HELM_GET_MANIFEST:
 		var req payload.HelmRelease
@@ -533,9 +637,11 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 			return nil, fmt.Errorf("helm_get_manifest: decode payload: %w", err)
 		}
 
+		logger.DebugfCtx(ctx, "worker: helm get manifest release=%q namespace=%q", req.Release, req.Namespace)
+
 		manifest, err := helmutil.GetReleaseManifest(req.Namespace, req.Release)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("helm get manifest release=%q namespace=%q: %w", req.Release, req.Namespace, err)
 		}
 
 		return marshalOr(payload.HelmManifest{Manifest: manifest}, nil)
@@ -564,6 +670,9 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 			filters["name"] = []string{req.Name}
 		}
 
+		logger.DebugfCtx(ctx, "worker: list CRD group=%q version=%q kind=%q namespace=%q",
+			req.Group, req.Version, req.Kind, req.Namespace)
+
 		resources, err := scoped.ListCRD(ctx, list, filters)
 		if err != nil {
 			return nil, err
@@ -582,7 +691,13 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 			return nil, fmt.Errorf("delete_namespace: decode payload: %w", err)
 		}
 
-		return nil, rt.DeleteNamespace(ctx, req.Name)
+		logger.InfofCtx(ctx, "worker: deleting namespace %q", req.Name)
+
+		if err := rt.DeleteNamespace(ctx, req.Name); err != nil {
+			return nil, fmt.Errorf("delete namespace %q: %w", req.Name, err)
+		}
+
+		return nil, nil
 
 	case workerpb.CommandType_COMMAND_TYPE_CREATE_SECRET:
 		var req payload.CreateSecret
@@ -592,7 +707,13 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 
 		nrt := rtInNamespace(rt, req.Namespace)
 
-		return nil, nrt.CreateSecret(ctx, req.Name, req.Data, req.Labels)
+		logger.InfofCtx(ctx, "worker: creating secret %q namespace=%q", req.Name, req.Namespace)
+
+		if err := nrt.CreateSecret(ctx, req.Name, req.Data, req.Labels); err != nil {
+			return nil, fmt.Errorf("create secret %q namespace=%q: %w", req.Name, req.Namespace, err)
+		}
+
+		return nil, nil
 
 	case workerpb.CommandType_COMMAND_TYPE_UPDATE_SECRET:
 		var req payload.UpdateSecret
@@ -602,7 +723,14 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 
 		nrt := rtInNamespace(rt, req.Namespace)
 
-		return nil, nrt.UpdateSecret(ctx, req.Name, req.DeploymentName, req.Data)
+		logger.InfofCtx(ctx, "worker: updating secret %q namespace=%q deployment=%q",
+			req.Name, req.Namespace, req.DeploymentName)
+
+		if err := nrt.UpdateSecret(ctx, req.Name, req.DeploymentName, req.Data); err != nil {
+			return nil, fmt.Errorf("update secret %q namespace=%q: %w", req.Name, req.Namespace, err)
+		}
+
+		return nil, nil
 
 	default:
 		return nil, fmt.Errorf("unsupported command type: %s", cmd.GetType())

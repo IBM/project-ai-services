@@ -45,8 +45,60 @@ func Unprocessable(format string, args ...any) *ValidationError {
 	return newError(http.StatusUnprocessableEntity, format, args...)
 }
 
+// SanitizeLiteLLMError trims raw HTTP response bodies from LiteLLM management API errors
+// (RegisterModel, DeregisterModel, DeleteKeysByAlias, etc.) into a short human-readable message.
+//
+// Two patterns are sanitized:
+//
+//  1. Go client HTTP status errors: "litellm <endpoint> returned status <N>: <body>"
+//     The body can be a large JSON blob — it must never reach the DB or the API consumer.
+//     These are condensed to "LiteLLM gateway error on <endpoint> (status <N>)".
+//
+//  2. LiteLLM Python exception prefixes: "litellm.<ClassName>: <message>"
+//     These are run through SanitizeProbeError which maps them to short, user-friendly strings.
+//
+// All other errors — Go-side wrapper text that happens to mention "litellm" in the message
+// (e.g. "failed to deregister litellm model"), pod deletion failures, panics — are returned
+// verbatim so their messages are not obscured.
+func SanitizeLiteLLMError(err error) string {
+	if err == nil {
+		return ""
+	}
+
+	raw := err.Error()
+
+	// Pattern 1: "litellm <endpoint> returned status <N>: <body>"
+	// The Go client uses this format exclusively for HTTP non-2xx responses.
+	if idx := strings.Index(raw, " returned status "); idx != -1 {
+		afterStatus := raw[idx+len(" returned status "):]
+		statusCode := afterStatus
+		if colonIdx := strings.Index(afterStatus, ":"); colonIdx != -1 {
+			statusCode = strings.TrimSpace(afterStatus[:colonIdx])
+		}
+		// Extract the endpoint path, stripping any outer wrapping context ("failed to ...: litellm /path").
+		prefix := raw[:idx]
+		if lastColon := strings.LastIndex(prefix, ": "); lastColon != -1 {
+			prefix = strings.TrimSpace(prefix[lastColon+2:])
+		}
+		prefix = strings.TrimPrefix(prefix, "litellm ")
+		return fmt.Sprintf("LiteLLM gateway error on %s (status %s)", prefix, statusCode)
+	}
+
+	// Pattern 2: LiteLLM Python exception — "litellm.<ClassName>: <message>"
+	if strings.Contains(raw, "litellm.") {
+		return SanitizeProbeError(raw)
+	}
+
+	// Not a sanitizable LiteLLM error — return verbatim.
+	return raw
+}
+
 // SanitizeProbeError trims raw technical stack traces, connection internals,
 // or JSON responses from a LiteLLM health probe into a short, human-readable message for the UI.
+//
+// Error strings are matched against the exact class name prefixes LiteLLM v1.108.26 uses in
+// every exception's __str__ (e.g. "litellm.ServiceUnavailableError: ...") plus the
+// network-level strings that aiohttp / httpx surface for connection failures.
 func SanitizeProbeError(raw string) string {
 	if raw == "" {
 		return ""
@@ -54,20 +106,38 @@ func SanitizeProbeError(raw string) string {
 
 	raw = extractJSONEndpointError(raw)
 
-	if isConnectionRefused(raw) {
-		return "Pod does not exist or connection refused"
+	if isConnectionRefused(raw) || isServiceUnavailable(raw) || isBadGateway(raw) {
+		return "Service is not reachable"
 	}
 
 	if isTimeout(raw) {
 		return "Connection to model endpoint timed out"
 	}
 
+	if isRateLimit(raw) {
+		return "Model endpoint is rate limited"
+	}
+
 	if isAuthFailure(raw) {
 		return "Authentication failed: invalid API credentials"
 	}
 
+	if isNotFound(raw) {
+		return "Model not found on endpoint"
+	}
+
+	if isInternalServerError(raw) {
+		return "Model endpoint returned an internal error"
+	}
+
 	if tbIdx := strings.Index(raw, "\n"); tbIdx != -1 {
 		raw = raw[:tbIdx]
+	}
+
+	// Strip the "litellm.<ClassName>: " prefix so the message shown to users
+	// starts with the actual error text, not the Python class path.
+	if idx := strings.Index(raw, ": "); idx != -1 && strings.HasPrefix(raw, "litellm.") {
+		raw = raw[idx+2:]
 	}
 
 	return fmt.Sprintf("Health probe failed: %s", strings.TrimSpace(raw))
@@ -87,23 +157,63 @@ func extractJSONEndpointError(raw string) string {
 	return raw
 }
 
+// isConnectionRefused matches aiohttp / httpx connection-refused strings.
 func isConnectionRefused(msg string) bool {
-	return strings.Contains(msg, "ConnectionRefused") ||
+	return strings.Contains(msg, "litellm.APIConnectionError") ||
+		strings.Contains(msg, "ConnectionRefused") ||
 		strings.Contains(msg, "connection refused") ||
 		strings.Contains(msg, "Cannot connect to host") ||
 		strings.Contains(msg, "Connect call failed")
 }
 
-func isTimeout(msg string) bool {
-	return strings.Contains(msg, "context deadline exceeded") ||
-		strings.Contains(msg, "Client.Timeout exceeded") ||
-		strings.Contains(msg, "timed out") ||
-		strings.Contains(msg, "Timeout")
+// isServiceUnavailable matches litellm.ServiceUnavailableError (status 503)
+// and the timeout sentinel litellm returns when the health check deadline fires.
+func isServiceUnavailable(msg string) bool {
+	return strings.Contains(msg, "litellm.ServiceUnavailableError") ||
+		strings.Contains(msg, "503") ||
+		strings.Contains(msg, "Service Unavailable")
 }
 
+// isBadGateway matches litellm.BadGatewayError (status 502).
+func isBadGateway(msg string) bool {
+	return strings.Contains(msg, "litellm.BadGatewayError") ||
+		strings.Contains(msg, "502") ||
+		strings.Contains(msg, "Bad Gateway")
+}
+
+// isTimeout matches litellm.Timeout (status 408) and the dict sentinel
+// {"error": "Timeout exceeded"} returned by run_with_timeout in health_check.py.
+func isTimeout(msg string) bool {
+	return strings.Contains(msg, "litellm.Timeout") ||
+		strings.Contains(msg, "Timeout exceeded") ||
+		strings.Contains(msg, "context deadline exceeded") ||
+		strings.Contains(msg, "Client.Timeout exceeded") ||
+		strings.Contains(msg, "timed out")
+}
+
+// isRateLimit matches litellm.RateLimitError (status 429).
+func isRateLimit(msg string) bool {
+	return strings.Contains(msg, "litellm.RateLimitError") ||
+		strings.Contains(msg, "429") ||
+		strings.Contains(msg, "RateLimitError")
+}
+
+// isAuthFailure matches litellm.AuthenticationError (status 401).
 func isAuthFailure(msg string) bool {
-	return strings.Contains(msg, "invalid api key") ||
-		strings.Contains(msg, "AuthenticationError") ||
+	return strings.Contains(msg, "litellm.AuthenticationError") ||
+		strings.Contains(msg, "invalid api key") ||
 		strings.Contains(msg, "401") ||
 		strings.Contains(msg, "Unauthorized")
+}
+
+// isNotFound matches litellm.NotFoundError (status 404).
+func isNotFound(msg string) bool {
+	return strings.Contains(msg, "litellm.NotFoundError") ||
+		strings.Contains(msg, "404")
+}
+
+// isInternalServerError matches litellm.InternalServerError (status 500).
+func isInternalServerError(msg string) bool {
+	return strings.Contains(msg, "litellm.InternalServerError") ||
+		strings.Contains(msg, "500")
 }
