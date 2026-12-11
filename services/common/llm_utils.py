@@ -4,6 +4,8 @@ import threading
 import time
 import json
 from concurrent.futures import ThreadPoolExecutor
+from typing import NoReturn
+from common.error_utils import APIError, ErrorCode
 from common.misc_utils import get_logger, resolve_model_max_len
 from common.settings import settings
 from common.retry_utils import retry_on_transient_error
@@ -203,6 +205,106 @@ def summarize_and_classify_tables(table_mds, gen_model, llm_endpoint, doc_path, 
         f"{sum(decisions)} kept, {len(failures)} failed"
     )
     return summaries, decisions, failures
+
+_MAX_ERROR_DETAIL_CHARS = 500
+
+
+def _find_error_message(body, depth: int = 0) -> str | None:
+    """Dig the human-readable message out of a (possibly nested / JSON-encoded) error body.
+
+    Handles shapes such as the LiteLLM-wrapped watsonx error, where ``error.message`` is itself
+    a JSON string containing ``{"errors": [{"message": "..."}]}``.
+    """
+    if depth > 5:
+        return None
+    if isinstance(body, str):
+        stripped = body.strip()
+        if stripped[:1] in ("{", "["):
+            try:
+                return _find_error_message(json.loads(stripped), depth + 1) or stripped
+            except ValueError:
+                pass
+        return stripped or None
+    if isinstance(body, list):
+        messages = [m for m in (_find_error_message(item, depth + 1) for item in body) if m]
+        return "; ".join(messages) or None
+    if isinstance(body, dict):
+        for key in ("errors", "message", "detail", "error"):
+            if body.get(key):
+                found = _find_error_message(body[key], depth + 1)
+                if found:
+                    return found
+    return None
+
+
+def extract_error_message(response) -> str:
+    """Return the descriptive error message from an upstream HTTP response ("" if none)."""
+    try:
+        try:
+            message = _find_error_message(response.json())
+        except ValueError:
+            message = None
+        if not message:
+            message = (response.text or "").strip()
+        if not isinstance(message, str):
+            return ""
+        return message[:_MAX_ERROR_DETAIL_CHARS]
+    except Exception:
+        return ""
+
+
+def raise_for_status_with_details(response) -> None:
+    """Like ``response.raise_for_status()`` but includes the upstream error message.
+
+    ``requests`` only reports ``400 Client Error: Bad Request for url: ...`` which hides the reason
+    returned in the response body (e.g. LiteLLM/watsonx validation errors). The re-raised
+    ``HTTPError`` keeps the original ``response`` so status-code based handling still works.
+    """
+    try:
+        response.raise_for_status()
+    except requests.exceptions.HTTPError as e:
+        detail = extract_error_message(response)
+        if detail and detail not in str(e):
+            raise requests.exceptions.HTTPError(
+                f"{e} - Upstream error: {detail}",
+                response=e.response if e.response is not None else response,
+                request=e.request,
+            ) from e
+        raise
+
+
+try:  # httpx is only installed for the services that use it
+    import httpx
+    _HTTPX_ERRORS = (httpx.RequestError, httpx.HTTPStatusError)
+except ImportError:
+    _HTTPX_ERRORS = ()
+
+# What an LLM call can fail with, for ``except LLM_CALL_ERRORS``. Both libraries expose the HTTP
+# response as ``exc.response`` (None when there was none), which is all the helpers below use.
+LLM_CALL_ERRORS = (requests.exceptions.RequestException, *_HTTPX_ERRORS)
+
+# LiteLLM reports a backend it cannot reach as a 500 whose message names the connection failure.
+_UNREACHABLE_MARKERS = ("apiconnectionerror", "connection error", "connection refused")
+
+
+def is_llm_unreachable(exc) -> bool:
+    """True when the LLM, or the gateway in front of it, could not be reached."""
+    response = getattr(exc, "response", None)
+    if response is None:  # connection refused, DNS failure, timeout: no HTTP response at all
+        return True
+    status = response.status_code
+    return status in (502, 503, 504) or (
+        status >= 500 and any(m in extract_error_message(response).lower() for m in _UNREACHABLE_MARKERS)
+    )
+
+
+def raise_llm_error(exc, message: str) -> NoReturn:
+    """Raise 503 ``LLM_UNAVAILABLE`` when the LLM is unreachable, else 500 ``LLM_ERROR`` with the upstream message."""
+    if is_llm_unreachable(exc):
+        APIError.raise_error(ErrorCode.LLM_UNAVAILABLE, message)
+    detail = extract_error_message(exc.response)
+    APIError.raise_error(ErrorCode.LLM_ERROR, f"{message} Upstream error: {detail}" if detail else message)
+
 
 def get_vllm_headers(api_key: str | None = None):
     """Get headers for vLLM API calls, including auth if provided.
@@ -456,7 +558,7 @@ def query_vllm_non_stream(
     response = misc_utils.SESSION.post(f"{llm_endpoint}/v1/chat/completions", json=payload, headers=headers, stream=False)
     request_time = time.time() - start_time
     perf_stat_dict["inference_time"] = request_time
-    response.raise_for_status()
+    raise_for_status_with_details(response)
     response_json = response.json()
     if 'usage' in response_json:
         perf_stat_dict["completion_tokens"] = response_json['usage'].get('completion_tokens', 0)
@@ -504,6 +606,7 @@ def query_vllm_stream(
         last_token_time = start_time
 
         with misc_utils.SESSION.post(f"{llm_endpoint}/v1/chat/completions", json=payload, headers=headers, stream=True) as r:
+            raise_for_status_with_details(r)
             for raw_line in r.iter_lines(decode_unicode=True):
                 if not raw_line:
                     continue
@@ -539,7 +642,7 @@ def query_vllm_stream(
 
     except requests.exceptions.RequestException as e:
         error_details = str(e)
-        if e.response is not None:
+        if e.response is not None and "Upstream error:" not in error_details:
             error_details += f", Response Text: {e.response.text}"
         # The detail goes to the log only: this stream is sent to the caller as is.
         logger.error(f"Error calling vLLM stream API: {error_details}")
@@ -631,14 +734,14 @@ def query_vllm_summarize_stream(
             headers=headers,
             stream=True,
         ) as r:
-            r.raise_for_status()
+            raise_for_status_with_details(r)
             for raw_line in r.iter_lines(decode_unicode=True):
                 if not raw_line:
                     continue
                 yield f"{raw_line}\n\n"
     except requests.exceptions.RequestException as e:
         error_details = str(e)
-        if e.response is not None:
+        if e.response is not None and "Upstream error:" not in error_details:
             error_details += f", Response Text: {e.response.text}"
         # The detail goes to the log only: this stream is sent to the caller as is.
         logger.error(f"Error calling vLLM stream API: {error_details}")
@@ -686,7 +789,7 @@ def tokenize_with_llm(prompt, emb_endpoint, api_key, max_retries=3, model_config
     headers = get_vllm_headers(api_key)
 
     response = misc_utils.SESSION.post(url, json=payload, headers=headers)
-    response.raise_for_status()
+    raise_for_status_with_details(response)
     result = response.json()
     tokens = result.get("tokens", [])
 
