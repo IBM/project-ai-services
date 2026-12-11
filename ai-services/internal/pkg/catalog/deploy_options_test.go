@@ -51,7 +51,7 @@ func TestGetServiceDeployOptions_ModelProviders(t *testing.T) {
 			{Model: "ibm-granite/granite-4.1-8b-fp8", Profile: "compact-4k"},
 			{Model: "ibm-granite/granite-3.3-8b-instruct", Profile: "compact-4k"},
 			{Model: "mistralai/Mistral-Small-3.2-24B-Instruct-2506", Profile: "balanced"},
-			{Model: "mistralai/Ministral-3-14B-Instruct-2512-BF16", Profile: "compact-4k"},
+			{Model: "mistralai/Ministral-3-14B-Instruct-2512-BF16", Profile: "compact-4k-150g"},
 		}, pr.Recommendations)
 	})
 
