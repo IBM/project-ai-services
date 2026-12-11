@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-const modelListOrderBy = " ORDER BY created_at DESC, id ASC"
+var modelListOrderBy = " ORDER BY " + modelStatusPriority + ", LOWER(name) ASC, id ASC"
 
 func TestBuildModelWhere(t *testing.T) {
 	tests := []struct {
@@ -296,7 +296,7 @@ func TestBuildModelListQuery_Union(t *testing.T) {
 		{"remote models come from connectors", true, "FROM connectors cn"},
 		{"datasource connectors stay out of the list", true, "cn.type = 'models'"},
 		{"components are not picked by name", false, "c.name IS NOT NULL"},
-		{"newest first with a stable tie-breaker", true, "ORDER BY created_at DESC, id ASC"},
+		{"status priority, then name, with a stable tie-breaker", true, modelListOrderBy},
 	}
 
 	query, _ := buildModelListQuery(&ModelFilters{CreatedBy: "alice"}, nil)
