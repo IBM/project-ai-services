@@ -1011,13 +1011,13 @@ This is the Triton-facing half of Sections 9.1 and 9.2. Triton is addressed over
 | Readiness of the server | `GET /v2/health/ready` | Used by `GET /health` (Section 6.3) and boot reconciliation. |
 | State of all models | `POST /v2/repository/index` | Used for load and unload checks and for boot reconciliation. |
 
-**Reconciliation.** Explicit mode means Triton forgets every loaded model when it restarts, and the pod has `restartPolicy: always`. The database says what should be loaded (Section 2.2), so the API reconciles on boot and whenever the connection to Triton is restored:
+**Reconciliation.** Explicit mode means Triton forgets every loaded model when it restarts, and the pod has `restartPolicy: always`. The database says what should be loaded (Section 2.2), so the API reconciles on boot, once, in the background after boot recovery. A Triton that restarts alone while the API keeps running is not reconciled until the API restarts:
 
 1. Wait for `GET /v2/health/ready`, for up to `TRITON_STARTUP_WAIT_S`, with backoff. The Forecast API still starts, answers `/health` and accepts connectors while Triton is down (Section 6.3).
 2. Read `/v2/repository/index` to check currently loaded models in Triton.
-3. For every row in `forecasters` whose model is not `READY` in Triton, call `POST /v2/repository/models/fc_<connector_id>_<version>/load`.
+3. For every `ready` row in `forecasters` whose model is not `READY` in Triton, newest version first, call `POST /v2/repository/models/fc_<connector_id>_<version>/load`. A `retiring` row is not loaded. A model that fails to load is logged and skipped. If Triton is not ready after `TRITON_STARTUP_WAIT_S`, nothing is loaded and the log says so.
 
-During the gap between a Triton restart and step 3, a forecast request returns `503 TRITON_UNAVAILABLE`.
+During the gap between a Triton restart and step 3, a forecast request returns `503 TRITON_UNAVAILABLE`. After a Triton-only restart, the gap lasts until the API restarts, because the reconciliation runs once at boot.
 
 **Boot cleanup (API only).** At startup the API removes `.staging/*` (leftovers of an interrupted publish) and any `fc_*` directory on the volume that has no corresponding `ready` or `retiring` row in PostgreSQL. This extends the existing boot-time recovery scan; the worker still never deletes.
 
@@ -1064,7 +1064,7 @@ The OpenShift path uses plain Kubernetes objects, in the way `opensearch` and th
 | `DATA_DIR`                            | Read-only root of CSV training files. CSV paths in jobs are relative to it.                                                                                                             | `/data`                          |
 | `DB_ENCRYPTION_KEY`                   | 32-byte AES-256-GCM key for connector secrets. Used by the API (create and update) and by the loader subprocess (decrypt, the only database setting in its environment); the worker does not get it. Without a valid key the API still starts and logs an error, and `POST /v1/connectors` stores the connector as `FAILED`.                                                                                            | —                                |
 | `TRITON_URL`                          | Triton endpoint used for model control and inference.                                                                                                                                   | —                                |
-| `TRITON_STARTUP_WAIT_S`               | How long the API waits for Triton to report ready at boot and on reconciliation before continuing without it.                  | `120`                            |
+| `TRITON_STARTUP_WAIT_S`               | How long the API waits for Triton to report ready at boot before continuing without it.                                        | `120`                            |
 | `TRITON_LOAD_TIMEOUT_S`               | Timeout for one `load` or `unload` call and for the wait on the model's state.                                                 | `120`                            |
 | `TRITON_INFER_TIMEOUT_S`              | Timeout for one inference request forwarded to Triton.                                                                         | `30`                             |
 | `FORECASTER_RETENTION_COUNT`          | Forecasters kept per `connector_id`. When there are more, the oldest of that connector is unloaded from Triton, then deleted. Twice this number of finished runs is kept per `connector_id`. | `5`                              |
@@ -1376,7 +1376,7 @@ These stories break the design above into units of work. Each one has a descript
 - After a successful worker run, the API calls `load` for `fc_<connector_id>_<version>`, reads the repository index, and inserts the `forecasters` row only when the state is `READY`.
 - When a load fails, Triton is unloaded and the load is run again after `TRAINING_RETRY_DELAY_SECONDS`, up to `TRAINING_MAX_ATTEMPTS` loads in total, without training again. When the last load fails, the job is `FAILED`, no `forecasters` row is written, and the published directory is removed.
 - After each load, when the connector has more than `FORECASTER_RETENTION_COUNT` forecasters, the oldest is retired in this order: delete its row, `unload`, wait for `UNAVAILABLE`, delete the directory.
-- At boot, the API waits for Triton to be ready for up to `TRITON_STARTUP_WAIT_S`, reads the repository index, loads every forecaster that is not `READY`, and removes every `fc_*` directory that has no row. The API starts and answers `/health` while Triton is down.
+- At boot, the API waits for Triton to be ready for up to `TRITON_STARTUP_WAIT_S`, reads the repository index, and loads every `ready` forecaster that Triton does not serve, newest version first, in the background. A forecaster that fails to load is logged and skipped, and a `retiring` one is not loaded. The API also removes every `fc_*` directory that has no row. The API starts and answers `/health` while Triton is down.
 - Calls use `TRITON_LOAD_TIMEOUT_S` and `TRITON_INFER_TIMEOUT_S`.
 - Only the API process talks to Triton.
 

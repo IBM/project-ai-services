@@ -63,6 +63,33 @@ async def _repository_index() -> list:
     return index
 
 
+_READY_POLL_START_S = 1.0
+_READY_POLL_MAX_S = 10.0
+
+
+async def wait_until_ready(timeout_s: float) -> bool:
+    """Wait up to ``timeout_s`` for Triton to report ready. True when it did, False when the time ran out.
+
+    Polls GET /v2/health/ready, with a pause that doubles from 1 s up to 10 s. It never raises: a Triton
+    that cannot be reached is a Triton that is not ready yet. One poll always runs, even when ``timeout_s`` is 0.
+    """
+    triton_url = settings.forecast.triton_url.strip().rstrip("/")
+    deadline = _monotonic() + timeout_s
+    pause = _READY_POLL_START_S
+    while True:
+        try:
+            response = await get_client().get(f"{triton_url}/v2/health/ready", timeout=_READY_POLL_MAX_S)
+            if response.status_code == 200:
+                return True
+        except httpx.RequestError as exc:
+            logger.debug(f"Triton is not ready: {type(exc).__name__}")
+        remaining = deadline - _monotonic()
+        if remaining <= 0:
+            return False
+        await _sleep(min(pause, remaining))
+        pause = min(pause * 2, _READY_POLL_MAX_S)
+
+
 async def load_model(model_name: str) -> None:
     """Load the forecaster ``model_name`` into Triton and wait until its state is READY.
 

@@ -35,7 +35,7 @@ set_log_level(settings.common.app.log_level)
 from forecast.api.v1 import connectors, forecast as forecast_routes  # noqa: E402
 from forecast.db.connection import check_db_configured, close_db_connections, engine  # noqa: E402
 from forecast.errors import register_exception_handlers  # noqa: E402
-from forecast.orchestrator.recovery import recover  # noqa: E402
+from forecast.orchestrator.recovery import recover, reload_forecasters  # noqa: E402
 from forecast.training.scheduler import register_missing_scheduled_jobs, start_scheduler, stop_scheduler  # noqa: E402
 from forecast.triton_client.triton import triton_url_check  # noqa: E402
 from forecast.utils.encryption import EncryptionKeyError, validate_cipher  # noqa: E402
@@ -108,9 +108,17 @@ async def lifespan(app: FastAPI):
     # Only a scheduled connector without a job gets one: the others keep their stored next run time.
     await asyncio.to_thread(register_missing_scheduled_jobs)
 
+    # Once, in the background, so that the API starts while Triton is down. Forecasts answer 503 until it is done.
+    reload_task = asyncio.create_task(reload_forecasters())
+
     yield
 
     logger.info("Forecast service shutting down...")
+    reload_task.cancel()
+    try:
+        await reload_task
+    except asyncio.CancelledError:
+        pass
     try:
         stop_scheduler()
     except Exception as exc:

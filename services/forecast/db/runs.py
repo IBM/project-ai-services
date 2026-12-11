@@ -294,10 +294,26 @@ def fail_unfinished_jobs() -> list[int]:
 
 
 def list_forecaster_names() -> set[str]:
-    """The name (directory and Triton model) of every forecaster that has a row. A row means ready."""
+    """The name (directory and Triton model) of every forecaster that has a row, whether its status is ``ready`` or ``retiring``."""
     with get_db_session() as session:
         rows = session.execute(select(Forecaster.connector_id, Forecaster.version)).all()
         return {forecaster_name(connector_id, version) for connector_id, version in rows}
+
+
+def list_ready_forecaster_names() -> list[str]:
+    """The name (directory and Triton model) of every forecaster that serves forecasts: status ``ready``.
+
+    Ordered by version number, newest first, then by connector. A version number counts per connector, so the order
+    does not put every connector's newest forecaster first.
+    A ``retiring`` forecaster has a row too, but it is on its way out and Triton must not get it back.
+    """
+    with get_db_session() as session:
+        rows = session.execute(
+            select(Forecaster.connector_id, Forecaster.version)
+            .where(Forecaster.status == ForecasterStatus.READY)
+            .order_by(Forecaster.version.desc(), Forecaster.connector_id)
+        ).all()
+        return [forecaster_name(connector_id, version) for connector_id, version in rows]
 
 
 def list_scheduled_connectors() -> list[tuple[str, str]]:
