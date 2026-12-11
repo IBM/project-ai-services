@@ -31,6 +31,7 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/cli/helpers"
 	helmutil "github.com/project-ai-services/ai-services/internal/pkg/helm"
 	"github.com/project-ai-services/ai-services/internal/pkg/httpproxy"
+	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 	"github.com/project-ai-services/ai-services/internal/pkg/runtime"
 	openshiftRuntime "github.com/project-ai-services/ai-services/internal/pkg/runtime/openshift"
 	"github.com/project-ai-services/ai-services/internal/pkg/utils"
@@ -130,15 +131,29 @@ func (d *Dispatcher) Dispatch(streamCtx context.Context, rt runtime.Runtime, pr 
 		return okResult(cmd.GetCommandId(), nil)
 	}
 
+	// Ensure the per-command context carries the requestID so every log line
+	// emitted inside handle() is automatically correlated to the originating
+	// HTTP request — even when the worker is a remote pod.
+	baseCtx := streamCtx
+	if rid := cmd.GetRequestId(); rid != "" {
+		baseCtx = context.WithValue(streamCtx, logger.RequestIDKey, rid)
+	}
+
 	// All other commands get their own cancellable context so COMMAND_TYPE_CANCEL
 	// can abort them mid-flight without touching the stream context.
-	ctx := d.register(streamCtx, cmd.GetCommandId())
+	ctx := d.register(baseCtx, cmd.GetCommandId())
 	defer d.deregister(cmd.GetCommandId())
+
+	logger.InfofCtx(ctx, "dispatch: starting command id=%s type=%s", cmd.GetCommandId(), cmd.GetType())
 
 	data, err := handle(ctx, rt, pr, cmd)
 	if err != nil {
+		logger.ErrorfCtx(ctx, "dispatch: command id=%s type=%s failed: %v", cmd.GetCommandId(), cmd.GetType(), err)
+
 		return failResult(cmd.GetCommandId(), err)
 	}
+
+	logger.InfofCtx(ctx, "dispatch: command id=%s type=%s done", cmd.GetCommandId(), cmd.GetType())
 
 	return okResult(cmd.GetCommandId(), data)
 }

@@ -417,22 +417,37 @@ func recvLoop(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRout
 				return drain(msg.err)
 			}
 
-			logger.InfofCtx(ctx, "Worker %q received command id=%s type=%s\n",
+			// Inject the request ID carried in the Command into the context so
+			// that all logs emitted during dispatch include it automatically.
+			cmdCtx := ctx
+			if rid := msg.cmd.GetRequestId(); rid != "" {
+				cmdCtx = context.WithValue(ctx, logger.RequestIDKey, rid)
+			}
+
+			logger.InfofCtx(cmdCtx, "Worker %q received command id=%s type=%s",
 				workerName, msg.cmd.GetCommandId(), msg.cmd.GetType())
 
 			wg.Add(1)
 
-			go func(c *workerpb.Command) {
+			go func(c *workerpb.Command, dispatchCtx context.Context) {
 				defer wg.Done()
 
-				result := d.Dispatch(ctx, rt, pr, c)
+				result := d.Dispatch(dispatchCtx, rt, pr, c)
 				result.WorkerName = workerName
+
+				if !result.GetSuccess() {
+					logger.ErrorfCtx(dispatchCtx, "Worker %q command id=%s type=%s failed: %s",
+						workerName, c.GetCommandId(), c.GetType(), result.GetError())
+				} else {
+					logger.InfofCtx(dispatchCtx, "Worker %q command id=%s type=%s completed successfully",
+						workerName, c.GetCommandId(), c.GetType())
+				}
 
 				select {
 				case sendCh <- result:
 				case <-ctx.Done():
 				}
-			}(msg.cmd)
+			}(msg.cmd, cmdCtx)
 		}
 	}
 }
