@@ -5775,6 +5775,10 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "model_name": {
+                    "description": "ModelName is the name of the model the pod belongs to; empty for pods that are not a model's.",
+                    "type": "string"
+                },
                 "namespace": {
                     "type": "string"
                 },
