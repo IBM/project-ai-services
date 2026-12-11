@@ -28,9 +28,9 @@ func TestGatewayAddress(t *testing.T) {
 			GatewayAddress(runtimeTypes.RuntimeTypeOpenShift, false))
 	})
 
-	t.Run("openshift, remote worker: the worker's Caddy private egress under /litellm", func(t *testing.T) {
+	t.Run("openshift, remote worker: the worker's Caddy by its full Service name under /litellm", func(t *testing.T) {
 		assert.Equal(t,
-			Address{Host: "caddy", Port: "8080", PathPrefix: "/litellm"},
+			Address{Host: "caddy.ai-services.svc.cluster.local", Port: "8080", PathPrefix: "/litellm"},
 			GatewayAddress(runtimeTypes.RuntimeTypeOpenShift, true))
 	})
 }
