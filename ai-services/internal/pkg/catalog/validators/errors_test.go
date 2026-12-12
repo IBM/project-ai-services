@@ -44,6 +44,16 @@ func TestSanitizeLiteLLMError(t *testing.T) {
 			want: "Service is not reachable",
 		},
 		{
+			name: "unclassified litellm exception has class prefix stripped without probe prefix",
+			err:  errors.New("litellm.BadRequestError: model alias already in use"),
+			want: "model alias already in use",
+		},
+		{
+			name: "wrapped unclassified litellm exception has class prefix stripped",
+			err:  errors.New("failed to register model: litellm.BadRequestError: model alias already in use"),
+			want: "model alias already in use",
+		},
+		{
 			name: "non-litellm client status error returned verbatim",
 			err:  errors.New("vllm returned status code 401: unauthorized"),
 			want: "vllm returned status code 401: unauthorized",
@@ -158,6 +168,11 @@ func TestSanitizeProbeError(t *testing.T) {
 		{
 			name: "litellm class prefix is stripped for unknown error",
 			raw:  "litellm.BadRequestError: model weights not loaded",
+			want: "Health probe failed: model weights not loaded",
+		},
+		{
+			name: "litellm class prefix is stripped when wrapped with Go context",
+			raw:  "failed to register model: litellm.BadRequestError: model weights not loaded",
 			want: "Health probe failed: model weights not loaded",
 		},
 		{

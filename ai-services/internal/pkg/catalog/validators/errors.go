@@ -55,7 +55,8 @@ func Unprocessable(format string, args ...any) *ValidationError {
 //     These are condensed to "LiteLLM gateway error on <endpoint> (status <N>)".
 //
 //  2. LiteLLM Python exception prefixes: "litellm.<ClassName>: <message>"
-//     These are run through SanitizeProbeError which maps them to short, user-friendly strings.
+//     Known classes are mapped to short, user-friendly strings; unknown ones have the Python
+//     class prefix stripped. The "Health probe failed" prefix is never added here.
 //
 // All other errors — Go-side wrapper text that happens to mention "litellm" in the message
 // (e.g. "failed to deregister litellm model"), pod deletion failures, panics — are returned
@@ -88,7 +89,9 @@ func SanitizeLiteLLMError(err error) string {
 
 	// Pattern 2: LiteLLM Python exception — "litellm.<ClassName>: <message>"
 	if strings.Contains(raw, "litellm.") {
-		return SanitizeProbeError(raw)
+		msg, _ := sanitizeLiteLLMMessage(raw)
+
+		return msg
 	}
 
 	// Not a sanitizable LiteLLM error — return verbatim.
@@ -106,6 +109,18 @@ func SanitizeProbeError(raw string) string {
 		return ""
 	}
 
+	msg, classified := sanitizeLiteLLMMessage(raw)
+	if classified {
+		return msg
+	}
+
+	return fmt.Sprintf("Health probe failed: %s", msg)
+}
+
+// sanitizeLiteLLMMessage condenses a raw LiteLLM error into a short message without any
+// operation-specific prefix. The bool reports whether the error matched a known pattern;
+// when false, the returned message is the cleaned raw text (Python class prefix stripped).
+func sanitizeLiteLLMMessage(raw string) (string, bool) {
 	raw = extractJSONEndpointError(raw)
 
 	// LiteLLM appends "\nstack trace: ..." to the error. Drop it before classifying so line numbers
@@ -115,16 +130,19 @@ func SanitizeProbeError(raw string) string {
 	}
 
 	if msg, ok := classifyProbeError(raw); ok {
-		return msg
+		return msg, true
 	}
 
 	// Strip the "litellm.<ClassName>: " prefix so the message shown to users
-	// starts with the actual error text, not the Python class path.
-	if idx := strings.Index(raw, ": "); idx != -1 && strings.HasPrefix(raw, "litellm.") {
-		raw = raw[idx+2:]
+	// starts with the actual error text, not the Python class path. The prefix may be
+	// preceded by Go wrapping context (e.g. "failed to register: litellm.X: ...").
+	if litIdx := strings.Index(raw, "litellm."); litIdx != -1 {
+		if colonIdx := strings.Index(raw[litIdx:], ": "); colonIdx != -1 {
+			raw = raw[litIdx+colonIdx+2:]
+		}
 	}
 
-	return fmt.Sprintf("Health probe failed: %s", strings.TrimSpace(raw))
+	return strings.TrimSpace(raw), false
 }
 
 // classifyProbeError maps known error patterns to short user-facing messages.

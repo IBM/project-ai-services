@@ -399,7 +399,7 @@ func recvLoop(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRout
 
 	// One Dispatcher per stream lifetime — it tracks all in-flight command
 	// contexts so COMMAND_TYPE_CANCEL can abort a specific command.
-	d := dispatch.New()
+	d := dispatch.New(workerName)
 
 	for {
 		select {
@@ -417,39 +417,22 @@ func recvLoop(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRout
 				return drain(msg.err)
 			}
 
-			// Inject the request ID carried in the Command into the context so
-			// that all logs emitted during dispatch include it automatically.
-			cmdCtx := ctx
-			if rid := msg.cmd.GetRequestId(); rid != "" {
-				cmdCtx = context.WithValue(ctx, logger.RequestIDKey, rid)
-			}
-
-			logger.InfofCtx(cmdCtx, "Worker %q received command id=%s type=%s",
-				workerName, msg.cmd.GetCommandId(), msg.cmd.GetType())
-
 			wg.Add(1)
 
-			go func(c *workerpb.Command, dispatchCtx context.Context) {
+			go func(c *workerpb.Command) {
 				defer wg.Done()
-				dispatchCommand(dispatchCtx, ctx, d, rt, pr, c, workerName, sendCh)
-			}(msg.cmd, cmdCtx)
+				dispatchCommand(ctx, d, rt, pr, c, workerName, sendCh)
+			}(msg.cmd)
 		}
 	}
 }
 
-// dispatchCommand runs a single command through the dispatcher, logs the outcome,
-// and sends the result back on sendCh (or drops it when the stream context is done).
-func dispatchCommand(ctx, streamCtx context.Context, d *dispatch.Dispatcher, rt runtime.Runtime, pr *workercaddy.ProxyRouter, c *workerpb.Command, workerName string, sendCh chan<- *workerpb.CommandResult) {
-	result := d.Dispatch(ctx, rt, pr, c)
+// dispatchCommand runs a single command through the dispatcher and sends the result
+// back on sendCh (or drops it when the stream context is done). The Dispatcher owns
+// request-ID context injection and start/outcome logging.
+func dispatchCommand(streamCtx context.Context, d *dispatch.Dispatcher, rt runtime.Runtime, pr *workercaddy.ProxyRouter, c *workerpb.Command, workerName string, sendCh chan<- *workerpb.CommandResult) {
+	result := d.Dispatch(streamCtx, rt, pr, c)
 	result.WorkerName = workerName
-
-	if !result.GetSuccess() {
-		logger.ErrorfCtx(ctx, "Worker %q command id=%s type=%s failed: %s",
-			workerName, c.GetCommandId(), c.GetType(), result.GetError())
-	} else {
-		logger.InfofCtx(ctx, "Worker %q command id=%s type=%s completed successfully",
-			workerName, c.GetCommandId(), c.GetType())
-	}
 
 	select {
 	case sendCh <- result:

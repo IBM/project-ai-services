@@ -46,16 +46,18 @@ const maxCancelTombstonesWarn = 10
 // Dispatcher routes commands to the local runtime and tracks in-flight
 // commands so they can be cancelled by COMMAND_TYPE_CANCEL.
 type Dispatcher struct {
-	mu        sync.Mutex
-	inflight  map[string]context.CancelFunc // commandID → cancel
-	cancelled map[string]struct{}           // tombstones for cancels that arrived before register()
+	workerName string // included in dispatch logs to identify the worker
+	mu         sync.Mutex
+	inflight   map[string]context.CancelFunc // commandID → cancel
+	cancelled  map[string]struct{}           // tombstones for cancels that arrived before register()
 }
 
-// New returns a ready-to-use Dispatcher.
-func New() *Dispatcher {
+// New returns a ready-to-use Dispatcher. workerName is included in its log lines.
+func New(workerName string) *Dispatcher {
 	return &Dispatcher{
-		inflight:  make(map[string]context.CancelFunc),
-		cancelled: make(map[string]struct{}),
+		workerName: workerName,
+		inflight:   make(map[string]context.CancelFunc),
+		cancelled:  make(map[string]struct{}),
 	}
 }
 
@@ -118,19 +120,6 @@ func (d *Dispatcher) cancelCommand(commandID string) {
 // control plane always gets a response and its blocking send() can unblock.
 // pr may be nil for runtimes that do not support proxy route management (e.g. OpenShift).
 func (d *Dispatcher) Dispatch(streamCtx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter, cmd *workerpb.Command) *workerpb.CommandResult {
-	// CANCEL is handled inline — it signals another command's context and
-	// returns immediately without creating its own per-command context.
-	if cmd.GetType() == workerpb.CommandType_COMMAND_TYPE_CANCEL {
-		var req payload.CancelCommand
-		if err := json.Unmarshal(cmd.GetPayload(), &req); err != nil {
-			return failResult(cmd.GetCommandId(), fmt.Errorf("cancel: decode payload: %w", err))
-		}
-
-		d.cancelCommand(req.CommandID)
-
-		return okResult(cmd.GetCommandId(), nil)
-	}
-
 	// Ensure the per-command context carries the requestID so every log line
 	// emitted inside handle() is automatically correlated to the originating
 	// HTTP request — even when the worker is a remote pod.
@@ -139,21 +128,43 @@ func (d *Dispatcher) Dispatch(streamCtx context.Context, rt runtime.Runtime, pr 
 		baseCtx = context.WithValue(streamCtx, logger.RequestIDKey, rid)
 	}
 
+	// CANCEL is handled inline — it signals another command's context and
+	// returns immediately without creating its own per-command context.
+	if cmd.GetType() == workerpb.CommandType_COMMAND_TYPE_CANCEL {
+		var req payload.CancelCommand
+		if err := json.Unmarshal(cmd.GetPayload(), &req); err != nil {
+			logger.ErrorfCtx(baseCtx, "dispatch: worker=%q cancel id=%s failed to decode payload: %v",
+				d.workerName, cmd.GetCommandId(), err)
+
+			return failResult(cmd.GetCommandId(), fmt.Errorf("cancel: decode payload: %w", err))
+		}
+
+		logger.InfofCtx(baseCtx, "dispatch: worker=%q received cancel id=%s for command id=%s",
+			d.workerName, cmd.GetCommandId(), req.CommandID)
+
+		d.cancelCommand(req.CommandID)
+
+		return okResult(cmd.GetCommandId(), nil)
+	}
+
 	// All other commands get their own cancellable context so COMMAND_TYPE_CANCEL
 	// can abort them mid-flight without touching the stream context.
 	ctx := d.register(baseCtx, cmd.GetCommandId())
 	defer d.deregister(cmd.GetCommandId())
 
-	logger.InfofCtx(ctx, "dispatch: starting command id=%s type=%s", cmd.GetCommandId(), cmd.GetType())
+	logger.InfofCtx(ctx, "dispatch: worker=%q starting command id=%s type=%s",
+		d.workerName, cmd.GetCommandId(), cmd.GetType())
 
 	data, err := handle(ctx, rt, pr, cmd)
 	if err != nil {
-		logger.ErrorfCtx(ctx, "dispatch: command id=%s type=%s failed: %v", cmd.GetCommandId(), cmd.GetType(), err)
+		logger.ErrorfCtx(ctx, "dispatch: worker=%q command id=%s type=%s failed: %v",
+			d.workerName, cmd.GetCommandId(), cmd.GetType(), err)
 
 		return failResult(cmd.GetCommandId(), err)
 	}
 
-	logger.InfofCtx(ctx, "dispatch: command id=%s type=%s done", cmd.GetCommandId(), cmd.GetType())
+	logger.InfofCtx(ctx, "dispatch: worker=%q command id=%s type=%s done",
+		d.workerName, cmd.GetCommandId(), cmd.GetType())
 
 	return okResult(cmd.GetCommandId(), data)
 }
