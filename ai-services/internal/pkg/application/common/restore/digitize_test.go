@@ -215,7 +215,37 @@ func TestListDigitizedContentFiles(t *testing.T) {
 	}
 }
 
+func TestCallImportAPI_SendsAuthTokenAndPayload(t *testing.T) {
+	origTokenFn := serviceTokenFn
+	serviceTokenFn = func(context.Context, string) (string, error) { return "test-token", nil }
+
+	defer func() { serviceTokenFn = origTokenFn }()
+
+	var gotAuth string
+	var gotPath string
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		gotPath = r.URL.Path
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"status": "completed"})
+	}))
+	defer srv.Close()
+
+	client := &DigitizeRestoreClient{client: resty.New().SetBaseURL(srv.URL)}
+
+	err := client.CallImportAPI(context.Background(), map[string]interface{}{"data": map[string]interface{}{}})
+	require.NoError(t, err)
+	assert.Equal(t, "Bearer test-token", gotAuth)
+	assert.Equal(t, "/v1/import", gotPath)
+}
+
 func TestCallImportContentAPI_EncodesPerFormat(t *testing.T) {
+	origTokenFn := serviceTokenFn
+	serviceTokenFn = func(context.Context, string) (string, error) { return "test-token", nil }
+
+	defer func() { serviceTokenFn = origTokenFn }()
+
 	tests := []struct {
 		name       string
 		file       string
@@ -229,6 +259,7 @@ func TestCallImportContentAPI_EncodesPerFormat(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			var gotAuth string
 			var gotPath string
 
 			var gotBody struct {
@@ -237,6 +268,7 @@ func TestCallImportContentAPI_EncodesPerFormat(t *testing.T) {
 			}
 
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gotAuth = r.Header.Get("Authorization")
 				w.Header().Set("Content-Type", "application/json")
 
 				gotPath = r.URL.Path
@@ -259,6 +291,10 @@ func TestCallImportContentAPI_EncodesPerFormat(t *testing.T) {
 				t.Fatal("written = false, want true")
 			}
 
+			if gotAuth != "Bearer test-token" {
+				t.Fatalf("auth = %q, want Bearer test-token", gotAuth)
+			}
+
 			if gotPath != "/v1/import/content/doc" {
 				t.Fatalf("path = %q", gotPath)
 			}
@@ -275,6 +311,11 @@ func TestCallImportContentAPI_EncodesPerFormat(t *testing.T) {
 }
 
 func TestRestoreDigitizedContent_CountsSkippedAndFailsOnError(t *testing.T) {
+	origTokenFn := serviceTokenFn
+	serviceTokenFn = func(context.Context, string) (string, error) { return "test-token", nil }
+
+	defer func() { serviceTokenFn = origTokenFn }()
+
 	statuses := map[string]string{"new": "imported", "old": "skipped"}
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
