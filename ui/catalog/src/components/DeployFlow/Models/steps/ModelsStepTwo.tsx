@@ -435,16 +435,16 @@ export const ModelsStepTwo: React.FC<ModelsStepTwoProps> = ({
         )}
         {isEditing && (
           <div className={sharedStyles.cardEditAction}>
-            <Button kind="secondary" size="sm" onClick={handleCancel}>
+            <Button kind="ghost" size="sm" onClick={handleCancel}>
               Cancel
             </Button>
             <Button
-              kind="primary"
+              kind="tertiary"
               size="sm"
               onClick={handleSave}
               disabled={schemaLoading}
             >
-              Save
+              Apply
             </Button>
           </div>
         )}

@@ -90,24 +90,31 @@ export const DynamicSchemaFields: React.FC<DynamicSchemaFieldsProps> = ({
     setUiOnlyValues((prev) => ({ ...prev, [key]: checked }));
 
     if (controlledFieldKey) {
+      const controlledField = fields.find((f) => f.key === controlledFieldKey);
       if (checked) {
-        const controlledField = fields.find(
-          (f) => f.key === controlledFieldKey,
-        );
         handleFieldChange(
           controlledFieldKey,
           controlledField?.defaultValue || "",
         );
       } else {
-        const updatedValues = { ...values };
-        delete updatedValues[controlledFieldKey];
-        const filteredValues: Record<string, unknown> = {};
-        Object.entries(updatedValues).forEach(([k, v]) => {
-          if (!fields.find((f) => f.key === k)?.uiOnly) {
-            filteredValues[k] = v;
-          }
-        });
-        onChange(filteredValues);
+        // For the system prompt: restore to default on uncheck so the collapsed
+        // read view keeps showing the prompt text instead of "undefined"
+        if (
+          key === "editSystemPrompt" &&
+          controlledField?.defaultValue !== undefined
+        ) {
+          handleFieldChange(controlledFieldKey, controlledField.defaultValue);
+        } else {
+          const updatedValues = { ...values };
+          delete updatedValues[controlledFieldKey];
+          const filteredValues: Record<string, unknown> = {};
+          Object.entries(updatedValues).forEach(([k, v]) => {
+            if (!fields.find((f) => f.key === k)?.uiOnly) {
+              filteredValues[k] = v;
+            }
+          });
+          onChange(filteredValues);
+        }
       }
     }
   };

@@ -367,6 +367,8 @@
   grid-template-columns: max-content minmax(0, 1fr);
   column-gap: $spacing-07;
   row-gap: $spacing-05;
+  // Keep the value column clear of the Edit button in the top-right corner
+  max-inline-size: 75%;
 }
 
 .serviceConfigItem {
