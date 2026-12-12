@@ -51,6 +51,10 @@ message Command {
   string      command_id = 1;
   CommandType type       = 2;
   bytes       payload    = 3; // JSON-encoded type-specific payload
+  // request_id is the HTTP request ID that triggered this command.
+  // Propagated from the control-plane request context so all worker logs
+  // can be correlated back to the originating API request.
+  string      request_id = 4;
 }
 
 message CommandResult {

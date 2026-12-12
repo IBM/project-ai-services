@@ -107,11 +107,15 @@ func (e *Executor) runLocal(ctx context.Context, plan *types.LocalPlan) error {
 }
 
 func (e *Executor) fail(ctx context.Context, id uuid.UUID, cause error) {
+	// Log the full raw error for operators, but persist only the sanitized message so raw LiteLLM
+	// response bodies (JSON blobs, stack traces) never reach the DB status column or the UI.
 	logger.ErrorfCtx(ctx, "Model deletion failed for %s: %v", id, cause)
+
+	msg := validators.SanitizeLiteLLMError(cause)
 
 	// Use a fresh context: ctx may already be expired (timeout) and the status must still be saved.
 	statusCtx := context.WithoutCancel(ctx)
-	if err := e.componentRepo.UpdateStatus(statusCtx, id, dbmodels.ComponentStatusError, cause.Error()); err != nil {
+	if err := e.componentRepo.UpdateStatus(statusCtx, id, dbmodels.ComponentStatusError, msg); err != nil {
 		logger.ErrorfCtx(ctx, "failed to mark component %s as errored: %v", id, err)
 	}
 }
@@ -121,7 +125,11 @@ func (e *Executor) fail(ctx context.Context, id uuid.UUID, cause error) {
 // more, which is checked atomically with the delete (409 otherwise).
 func (e *Executor) ExecuteRemote(ctx context.Context, plan *types.RemotePlan) error {
 	if err := e.gateway.Remove(ctx, plan.Route); err != nil {
-		return err
+		// Log the full raw error for operators, return only the sanitized message so raw
+		// LiteLLM response bodies never reach the API consumer.
+		logger.ErrorfCtx(ctx, "LiteLLM gateway removal failed for model %s: %v", plan.ConnectorID, err)
+
+		return fmt.Errorf("%s", validators.SanitizeLiteLLMError(err))
 	}
 
 	_, err := e.connectorRepo.DeleteIfUnlinked(ctx, plan.ConnectorID, dbmodels.DependencyTypeConnector)

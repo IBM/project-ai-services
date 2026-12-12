@@ -468,7 +468,7 @@ func TestCreateModel_Remote(t *testing.T) {
 				},
 			},
 			wantCode: http.StatusUnprocessableEntity,
-			wantMsg:  "endpoint is unhealthy",
+			wantMsg:  "Health probe failed: invalid watsonx credentials",
 			check: func(t *testing.T, lite *mockLiteLLMClient, conns *mockConnectorRepo) {
 				assert.Equal(t, []string{"litellm-id-ibm/granite-4-h-small"}, lite.deregisteredModels)
 				assert.Empty(t, conns.connectors, "no connector must be persisted when the probe fails")
@@ -834,7 +834,7 @@ func TestCreateModel_Local_Lifecycle(t *testing.T) {
 			lite:     &mockLiteLLMClient{probeErr: errors.New("connection refused")},
 
 			wantStatus:           dbmodels.ComponentStatusError,
-			wantMessage:          "connection refused",
+			wantMessage:          "Model is not reachable",
 			wantSteps:            []string{"prepare", "start"},
 			wantAPIBase:          "http://llm-abc:8000/v1",
 			wantDeregistered:     true,
