@@ -41,7 +41,7 @@ func TestSanitizeLiteLLMError(t *testing.T) {
 		{
 			name: "litellm network failure falls through to probe sanitizer",
 			err:  errors.New("litellm.APIConnectionError: Cannot connect to host localhost:4000"),
-			want: "Service is not reachable",
+			want: "Model is not reachable",
 		},
 		{
 			name: "unclassified litellm exception has class prefix stripped without probe prefix",
@@ -92,32 +92,32 @@ func TestSanitizeProbeError(t *testing.T) {
 		{
 			name: "litellm.APIConnectionError class prefix",
 			raw:  "litellm.APIConnectionError: HTTPConnectionPool(host='127.0.0.1', port=8000): Max retries exceeded",
-			want: "Service is not reachable",
+			want: "Model is not reachable",
 		},
 		{
 			name: "aiohttp Cannot connect to host",
 			raw:  "aiohttp.ClientConnectorError: Cannot connect to host localhost:8000 ssl:default [Connect call failed ('127.0.0.1', 8000)]",
-			want: "Service is not reachable",
+			want: "Model is not reachable",
 		},
 		{
 			name: "generic connection refused",
 			raw:  "dial tcp: connection refused",
-			want: "Service is not reachable",
+			want: "Model is not reachable",
 		},
 		{
 			name: "litellm.ServiceUnavailableError class prefix",
 			raw:  "litellm.ServiceUnavailableError: Service Unavailable",
-			want: "Service is not reachable",
+			want: "Model is not reachable",
 		},
 		{
 			name: "litellm.BadGatewayError class prefix",
 			raw:  "litellm.BadGatewayError: Bad Gateway",
-			want: "Service is not reachable",
+			want: "Model is not reachable",
 		},
 		{
 			name: "JSON unhealthy endpoint 503 is extracted and matched",
 			raw:  `{"healthy_endpoints":[],"unhealthy_endpoints":[{"error":"503 Service Unavailable","model_id":"m1"}],"healthy_count":0,"unhealthy_count":1}`,
-			want: "Service is not reachable",
+			want: "Model is not reachable",
 		},
 		// ── Timeout ──────────────────────────────────────────────────────────────
 		{

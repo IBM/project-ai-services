@@ -236,7 +236,7 @@ func TestSyncLocalModels_Unhealthy_TransitionsToError(t *testing.T) {
 	require.Len(t, compRepo.updates, 1)
 	assert.Equal(t, compID, compRepo.updates[0].id)
 	assert.Equal(t, dbmodels.ComponentStatusError, compRepo.updates[0].status)
-	assert.Equal(t, "Service is not reachable", compRepo.updates[0].message)
+	assert.Equal(t, "Model is not reachable", compRepo.updates[0].message)
 }
 
 func TestSyncLocalModels_Recovery_TransitionsToRunning(t *testing.T) {

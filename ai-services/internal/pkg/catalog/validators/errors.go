@@ -150,7 +150,7 @@ func sanitizeLiteLLMMessage(raw string) (string, bool) {
 func classifyProbeError(raw string) (string, bool) {
 	switch {
 	case isConnectionRefused(raw) || isServiceUnavailable(raw) || isBadGateway(raw):
-		return "Service is not reachable", true
+		return "Model is not reachable", true
 	case isTimeout(raw):
 		return "Connection to model endpoint timed out", true
 	case isRateLimit(raw):

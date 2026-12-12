@@ -834,7 +834,7 @@ func TestCreateModel_Local_Lifecycle(t *testing.T) {
 			lite:     &mockLiteLLMClient{probeErr: errors.New("connection refused")},
 
 			wantStatus:           dbmodels.ComponentStatusError,
-			wantMessage:          "Service is not reachable",
+			wantMessage:          "Model is not reachable",
 			wantSteps:            []string{"prepare", "start"},
 			wantAPIBase:          "http://llm-abc:8000/v1",
 			wantDeregistered:     true,
