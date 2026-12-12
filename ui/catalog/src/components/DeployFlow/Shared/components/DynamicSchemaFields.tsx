@@ -237,6 +237,11 @@ export const DynamicSchemaFields: React.FC<DynamicSchemaFieldsProps> = ({
             key={fieldId}
             id={fieldId}
             labelText={field.label}
+            helperText={
+              field.description
+                ? parseMarkdownLinks(field.description)
+                : undefined
+            }
             invalid={isInvalid}
             invalidText={invalidText}
             checked={Boolean(value || field.defaultValue || false)}

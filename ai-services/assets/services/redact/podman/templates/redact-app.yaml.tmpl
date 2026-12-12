@@ -1,0 +1,461 @@
+{{- /* The public address, from the form. %q quoting keeps any form input from breaking the YAML. */ -}}
+{{- $base := printf "https://%v.%v" .Values.redact.instanceName .Values.redact.domain -}}
+{{- if ne (printf "%v" .Values.redact.httpsPort) "443" }}{{ $base = printf "%v:%v" $base .Values.redact.httpsPort }}{{ end -}}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: "redact-app-{{ .InstanceSlug }}"
+  labels:
+    ai-services.io/template: "{{ .TemplateID }}"
+    # The documents' volume, for the platform's cleanup. The Secrets are listed on the Postgres pod.
+    ai-services.io/volume: "redact-res-{{ .InstanceSlug }}"
+  annotations:
+    # IBM's Caddy publishes the gateway as https://<instance name>.<domain>. The instance name is the
+    # route's name, so it must be unique on the platform (Caddy skips a name that already exists).
+    # The same address is the API too; the catalog links its /docs as the API documentation.
+    ai-services.io/routes: {{ printf "%q" (printf "80:%v:ui,80:%v:api" .Values.redact.instanceName .Values.redact.instanceName) }}
+spec:
+  restartPolicy: Always
+  volumes:
+    # Documents, theme and filter schema.
+    - name: res
+      persistentVolumeClaim:
+        claimName: "redact-res-{{ .InstanceSlug }}"
+    # Upload temp files (up to 1000 MB a request) go to /tmp; see the redact container.
+    # kube play makes a named volume from this name, shared by every pod that uses the same name, so
+    # it carries the pod and the instance. Podman removes it with the pod.
+    - name: "redact-app-tmp-{{ .InstanceSlug }}"
+      emptyDir: {}
+    # The Miner setup's state; Redact mounts only its link/ directory (the service user's token).
+    - name: minerlink
+      persistentVolumeClaim:
+        claimName: "redact-minerlink-{{ .InstanceSlug }}"
+    - name: config
+      secret:
+        secretName: "redact-config-{{ .InstanceSlug }}"
+    - name: filter
+      secret:
+        secretName: "redact-filter-{{ .InstanceSlug }}"
+    - name: branding
+      secret:
+        secretName: "redact-branding-{{ .InstanceSlug }}"
+    - name: authsvc-config
+      secret:
+        secretName: "redact-authsvc-config-{{ .InstanceSlug }}"
+    - name: gateway
+      secret:
+        secretName: "redact-gateway-{{ .InstanceSlug }}"
+    - name: app-secret
+      secret:
+        secretName: "redact-app-{{ .InstanceSlug }}"
+    - name: authsvc-secret
+      secret:
+        secretName: "redact-authsvc-{{ .InstanceSlug }}"
+    - name: kc-secret
+      secret:
+        secretName: "redact-kc-{{ .InstanceSlug }}"
+    - name: setup-secret
+      secret:
+        secretName: "redact-setup-{{ .InstanceSlug }}"
+    - name: kcboot
+      secret:
+        secretName: "redact-kcboot-{{ .InstanceSlug }}"
+  # Only the gateway listens on the pod's network address, for IBM's Caddy. Keycloak, Redact and
+  # auth-service listen on the pod's loopback only, where the pod's containers reach each other at
+  # 127.0.0.1.
+  containers:
+    # Sign-in. On the loopback at 8180 (Redact has 8080); its management interface (health) at 9000.
+    - name: keycloak
+      image: "{{ .Values.images.keycloak }}"
+      resources:
+        limits:
+          memory: "{{ .Values.memoryLimits.keycloak }}"
+      # Passwords come from the mounted Secret, not the pod spec, so `podman inspect` doesn't show them.
+      command: ["/bin/bash", "-c"]
+      args:
+        - |
+          # A deploy without the form's address would make Keycloak's host name "https://./auth".
+          # A missing value renders as a placeholder in angle brackets; no host name contains "<".
+          case "$KC_HOSTNAME" in
+            https://.*|*'<'*) echo "No public address: set the instance name and domain." >&2; exit 1 ;;
+          esac
+          s=/etc/secret/redact-kc
+          export KC_DB_USERNAME="$(cat $s/keycloak-user)"
+          export KC_DB_PASSWORD="$(cat $s/keycloak-password)"
+          export KC_BOOTSTRAP_ADMIN_USERNAME="$(cat $s/kc-admin-user)"
+          export KC_BOOTSTRAP_ADMIN_PASSWORD="$(cat $s/kc-admin-password)"
+          exec /opt/keycloak/bin/kc.sh start
+      env:
+        # Java4Shell (CVE-2026-114938): off the JVM's affected Base64 intrinsic.
+        - name: JAVA_TOOL_OPTIONS
+          value: "-XX:-UseBASE64Intrinsics"
+        # One node: Keycloak's local cache, not the cluster one.
+        - name: KC_CACHE
+          value: "local"
+        # Browsers load the theme's logo and favicon again when this changes: the bundle version.
+        - name: BRANDING_ASSET_VERSION
+          value: "1.0.2"
+        # With the database and the public address of this deployment, and bound to the loopback.
+        - name: KC_DB
+          value: "postgres"
+        - name: KC_DB_URL
+          value: "jdbc:postgresql://redact-postgres-{{ .InstanceSlug }}:5432/{{ .Values.postgres.keycloakDb }}"
+        - name: KC_HTTP_RELATIVE_PATH
+          value: "/auth"
+        - name: KC_HTTP_HOST
+          value: "127.0.0.1"
+        - name: KC_HTTP_PORT
+          value: "8180"
+        - name: KC_HTTP_ENABLED
+          value: "true"
+        - name: KC_PROXY_HEADERS
+          value: "xforwarded"
+        - name: KC_HOSTNAME
+          value: {{ printf "%q" (printf "%v/auth" $base) }}
+        - name: KC_HOSTNAME_STRICT
+          value: "false"
+        - name: KC_HEALTH_ENABLED
+          value: "true"
+        - name: KC_LOG_LEVEL
+          value: "warn"
+        - name: JAVA_OPTS_KC_HEAP
+          value: "{{ .Values.keycloak.heap }}"
+      volumeMounts:
+        - name: kc-secret
+          mountPath: /etc/secret/redact-kc
+          readOnly: true
+        # The redact-custom theme: redact-purple with the Elinar logo and favicon, on the sign-in and e-mail
+        # pages.
+        - name: branding
+          mountPath: "/opt/keycloak/themes/{{ .Values.keycloak.theme }}/login/theme.properties"
+          subPath: theme.properties
+          readOnly: true
+        - name: branding
+          mountPath: "/opt/keycloak/themes/{{ .Values.keycloak.theme }}/email/theme.properties"
+          subPath: theme.properties
+          readOnly: true
+        - name: branding
+          mountPath: "/opt/keycloak/themes/{{ .Values.keycloak.theme }}/login/resources/dist/img/logo.png"
+          subPath: logo.png
+          readOnly: true
+        - name: branding
+          mountPath: "/opt/keycloak/themes/{{ .Values.keycloak.theme }}/login/resources/dist/img/favicon.ico"
+          subPath: favicon.ico
+          readOnly: true
+        - name: branding
+          mountPath: "/opt/keycloak/themes/{{ .Values.keycloak.theme }}/email/resources/img/logo.png"
+          subPath: logo.png
+          readOnly: true
+      # The image has no curl or nc, so the probe talks HTTP over bash's /dev/tcp.
+      # Probe timing: the deployer moves on at the first passing check, and failed checks before that
+      # only count up, so failureThreshold x periodSeconds must cover the slowest start (10 minutes).
+      livenessProbe:
+        exec:
+          command:
+            - /bin/bash
+            - -c
+            # Quoted for YAML: the Host header's colon would otherwise make this line a mapping.
+            - 'exec 3<>/dev/tcp/127.0.0.1/9000 && printf ''GET /auth/health/live HTTP/1.0\r\nHost: localhost\r\n\r\n'' >&3 && grep -q '' 200 '' <&3'
+        initialDelaySeconds: 5
+        periodSeconds: 10
+        timeoutSeconds: 5
+        failureThreshold: 60
+
+    # One-time setup that stays up: it runs the Keycloak bootstrap (idempotent; it records completion on
+    # the realm), marks itself done, and then idles. It waits for Keycloak itself, and a failed run exits
+    # and is retried. As an init container it would run before Keycloak starts, inside the single
+    # 10-minute `kube play` command, and would not rerun on a restart.
+    - name: keycloak-bootstrap
+      image: "{{ .Values.images.keycloak }}"
+      resources:
+        limits:
+          memory: "{{ .Values.memoryLimits.keycloakSetup }}"
+      command: ["/bin/bash", "-c"]
+      args:
+        - |
+          set -e
+          rm -f /tmp/setup-done
+          # The secrets live only in this subshell, so the idle process below doesn't carry them.
+          (
+            s=/etc/secret/redact-setup
+            export KEYCLOAK_USER="$(cat $s/kc-admin-user)"
+            export KEYCLOAK_PASS="$(cat $s/kc-admin-password)"
+            export KEYCLOAK_ADMIN_CLIENT_SECRET="$(cat $s/admin-client-secret)"
+            export KEYCLOAK_APP_CLIENT_SECRET="$(cat $s/app-client-secret)"
+            export INITIAL_ADMIN_EMAIL="$(cat $s/initial-admin-email)"
+            export INITIAL_ADMIN_PASSWORD="$(cat $s/initial-admin-password)"
+            # Without these the bootstrap would quietly skip the first administrator, and nobody could
+            # sign in. Its own rules: at least 12 characters, and not the e-mail address.
+            if [ -z "$INITIAL_ADMIN_EMAIL" ] || [ ${#INITIAL_ADMIN_PASSWORD} -lt 12 ] \
+                || [ "$INITIAL_ADMIN_PASSWORD" = "$INITIAL_ADMIN_EMAIL" ]; then
+              echo "The administrator e-mail and password from the deploy form are missing or invalid." >&2
+              exit 1
+            fi
+            bash /scripts/bootstrap-keycloak.sh
+          )
+          touch /tmp/setup-done
+          echo "Setup done."
+          # Idle with a clean environment, and stop at once when asked (a bare sleep ignores SIGTERM).
+          exec env -i /bin/bash -c 'trap "exit 0" TERM; sleep infinity & wait'
+      env:
+        # Java4Shell (CVE-2026-114938): off the JVM's affected Base64 intrinsic.
+        - name: JAVA_TOOL_OPTIONS
+          value: "-XX:-UseBASE64Intrinsics"
+        # Keycloak is on this pod's loopback.
+        - name: KEYCLOAK_URL
+          value: "http://127.0.0.1"
+        - name: KEYCLOAK_PORT
+          value: "8180"
+        - name: KEYCLOAK_PATH
+          value: "/auth"
+        - name: KEYCLOAK_ADMIN_REALM
+          value: "master"
+        - name: KEYCLOAK_TARGET_REALM
+          value: "{{ .Values.keycloak.realm }}"
+        - name: KEYCLOAK_ADMIN_CLIENT_ID
+          value: "auth-service"
+        - name: KEYCLOAK_APP_CLIENT_ID
+          value: "redact-service-app"
+        - name: KEYCLOAK_APP_BASE_URL
+          value: {{ printf "%q" $base }}
+        # Where Keycloak reaches Redact for back-channel logout: the same pod's loopback.
+        - name: KEYCLOAK_APP_BACKCHANNEL_BASE_URL
+          value: "http://127.0.0.1:8080"
+        - name: KEYCLOAK_THEME
+          value: "{{ .Values.keycloak.theme }}"
+        - name: KEYCLOAK_PASSWORD_RESET_ENABLED
+          value: "false"
+      volumeMounts:
+        - name: setup-secret
+          mountPath: /etc/secret/redact-setup
+          readOnly: true
+        - name: kcboot
+          mountPath: /scripts
+          readOnly: true
+      # Healthy once setup has finished; 15 minutes cover a slow first setup (timing as at the keycloak
+      # container).
+      livenessProbe:
+        exec:
+          command: ["test", "-f", "/tmp/setup-done"]
+        initialDelaySeconds: 5
+        periodSeconds: 10
+        timeoutSeconds: 5
+        failureThreshold: 90
+
+    # The gateway: one address for Redact, Keycloak (/auth) and Miner (/miner), with
+    # Keycloak's admin paths limited to the admin network. Its template is rendered at start by the
+    # image's envsubst step.
+    - name: gateway
+      image: "{{ .Values.images.nginx }}"
+      resources:
+        limits:
+          memory: "{{ .Values.memoryLimits.gateway }}"
+      env:
+        - name: KEYCLOAK_PATH
+          value: "/auth"
+        - name: KEYCLOAK_UPSTREAM
+          value: "127.0.0.1:8180"
+        - name: MINER_UPSTREAM
+          value: "redact-miner-{{ .InstanceSlug }}:8080"
+        - name: REDACT_UPSTREAM
+          value: "127.0.0.1:8080"
+        - name: REDACT_ORIGIN
+          value: {{ printf "%q" $base }}
+        # Sent on as X-Forwarded-Port: Caddy doesn't send one.
+        - name: REDACT_PUBLIC_PORT
+          value: {{ printf "%q" (printf "%v" .Values.redact.httpsPort) }}
+        # The admin-network rule, as a whole directive. The form's default (127.0.0.1/32) lets no one in.
+        - name: NGINX_ADMIN_ALLOW
+          {{- if eq (printf "%v" .Values.redact.adminNetwork) "127.0.0.1/32" }}
+          value: "deny all;"
+          {{- else }}
+          value: {{ printf "%q" (printf "allow %v;" .Values.redact.adminNetwork) }}
+          {{- end }}
+        # Provides NGINX_LOCAL_RESOLVERS for the template's resolver lines.
+        - name: NGINX_ENTRYPOINT_LOCAL_RESOLVERS
+          value: "1"
+      ports:
+        - containerPort: 80
+      volumeMounts:
+        - name: gateway
+          mountPath: /etc/nginx/templates
+          readOnly: true
+      # Probe timing as explained at the keycloak container. A port check: proxying a request would tie the
+      # gateway's health to Redact's.
+      livenessProbe:
+        exec:
+          command: ["nc", "-z", "127.0.0.1", "80"]
+        initialDelaySeconds: 2
+        periodSeconds: 5
+        timeoutSeconds: 5
+        failureThreshold: 24
+
+    - name: redact
+      image: "{{ .Values.images.redact }}"
+      resources:
+        limits:
+          memory: "{{ .Values.memoryLimits.redact }}"
+      # The image's entrypoint is kept; this replaces its java command, to read the secrets from the
+      # mounted files (so `podman inspect` doesn't show them) and to size the heap.
+      args:
+        - /bin/sh
+        - -c
+        - |
+          mkdir -p /opt/app/res/data /opt/app/res/theme /opt/app/res/schema
+          # The default filters, once: a schema.json already there is the customer's and stays.
+          [ -e /opt/app/res/schema/schema.json ] || cp /etc/redact-filter/schema.json /opt/app/res/schema/schema.json
+          # The logo and favicon, the same way.
+          for f in logo.png favicon.ico; do
+            [ -e /opt/app/res/theme/$f ] || cp /etc/redact-branding/$f /opt/app/res/theme/$f
+          done
+          export SPRING_DATASOURCE_USERNAME="$(cat /etc/secret/redact-app/app-user)"
+          export SPRING_DATASOURCE_PASSWORD="$(cat /etc/secret/redact-app/app-password)"
+          export KEYCLOAK_APP_CLIENT_SECRET="$(cat /etc/secret/redact-app/app-client-secret)"
+          # Redact's account in Miner, made by the Miner setup pod.
+          m=/etc/miner-link
+          if [ -s $m/miner-token ]; then
+            export REDACTSERVICEAPP_URLS_MINERTOKEN="$(cat $m/miner-token)"
+            export REDACTSERVICEAPP_URLS_MINERUSER="$(cat $m/miner-user)"
+            export REDACTSERVICEAPP_URLS_MINERGROUP="$(cat $m/miner-group)"
+          else
+            echo "No Miner token yet: AI suggestions stay off until the Miner setup has run." >&2
+          fi
+          # Usage reporting through the outbound proxy from the form, if one was given.
+          proxy={{ printf "%q" (printf "%v" .Values.callHome.proxy) }}
+          set --
+          [ -n "$proxy" ] && set -- "-Dhttps.proxyHost=${proxy%:*}" "-Dhttps.proxyPort=${proxy##*:}"
+          exec java {{ .Values.redactApp.heap }} -XX:NewSize=512m -XX:MaxNewSize=512m "$@" \
+            -Djavax.servlet.request.encoding=UTF-8 -Dfile.encoding=UTF-8 -jar /opt/app/app.jar
+      env:
+        # Java4Shell (CVE-2026-114938): off the JVM's affected Base64 intrinsic.
+        - name: JAVA_TOOL_OPTIONS
+          value: "-XX:-UseBASE64Intrinsics"
+        - name: LC_ALL
+          value: "en_US.UTF-8"
+        - name: LANG
+          value: "en_US.UTF-8"
+        - name: LANGUAGE
+          value: "en_US.UTF-8"
+        - name: SPRING_DATASOURCE_URL
+          value: "jdbc:postgresql://redact-postgres-{{ .InstanceSlug }}:5432/{{ .Values.postgres.redactDb }}"
+        - name: KEYCLOAK_APP_CLIENT_ID
+          value: "redact-service-app"
+        - name: KEYCLOAK_TARGET_REALM
+          value: "{{ .Values.keycloak.realm }}"
+        - name: KEYCLOAK_PUBLIC_URL
+          value: {{ printf "%q" (printf "%v/auth" $base) }}
+        - name: KEYCLOAK_INTERNAL_URL
+          value: "http://127.0.0.1:8180/auth"
+        - name: AUTH_SERVER_PORT
+          value: "8081"
+        # Usage metering: the usage pages in the admin menu, and what it names as the customer, which tells
+        # Elinar which deployment it is. Environment variables override the config file.
+        - name: REDACT_SERVICE_APP_CALL_HOME_ORG_ID
+          value: {{ if .Values.callHome.orgId }}{{ printf "%q" (printf "%v" .Values.callHome.orgId) }}{{ else }}{{ printf "%q" (printf "ibm-ai-services:%v.%v" .Values.redact.instanceName .Values.redact.domain) }}{{ end }}
+        - name: REDACT_SERVICE_APP_CALL_HOME_UI_ENABLED
+          value: "{{ .Values.callHome.uiEnabled }}"
+        # On the loopback only: the gateway and Keycloak's back-channel logout reach it there.
+        - name: SERVER_ADDRESS
+          value: "127.0.0.1"
+        # These point Redact at this deployment's pods; environment variables take precedence over the
+        # properties file.
+        - name: REDACTSERVICEAPP_URLS_MINER
+          value: "http://redact-miner-{{ .InstanceSlug }}:8080/miner"
+        - name: REDACTSERVICEAPP_URLS_LAYOUT
+          value: "http://redact-layout-{{ .InstanceSlug }}:3000/textlayout"
+        - name: REDACTSERVICEAPP_URLS_OCR
+          value: "http://redact-ocr-{{ .InstanceSlug }}:8000/ocr/xml"
+        - name: REDACTSERVICEAPP_URLS_GOTENBERG
+          value: "http://redact-gotenberg-{{ .InstanceSlug }}:3000"
+        - name: REDACTSERVICEAPP_AUTHSERVICE_URL
+          value: "http://127.0.0.1:8081"
+      volumeMounts:
+        - name: res
+          mountPath: /opt/app/res
+        # Podman's kube play mounts /tmp as a tmpfs, so in RAM; Tomcat buffers uploads there.
+        - name: "redact-app-tmp-{{ .InstanceSlug }}"
+          mountPath: /tmp
+        - name: config
+          mountPath: /opt/app/config
+          readOnly: true
+        - name: filter
+          mountPath: /etc/redact-filter
+          readOnly: true
+        - name: branding
+          mountPath: /etc/redact-branding
+          readOnly: true
+        - name: app-secret
+          mountPath: /etc/secret/redact-app
+          readOnly: true
+        - name: minerlink
+          mountPath: /etc/miner-link
+          subPath: link
+          readOnly: true
+      # Probe timing as explained at the keycloak container; Redact runs its database migrations at start.
+      livenessProbe:
+        exec:
+          command: ["curl", "-fsS", "-o", "/dev/null", "-m", "4", "http://127.0.0.1:8080/livez"]
+        initialDelaySeconds: 10
+        periodSeconds: 10
+        timeoutSeconds: 5
+        failureThreshold: 60
+
+    # Redact's facade over Keycloak's admin API (user and group administration).
+    - name: auth-service
+      image: "{{ .Values.images.authService }}"
+      resources:
+        limits:
+          memory: "{{ .Values.memoryLimits.authService }}"
+      args:
+        - /bin/bash
+        - -c
+        - |
+          # It fails to start until the Keycloak setup has made its client and given it all its roles, so
+          # wait until its own credentials (a client in the target realm, as the bootstrap makes it) read the
+          # realm's completion marker, which the bootstrap records last. The secret and the token go to curl
+          # on stdin, never on a command line or in a file.
+          f=/etc/secret/redact-authsvc/admin-client-secret
+          kc=http://127.0.0.1:8180/auth
+          until t="$(curl -fsS -m 5 -d grant_type=client_credentials -d client_id="$KEYCLOAK_ADMIN_CLIENT_ID" \
+                  --data-urlencode client_secret@- "$kc/realms/$KEYCLOAK_TARGET_REALM/protocol/openid-connect/token" \
+                  < <(tr -d '\n' < "$f") | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')" \
+              && [ -n "$t" ] && printf 'Authorization: Bearer %s\n' "$t" \
+                | curl -fsS -m 5 -H @- "$kc/admin/realms/$KEYCLOAK_TARGET_REALM" \
+                | grep -q '"redactBootstrapCompleted"'; do
+            sleep 3
+          done
+          export KEYCLOAK_ADMIN_CLIENT_SECRET="$(cat /etc/secret/redact-authsvc/admin-client-secret)"
+          exec java {{ .Values.authService.heap }} -Djavax.servlet.request.encoding=UTF-8 -Dfile.encoding=UTF-8 \
+            -jar /opt/app/app.jar --spring.config.location=file:/opt/app/config/application.properties
+      env:
+        # Java4Shell (CVE-2026-114938): off the JVM's affected Base64 intrinsic.
+        - name: JAVA_TOOL_OPTIONS
+          value: "-XX:-UseBASE64Intrinsics"
+        - name: KEYCLOAK_ADMIN_SERVER_URL
+          value: "http://127.0.0.1:8180/auth"
+        - name: KEYCLOAK_ADMIN_REALM
+          value: "master"
+        - name: KEYCLOAK_TARGET_REALM
+          value: "{{ .Values.keycloak.realm }}"
+        - name: KEYCLOAK_ADMIN_CLIENT_ID
+          value: "auth-service"
+        - name: AUTH_SERVER_PORT
+          value: "8081"
+        # On the loopback only: only Redact, in this pod, calls it.
+        - name: SERVER_ADDRESS
+          value: "127.0.0.1"
+      volumeMounts:
+        - name: authsvc-config
+          mountPath: /opt/app/config
+          readOnly: true
+        - name: authsvc-secret
+          mountPath: /etc/secret/redact-authsvc
+          readOnly: true
+      # Its start includes waiting for the Keycloak setup, so it gets the setup's 15 minutes.
+      livenessProbe:
+        exec:
+          command: ["curl", "-fsS", "-o", "/dev/null", "-m", "4", "http://127.0.0.1:8081/actuator/health/liveness"]
+        initialDelaySeconds: 10
+        periodSeconds: 10
+        timeoutSeconds: 5
+        failureThreshold: 90

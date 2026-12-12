@@ -1,0 +1,112 @@
+# Catalog entry of Redact in IBM AI services. The version must equal podman/metadata.yaml's.
+id: elinar-redact
+version: "1.0.2"
+name: "Elinar Redact"
+description: "Finds personal and sensitive data in documents with AI and lets reviewers check and redact it. Runs entirely on your own IBM Power servers, so documents never leave your environment."
+type: service
+# Who certifies the service, shown in the catalog (IBM's validator requires it and reserves "IBM").
+certified_by: "Elinar"
+
+# Everything Redact uses is deployed by this bundle.
+dependencies: []
+standalone: true
+
+# Shown in the catalog's detail panel. The deploy form shows only field titles, so what a customer
+# must know before deploying is here.
+about:
+  - title: "Service details"
+    sections:
+      - title: "Version"
+        value: "1.0.2"
+      - title: "Redact"
+        value: "1.10-043"
+      - title: "AI model"
+        value: "Elinar privacy model, on CPU"
+      - title: "Interfaces"
+        values:
+          - "Web application for reviewing and redacting documents, at https://<instance name>.<domain>"
+          - "REST API at the same address, documented at /docs (sign in first). Each user creates API tokens on their profile page"
+          - "Privacy Miner, for training and validating the AI suggestions, at /miner"
+      - title: "Platform"
+        values:
+          - "IBM Power (ppc64le), Podman runtime"
+
+  - title: "Inputs and outputs"
+    sections:
+      - title: "Inputs"
+        values:
+          - "PDF documents, Office files and scanned images"
+      - title: "Outputs"
+        values:
+          - "Redacted PDF documents"
+
+  - title: "Dependencies and integration"
+    sections:
+      - title: "External dependencies"
+        values:
+          - "The AI model, OCR, document conversion and sign-in all run inside the deployment, and documents are not sent elsewhere."
+          - "Usage metering: Redact reports its usage to Elinar at https://mothership.elinar.com over HTTPS (port 443)."
+
+  - title: "Before you deploy"
+    sections:
+      - title: "Image access"
+        values:
+          - "The images come from Elinar's registry, redact-distrib.elinar.com, and need no login."
+          - "Every image is signed by Elinar. The configuration guide shows how to check the signatures, and how to make the hosts refuse an image without one."
+          - "The first deploy downloads about 7 GB of images, which take about 11 GB on disk. The platform stops any single image pull after 10 minutes, so on a slow link pull the images on the host beforehand."
+      - title: "Usage metering"
+        values:
+          - "Redact reports usage to Elinar every 5 minutes: page and word counts per action, with internal ids, times and the user group's e-mail domain (for example example.com) and the deployment's address. No document content, file names, names or e-mail addresses are sent."
+          - "Allow outbound HTTPS from the host to mothership.elinar.com, directly or through a proxy given in the form. The host clock must be correct to within 5 minutes."
+          - "Redact keeps working if the report cannot be sent, and sends what it kept once it can."
+          - "Reporting of the license counts (pages processed, users, servers and CPUs) cannot be disabled, and tampering with usage reporting lets Elinar terminate the license (terms 6.4 and 16.2: https://redact-distrib.elinar.com/terms/elinar-redact-terms-and-conditions.pdf)."
+          - "If the host has no outbound connection, report the license counts to Elinar in writing within 14 days after the end of each calendar month (terms 6.4: https://redact-distrib.elinar.com/terms/elinar-redact-terms-and-conditions.pdf)."
+      - title: "License and terms"
+        values:
+          - "Redact is licensed by Elinar as an on-premise subscription, for business use only and for your internal business purposes. Read the points below, then confirm you accept Elinar's Software License Terms and Conditions (On-Premise Subscription), available at https://redact-distrib.elinar.com/terms/elinar-redact-terms-and-conditions.pdf, with the checkbox at the end of the deploy form. Your order with Elinar and the Terms and Conditions take precedence over this description."
+          - "Fees are set in your order with Elinar: per user (or per 5 users), per installed instance (every deployment counts as one) and per processed page, taken from the usage reports. The subscription runs 12 months and renews automatically unless either party gives notice at least 60 days before it ends."
+          - "Not allowed: offering Redact to third parties as a hosted, SaaS or service-bureau service, exceeding the licensed scope, building a competing product, or publishing benchmark results without Elinar's written consent."
+          - "Elinar may audit usage once every 12 months, with 30 days' notice. Backup, disaster-recovery and non-production copies are allowed within the license terms."
+          - "The third-party components in Redact are open source and are listed with their licenses in the documentation or a notices file shipped with Redact."
+      - title: "Full terms and conditions"
+        ctaLabel: "View Elinar's terms and conditions (PDF)"
+        url: "https://redact-distrib.elinar.com/terms/elinar-redact-terms-and-conditions.pdf"
+      - title: "Address"
+        values:
+          - "Redact's address is https://<instance name>.<domain>. Sign-in only works at exactly that address, so the domain and HTTPS port must match your AI services addresses: copy them from this catalog's own address, https://catalog-ui.<domain>[:<port>]. The instance name must be unique on the platform."
+
+  - title: "Data"
+    sections:
+      - title: "Where it is kept"
+        values:
+          - "Documents, the database and Privacy Miner's data are in Podman volumes named after the deployment. Back them up with your usual volume backups."
+          - "Plan the disk for 50 GiB plus 5 times the peak daily document volume. The images take about 11 GB more."
+      - title: "Deleting and upgrading"
+        values:
+          - "Deleting a deployment removes all its data, documents included."
+          - "A new version is a new deployment, with its own empty volumes. An existing deployment is not upgraded in place. Delete the old deployment once you have moved to the new one, because every installed instance counts toward the license."
+          - "When the license ends, you must stop using Redact, uninstall it and delete all copies within 30 days. Export your documents first: you are responsible for exporting your data before the license ends."
+          - "Deleting with ai-services application delete --skip-cleanup (the catalog UI has no such option) leaves the volumes on the host for manual recovery only: a new deployment does not reattach them. They include the deployment's generated passwords, so remove them once they are no longer needed."
+
+  - title: "Expected resource consumption"
+    sections:
+      - title: "One deployment"
+        values:
+          - title: "Compute"
+            value: "16 CPU cores"
+          - title: "Memory"
+            value: "20 GiB"
+          - title: "Storage"
+            value: "50 GiB plus documents (see Data)"
+
+  - title: "Support"
+    sections:
+      - title: "Elinar"
+        value: "redact-help-desk@elinar.atlassian.net"
+      - title: "Website"
+        value: "https://www.elinar.com"
+      - title: "Support terms"
+        values:
+          - "Support is by e-mail and phone, without access to your servers or data. Do not send personal data to Elinar in support requests, logs or screenshots: remove or anonymise it first."
+          - "Elinar supports the current major release and the previous one for 12 months after a new major release. Install security updates within a reasonable time."
+          - "Elinar does not process your personal data: you are the controller of the data you process in Redact. Usage data is stored in the EU/EEA."

@@ -1,0 +1,26 @@
+# Podman runtime metadata. The version must equal the root metadata.yaml's.
+name: elinar-redact
+version: "1.0.2"
+
+# Layers run in order, and the deployer waits for each container's liveness probe before the next
+# template. List every template: without this list the order is random.
+podTemplateExecutions:
+  # Every Secret first, so the Postgres pod, which lists them all for cleanup, exists before anything
+  # that can fail.
+  - [secret-pg.yaml.tmpl, postgres-init.yaml.tmpl, secret-kc.yaml.tmpl, secret-setup.yaml.tmpl, secret-app.yaml.tmpl, secret-authsvc.yaml.tmpl, keycloak-bootstrap-script.yaml.tmpl, redact-config.yaml.tmpl, auth-service-config.yaml.tmpl, gateway-config.yaml.tmpl, secret-miner.yaml.tmpl, miner-config.yaml.tmpl, miner-setup-script.yaml.tmpl, redact-filter.yaml.tmpl, redact-branding.yaml.tmpl]
+  - [postgres.yaml.tmpl]
+  - [ocr.yaml.tmpl, layoutcreator.yaml.tmpl, gotenberg.yaml.tmpl]
+  # The AI tier: Extract AI before Miner, which calls it; then the setup that connects Redact to Miner,
+  # whose token Redact reads at its start.
+  - [extract-ai-privacy.yaml.tmpl]
+  - [miner.yaml.tmpl]
+  - [miner-setup.yaml.tmpl]
+  # Redact with its sign-in: the gateway, Keycloak and its one-time setup, Redact and auth-service in
+  # one pod, so that all but the gateway can listen on the pod's loopback only.
+  - [redact-app.yaml.tmpl]
+
+# What one deployment needs, with the privacy model.
+resources:
+  cpu: 16
+  memory: 21474836480    # 20 GiB
+  storage: 53687091200   # 50 GiB

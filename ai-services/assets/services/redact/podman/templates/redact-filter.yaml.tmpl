@@ -1,0 +1,75 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: "redact-filter-{{ .InstanceSlug }}"
+  labels:
+    ai-services.io/template: "{{ .TemplateID }}"
+type: Opaque
+stringData:
+  # Redact's default filters (redact/res/schema/schema.json): two groups over the privacy model's
+  # elements, personal data and sensitive personal data. Copied into place only when no schema.json
+  # exists, so a customer's own filters survive redeploys.
+  schema.json: |
+    [
+        {
+            "model": "general",
+            "enabled": true,
+            "name": {
+                "en": "Personal Data",
+                "sv": "Personuppgifter",
+                "fi": "Henkilötiedot"
+            },
+            "tags": [
+                "Name",
+                "Gender",
+                "Address",
+                "Telephone",
+                "FaxNumber",
+                "eMail",
+                "Country",
+                "ZIPcode",
+                "Location",
+                "Company",
+                "Team",
+                "WorkingPlace",
+                "WebSite",
+                "Education",
+                "Profession",
+                "MaritalStatus",
+                "DateOfBirth",
+                "PlaceOfBirth",
+                "OperatingLocation",
+                "PropertyID",
+                "BusinessID",
+                "ContractID",
+                "YearDateTime",
+                "SocialSecurityNumber",
+                "InsuranceNumber",
+                "PassportNumber",
+                "BankAccount",
+                "Credentials"
+            ]
+        },
+        {
+            "model": "sensitive",
+            "enabled": true,
+            "name": {
+                "en": "Sensitive Personal Data",
+                "sv": "Känsliga personuppgifter",
+                "fi": "Arkaluonteiset henkilötiedot"
+    
+            },
+            "tags": [
+                "Party",
+                "MilitaryRank",
+                "Race",
+                "ReligiousBeliefs",
+                "Union",
+                "GeneticData",
+                "BiometricData",
+                "Health",
+                "SexualOrientation",
+                "PoliticalOpinions"
+            ]
+        }
+    ]
