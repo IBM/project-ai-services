@@ -161,10 +161,17 @@ func (c *DigitizeBackupClient) CallExportAPI(ctx context.Context) (*DigitizeExpo
 
 // FetchDocumentContent downloads the digitized content of a document.
 func (c *DigitizeBackupClient) FetchDocumentContent(ctx context.Context, docID string) (*DigitizeContentResponse, error) {
+	// The service enforces authentication: send a token issued to the logged-in catalog user.
+	token, err := serviceTokenFn(ctx, constants.ServiceDigitize)
+	if err != nil {
+		return nil, err
+	}
+
 	var content DigitizeContentResponse
 
 	resp, err := c.client.R().
 		SetContext(ctx).
+		SetAuthToken(token).
 		SetPathParam("doc_id", docID).
 		SetResult(&content).
 		Get("/v1/documents/{doc_id}/content")

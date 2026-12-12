@@ -189,6 +189,11 @@ func TestCallExportAPI_ExportsAllRecordsWithContent(t *testing.T) {
 	var contentRequested bool
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer test-token" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+
 		w.Header().Set("Content-Type", "application/json")
 
 		if r.URL.Path == "/v1/export" {
@@ -226,7 +231,15 @@ func TestCallExportAPI_ExportsAllRecordsWithContent(t *testing.T) {
 }
 
 func TestFetchDocumentContent_NotFoundMapsToSentinel(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	origTokenFn := serviceTokenFn
+	serviceTokenFn = func(context.Context, string) (string, error) { return "test-token", nil }
+
+	defer func() { serviceTokenFn = origTokenFn }()
+
+	var gotAuth string
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
 		w.WriteHeader(http.StatusNotFound)
 	}))
 	defer srv.Close()
@@ -236,6 +249,8 @@ func TestFetchDocumentContent_NotFoundMapsToSentinel(t *testing.T) {
 	if _, err := client.FetchDocumentContent(context.Background(), "x"); err != ErrContentNotFound {
 		t.Fatalf("err = %v, want ErrContentNotFound", err)
 	}
+
+	assert.Equal(t, "Bearer test-token", gotAuth)
 }
 
 func readFile(t *testing.T, path string) string {
