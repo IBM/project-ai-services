@@ -1,69 +1,81 @@
+import groovy.transform.Field
+
+// Single source of truth for the image names accepted by EXCLUDED_IMAGES. It is a script-level
+// variable (not an env var) because the 'parameters' block is evaluated before 'environment',
+// so only script-level variables can be used in the parameter description below.
+@Field List<String> IMAGE_NAMES = [
+    'service-base',
+    'chatbot-service',
+    'digitize-service',
+    'extract-service',
+    'summarize-service',
+    'similarity-service',
+    'translate-service',
+    'forecast-service',
+    'caddy',
+    'litellm',
+    'postgres',
+    'tools',
+    'ai-services',
+    'ai-services-mcp',
+    'catalog-ui',
+    'digitize-ui',
+    'chatbot-ui'
+]
+
 pipeline {
     agent { label 'onprem-ai-services-machine' }
-    
+
     parameters {
         string(
             name: 'VERSION',
             description: 'Version used to get the image tags to generate signatures for (e.g., v0.4.0)'
         )
-        string(
-            name: 'SIGNATURE_ONLY_IMAGES',
-            defaultValue: '',
-            description: 'Space-separated list of additional fully-qualified image references to sign (e.g. icr.io/ai-services-cicd/opensearch:3.8.0-ppc64le). These images are signed only, they are not built or pushed by this pipeline.'
-        )
         text(
             name: 'EXCLUDED_IMAGES',
             defaultValue: '',
-            description: '''List of images to exclude from building and signing (separated by spaces or new lines). Available image names:
-  service-base
-  chatbot-service
-  digitize-service
-  extract-service
-  summarize-service
-  similarity-service
-  translate-service
-  forecast-service
-  caddy
-  litellm
-  postgres
-  tools
-  vllm-rocm
-  ai-services
-  ai-services-mcp
-  catalog-ui
-  digitize-ui
-  chatbot-ui'''
+            description: """List of images to exclude from building and signing (separated by spaces or new lines). Available image names:
+  ${IMAGE_NAMES.join('\n  ')}"""
         )
     }
-    
+
     environment {
-        // Directory paths
-        CERT_DIR = "/tmp/certs"
-        PUBLIC_ARTIFACTS_DIR = "/tmp/public-artifacts"
+        // Directory paths (CERT_DIR and PUBLIC_ARTIFACTS_DIR are defined in the 'Sign Images' stage)
         DOCKER_AGENT_PUBLIC_ARTIFACTS_DIR = '/home/jenkins/public-artifacts'
         HOME_DIR = '/home/jenkins'
         REPO_DIR = 'project-ai-services'
-        
+
         // Credentials
         PFX_CREDS = credentials('pfx-credentials')
-        
+
         // Registry configuration
-        REGISTRY = 'docker-na.artifactory.swg-devops.com'
+        AGENT_REGISTRY = 'docker-na.artifactory.swg-devops.com'
         ICR_REGISTRY = 'icr.io/ai-services-cicd'
         AI_SERVICES_REPO_URL = 'https://github.com/IBM/project-ai-services.git'
-        
+
         // Garasign configuration
         GARASIGN_CLIENT = '/opt/Garantir/bin/garasign'
         GARASIGN_MODULE_PATH = '/usr/local/lib/Garantir/GRS/libgrsp11.so'
         GARASIGN_SLOT_ID = '1'
     }
-    
+
     stages {
         stage('Checkout') {
             steps {
                 script {
+                    // Fail fast on invalid EXCLUDED_IMAGES before doing any work
+                    validateExcludedImages()
                     deleteDir()
                     checkoutRepository()
+                }
+            }
+        }
+
+        // Resolve the opensearch image once, while the repo is checked out, so later stages don't need another checkout
+        stage('Opensearch Image Lookup') {
+            steps {
+                script {
+                    env.ICR_OPENSEARCH_IMAGE = getOpensearchImage()
                 }
             }
         }
@@ -269,93 +281,108 @@ pipeline {
             }
         }
 
-        stage('Setup Certificates') {
+        // Everything that touches the certificates and signed artifacts runs in this one stage so it
+        // stays on a single node, and the stage's post block can clean up on that same node.
+        stage('Sign Images') {
             agent { label 'shared-x86-centos9' }
-            steps {
-                script {
-                    setupCerts()
-                }
-            }
-        }
 
-        stage('Generate Image List') {
-            agent { label 'shared-x86-centos9' }
-            steps {
-                script {
-                    generateImageList()
-                }
-            }
-        }
-
-        stage('Code Signing Agent') {
-            agent {
-                docker {
-                    label 'shared-x86-centos9'
-                    image "${env.REGISTRY}/taas-docker-public/jonk/agent-jnlp:latest"
-                    registryCredentialsId 'jfrog'
-                    registryUrl "https://${env.REGISTRY}"
-                    args """
-                    -e VERSION=${params.VERSION} \
-                    -e CODE_SIGNING_PFX_FILE=${env.HOME_DIR}/certs/cert.pfx \
-                    -e CODE_SIGNING_P12_PASSWORD=${PFX_CREDS} \
-                    -v ${CERT_DIR}:${env.HOME_DIR}/certs:z \
-                    -v ${PUBLIC_ARTIFACTS_DIR}:${DOCKER_AGENT_PUBLIC_ARTIFACTS_DIR}:z
-                    """
-                }
+            // Defined here (not at pipeline level) so ${WORKSPACE} is the signing node's workspace.
+            // Workspace-based paths keep concurrent runs from overwriting each other's files.
+            environment {
+                CERT_DIR = "${WORKSPACE}/certs"
+                PUBLIC_ARTIFACTS_DIR = "${WORKSPACE}/public-artifacts"
             }
 
             stages {
-                stage('Initialize Garasign') {
+                stage('Setup Certificates') {
                     steps {
                         script {
-                            initializeGaraClient()
+                            setupCerts()
                         }
                     }
                 }
 
-                stage('Export Certificates') {
+                stage('Generate Image List') {
                     steps {
                         script {
-                            exportPublicCertificates()
+                            generateImageList()
                         }
                     }
                 }
 
-                stage('Generate Signatures') {
-                    steps {
-                        script {
-                            cosignLogin()
-                            signImages()
+                stage('Code Signing Agent') {
+                    agent {
+                        docker {
+                            reuseNode true
+                            image "${env.AGENT_REGISTRY}/taas-docker-public/jonk/agent-jnlp:latest"
+                            registryCredentialsId 'jfrog'
+                            registryUrl "https://${env.AGENT_REGISTRY}"
+                            args """
+                            -e VERSION=${params.VERSION} \
+                            -e CODE_SIGNING_PFX_FILE=${env.HOME_DIR}/certs/cert.pfx \
+                            -e CODE_SIGNING_P12_PASSWORD=${PFX_CREDS} \
+                            -v ${CERT_DIR}:${env.HOME_DIR}/certs:z \
+                            -v ${PUBLIC_ARTIFACTS_DIR}:${DOCKER_AGENT_PUBLIC_ARTIFACTS_DIR}:z
+                            """
+                        }
+                    }
+
+                    stages {
+                        stage('Initialize Garasign') {
+                            steps {
+                                script {
+                                    initializeGaraClient()
+                                }
+                            }
+                        }
+
+                        stage('Export Certificates') {
+                            steps {
+                                script {
+                                    exportPublicCertificates()
+                                }
+                            }
+                        }
+
+                        stage('Generate Signatures') {
+                            steps {
+                                script {
+                                    cosignLogin()
+                                    signImages()
+                                }
+                            }
+                        }
+
+                        stage('Verify Signatures') {
+                            steps {
+                                script {
+                                    verifyImageSignatures()
+                                }
+                            }
                         }
                     }
                 }
 
-                stage('Verify Signatures') {
+                stage('Upload Artifacts') {
                     steps {
                         script {
-                            verifyImageSignatures()
+                            uploadArtifacts()
                         }
                     }
                 }
             }
-        }
 
-        stage('Upload Artifacts') {
-            agent { label 'shared-x86-centos9' }
-            steps {
-                script {
-                    uploadArtifacts()
+            post {
+                always {
+                    script {
+                        cleanup()
+                    }
                 }
             }
         }
     }
-    
+
     post {
-        always {
-            script {
-                cleanup()
-            }
-        }
         success {
             echo "✓ Image signing pipeline completed successfully for version ${params.VERSION}"
         }
@@ -365,6 +392,20 @@ pipeline {
     }
 }
 
+/**
+ * Fails the build if EXCLUDED_IMAGES contains a name that is not a known image, so that a typo
+ * (e.g. 'ai-service') is reported instead of silently building and signing that image.
+ * Valid names come from the IMAGE_NAMES list defined at the top of this file.
+ */
+def validateExcludedImages() {
+    def invalidImages = (params.EXCLUDED_IMAGES ?: '').tokenize().findAll { !IMAGE_NAMES.contains(it) }
+
+    if (invalidImages) {
+        error "Invalid value(s) in EXCLUDED_IMAGES: ${invalidImages.join(', ')}. Valid image names: ${IMAGE_NAMES.join(', ')}"
+    }
+
+    echo 'EXCLUDED_IMAGES validated successfully'
+}
 
 /**
  * Returns true if the given imageName is present in the EXCLUDED_IMAGES parameter.
@@ -384,15 +425,43 @@ def checkoutRepository() {
         git clone ${env.AI_SERVICES_REPO_URL}
         cd ${env.REPO_DIR}
         git checkout ${params.VERSION}
-        ls -lrt
     """
 
-    echo "✓ Repository checked out successfully"
+    echo '✓ Repository checked out successfully'
 }
 
+/**
+ * Returns the opensearch image to sign, read from the checked-out repo, or '' if none is found.
+ * The first reference found under ai-services/assets (values.yaml) is used.
+ */
+def getOpensearchImage() {
+    def opensearchImage = ''
+    dir(env.REPO_DIR) {
+        opensearchImage = sh(returnStdout: true, script: '''#!/bin/bash
+            set -euo pipefail
+
+            # Registry can be either icr.io/ai-services or icr.io/ai-services-cicd
+            grep -rhoE "icr[.]io/ai-services(-cicd)?/opensearch:[^[:space:]]+" ai-services/assets | sed -n '1p' || true
+        ''').trim()
+    }
+
+    if (!opensearchImage) {
+        // Do not fail the pipeline; mark the stage/build UNSTABLE (yellow) and continue without it.
+        // The empty value is filtered out of the image list in generateImageList().
+        echo 'opensearch image not found in ai-services/assets, skipping it'
+        unstable('Opensearch image not found in ai-services/assets')
+        return ''
+    }
+
+    // Override the opensearch registry to ai-services-cicd: signatures can only be
+    // published to the ai-services-cicd namespace, so the image must be referenced from there.
+    opensearchImage = opensearchImage.replace('icr.io/ai-services/opensearch', 'icr.io/ai-services-cicd/opensearch')
+    echo "Opensearch image to sign: ${opensearchImage}"
+    return opensearchImage
+}
 
 /**
- * Exposes ICR_USERNAME and ICR_PASSWORD (from the icr-iam-creds credential) as environment
+ * Exposes ICR_USERNAME and ICR_PASSWORD (from the icr-cicd-namespace-creds credential) as environment
  * variables for the given closure, and ensures the password is masked in console logs via
  * withCredentials.
  *
@@ -401,7 +470,7 @@ def checkoutRepository() {
  */
 def withIcrCredentials(Closure body) {
     withCredentials([usernamePassword(
-        credentialsId: 'icr-iam-creds',
+        credentialsId: 'icr-cicd-namespace-creds',
         usernameVariable: 'ICR_USERNAME',
         passwordVariable: 'ICR_PASSWORD'
     )]) {
@@ -409,42 +478,64 @@ def withIcrCredentials(Closure body) {
     }
 }
 
+/**
+ * Returns the path of the per-service Makefile, e.g. project-ai-services/services/forecast/Makefile.
+ *
+ * Service images are built through the shared services/Makefile, which delegates to
+ * services/<service>/Makefile. The shared Makefile always exists, so the per-service one
+ * must be checked separately to detect services that have no Makefile of their own.
+ */
+def getServiceMakefilePath(String serviceName) {
+    return "${REPO_DIR}/services/${serviceName}/Makefile"
+}
+
 def buildAndPublishImage(String imagePath, String imageName) {
-    def serviceName = ''
-    def makeFilePath = "${REPO_DIR}"
-    if (imagePath.startsWith('services/')) {
-        serviceName = imagePath.split('/')[1]
-        makeFilePath += '/services'
-    } else {
-        makeFilePath += "/${imagePath}"
-    }
+    def isService = imagePath.startsWith('services/')
 
-    println "Makefile path: ${makeFilePath}"
+    // For services (e.g. services/forecast/) the service name is the second path segment;
+    // it is passed to the shared Makefile as SERVICE=<name>. Other images have no service name.
+    def serviceName = isService ? imagePath.split('/')[1] : ''
 
-    if (!fileExists("${makeFilePath}/Makefile")) {
-        echo "Makefile not found at ${makeFilePath}/Makefile, skipping build and publish for ${imageName}"
+    // Services are built from the shared services/ directory; other images from their own directory
+    def makeFilePath = isService ? "${REPO_DIR}/services" : "${REPO_DIR}/${imagePath}"
+
+    echo "Makefile path: ${makeFilePath}"
+
+    // Makefile that must exist for this image: the per-service Makefile for services
+    // (the shared services/Makefile always exists), the image's own Makefile otherwise
+    def requiredMakefile = isService ? getServiceMakefilePath(serviceName) : "${makeFilePath}/Makefile"
+    if (!fileExists(requiredMakefile)) {
+        echo "Makefile not found at ${requiredMakefile}, skipping build and publish for ${imageName}"
         return null
     }
 
-    def tag = sh(script: "make --no-print-directory -C ${makeFilePath} image-tag SERVICE=${serviceName}", returnStdout: true).trim()
-    def icrImage = "${env.ICR_REGISTRY}/${imageName}:${tag}"
+    try {
+        def tag = sh(script: "make --no-print-directory -C ${makeFilePath} image-tag SERVICE=${serviceName}", returnStdout: true).trim()
+        def icrImage = "${env.ICR_REGISTRY}/${imageName}:${tag}"
 
-    println "Image path: ${icrImage}"
+        echo "Image path: ${icrImage}"
 
-    // Run the Makefile build and push targets to publish the image to ICR
-    withIcrCredentials {
-        sh """
-            make --no-print-directory -C ${makeFilePath} build SERVICE=${serviceName} REGISTRY=${env.ICR_REGISTRY} \\
-                REGISTRY_USER=\$ICR_USERNAME \\
-                REGISTRY_PASSWORD=\$ICR_PASSWORD
-            make --no-print-directory -C ${makeFilePath} push SERVICE=${serviceName} REGISTRY=${env.ICR_REGISTRY} \\
-                REGISTRY_USER=\$ICR_USERNAME \\
-                REGISTRY_PASSWORD=\$ICR_PASSWORD
-        """
+        // Run the Makefile build and push targets to publish the image to ICR
+        withIcrCredentials {
+            sh """
+                make --no-print-directory -C ${makeFilePath} build SERVICE=${serviceName} REGISTRY=${env.ICR_REGISTRY} \\
+                    REGISTRY_USER=\$ICR_USERNAME \\
+                    REGISTRY_PASSWORD=\$ICR_PASSWORD
+                make --no-print-directory -C ${makeFilePath} push SERVICE=${serviceName} REGISTRY=${env.ICR_REGISTRY} \\
+                    REGISTRY_USER=\$ICR_USERNAME \\
+                    REGISTRY_PASSWORD=\$ICR_PASSWORD
+            """
+        }
+
+        echo "✓ Successfully built and pushed: ${icrImage}"
+        return icrImage
+    } catch (err) {
+        // Do not fail the stage; mark the build UNSTABLE and let the pipeline proceed.
+        // A null return value is filtered out of the image list in generateImageList().
+        echo "✗ Failed to build and publish ${imageName}: ${err}"
+        unstable("Build/publish failed for ${imageName}")
+        return null
     }
-
-    echo "✓ Successfully built and pushed: ${icrImage}"
-    return icrImage
 }
 
 def buildToolArmImage(String imagePath, String imageName) {
@@ -495,7 +586,7 @@ EOF
                     --push
             """
         }
-        
+
         echo "✓ Successfully built and pushed ARM64: ${icrImage}"
     }
     return icrImage
@@ -504,7 +595,7 @@ EOF
 def createToolsManifest() {
     def manifestImage = ''
     dir("${REPO_DIR}/images/tools/") {
-        echo "Creating multi-arch manifest for tools image..."
+        echo 'Creating multi-arch manifest for tools image...'
 
         withIcrCredentials {
             sh """
@@ -527,7 +618,7 @@ def createToolsManifest() {
 }
 
 def setupCerts() {
-    echo "Setting up certificate directory..."
+    echo 'Setting up certificate directory...'
 
     sh """
         mkdir -p ${env.CERT_DIR}
@@ -543,11 +634,11 @@ def setupCerts() {
         """
     }
 
-    echo "✓ Certificates prepared successfully"
+    echo '✓ Certificates prepared successfully'
 }
 
 def generateImageList() {
-    echo "Generating image list for signing..."
+    echo 'Generating image list for signing...'
 
     def images = [
         env.ICR_SERVICE_BASE_IMAGE,
@@ -567,19 +658,11 @@ def generateImageList() {
         env.ICR_TOOL_IMAGE,
         env.ICR_VLLM_ROCM_IMAGE,
         env.ICR_AI_SERVICES_IMAGE,
-        env.ICR_AI_SERVICES_MCP_IMAGE
-    ].findAll { it != null }
-
-    // Append any signature-only images supplied via the SIGNATURE_ONLY_IMAGES parameter
-    def signatureOnlyImages = params.SIGNATURE_ONLY_IMAGES?.toString()?.trim()
-    if (signatureOnlyImages) {
-        def extras = signatureOnlyImages.tokenize().findAll { it }
-        images.addAll(extras)
-        echo "Adding ${extras.size()} signature-only image(s) for signing: ${extras}"
-    }
+        env.ICR_AI_SERVICES_MCP_IMAGE,
+        env.ICR_OPENSEARCH_IMAGE
+    ].findAll { it && it != 'null' }
 
     def imageList = images.join('\n') + '\n'
-
 
     dir("${CERT_DIR}") {
         writeFile file: 'images.txt', text: imageList
@@ -642,24 +725,24 @@ def exportPublicCertificates() {
 }
 
 def signImages() {
-    echo "Signing images with Cosign..."
-    
+    echo 'Signing images with Cosign...'
+
     sh """
         set +x  # Disable command echoing for sensitive operations
-        
+
         # Retrieve PKCS11 token
         pkc_token=\$(cosign pkcs11-tool list-keys-uris \
             --module-path ${env.GARASIGN_MODULE_PATH} \
             --slot-id ${env.GARASIGN_SLOT_ID} 2>/dev/null | \
             grep pkcs11 | awk '{print \$2}')
-        
+
         if [ -z "\$pkc_token" ]; then
             echo "ERROR: Failed to retrieve PKCS11 token URI"
             exit 1
         fi
-        
+
         echo "✓ PKCS11 token retrieved successfully"
-        
+
         # Sign each image
         while IFS= read -r image; do
             if [ -n "\$image" ]; then
@@ -672,13 +755,13 @@ def signImages() {
                     \$image
             fi
         done < ${HOME_DIR}/certs/images.txt
-        
+
         echo "✓ All images signed successfully"
     """
 }
 
 def verifyImageSignatures() {
-    echo "Verifying image signatures with Cosign..."
+    echo 'Verifying image signatures with Cosign...'
 
     sh """
         set +x
@@ -715,7 +798,7 @@ def uploadArtifacts() {
 }
 
 def cleanup() {
-    echo "Cleaning up temporary directories..."
+    echo 'Cleaning up temporary directories...'
 
     sh """
         rm -rf ${env.CERT_DIR} || true
