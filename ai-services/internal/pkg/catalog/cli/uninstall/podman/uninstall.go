@@ -32,9 +32,13 @@ func UninstallCatalog(ctx context.Context, opts cliutils.UninstallOptions) error
 	}
 
 	if len(pods) == 0 {
-		// No pods to uninstall, but a stale registry auth secret may still be left over
-		// from a previous install. Remove it so a reinstall starts with a clean state.
-		return podmanutils.DeleteSecrets(ctx, rt, []string{constants.PodmanAuthSecret})
+		// No pods to uninstall, but a stale registry auth secret and its volume may still be
+		// left over from a previous install. Remove them so a reinstall starts with a clean state.
+		if err := podmanutils.DeleteSecrets(ctx, rt, []string{constants.PodmanAuthSecret}); err != nil {
+			return err
+		}
+
+		return podmanutils.DeleteVolumes(ctx, rt, []string{constants.PodmanAuthSecret})
 	}
 
 	// Warn about potential application staleness
@@ -82,6 +86,9 @@ func performCleanup(ctx context.Context, rt *podman.PodmanClient, pods []types.P
 	secretsToDelete = append(secretsToDelete, constants.PodmanAuthSecret)
 
 	volumesToDelete, volumesToSkip := podmanutils.FetchVolumesToDelete(pods)
+	// The volume backing the registry auth secret is rebuilt from it on every configure, so it
+	// is always removed too, even with --skip-cleanup.
+	volumesToDelete = append(volumesToDelete, constants.PodmanAuthSecret)
 
 	// Delete catalog pods
 	if err := podmanutils.DeletePods(ctx, rt, pods); err != nil {

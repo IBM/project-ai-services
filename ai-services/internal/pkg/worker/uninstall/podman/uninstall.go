@@ -31,9 +31,13 @@ func Uninstall(ctx context.Context, opts workerutils.UninstallOptions) error {
 	if len(pods) == 0 {
 		logger.InfolnCtx(ctx, "No worker pods found — nothing to uninstall.")
 
-		// A stale registry auth secret may still be left over from a previous install.
-		// Remove it so a reinstall starts with a clean state.
-		return podmanutils.DeleteSecrets(ctx, rt, []string{constants.PodmanAuthSecret})
+		// A stale registry auth secret and its volume may still be left over from a previous
+		// install. Remove them so a reinstall starts with a clean state.
+		if err := podmanutils.DeleteSecrets(ctx, rt, []string{constants.PodmanAuthSecret}); err != nil {
+			return err
+		}
+
+		return podmanutils.DeleteVolumes(ctx, rt, []string{constants.PodmanAuthSecret})
 	}
 
 	logger.Warningln("Ensure no application pods are running on this worker before uninstalling, as they will become unreachable and will need to be deleted manually.")
@@ -92,6 +96,9 @@ func PerformCleanup(ctx context.Context, rt runtime.Runtime, pods []types.Pod, s
 	// It must never be preserved, otherwise a reinstall would reuse stale credentials.
 	secretsToDelete = append(secretsToDelete, constants.PodmanAuthSecret)
 	volumesToDelete, volumesToSkip := podmanutils.FetchVolumesToDelete(pods)
+	// The volume backing the registry auth secret is rebuilt from it on every deploy, so it
+	// is always removed too, even with --skip-cleanup.
+	volumesToDelete = append(volumesToDelete, constants.PodmanAuthSecret)
 
 	logger.InfofCtx(ctx, "Using base directory for cleanup: %s\n", baseDir)
 
