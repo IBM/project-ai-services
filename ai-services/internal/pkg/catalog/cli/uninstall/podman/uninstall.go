@@ -27,8 +27,14 @@ func UninstallCatalog(ctx context.Context, opts cliutils.UninstallOptions) error
 	}
 
 	pods, err := clicommon.GetCatalogPods(ctx, rt)
-	if err != nil || len(pods) == 0 {
+	if err != nil {
 		return err
+	}
+
+	if len(pods) == 0 {
+		// No pods to uninstall, but a stale registry auth secret may still be left over
+		// from a previous install. Remove it so a reinstall starts with a clean state.
+		return podmanutils.DeleteSecrets(ctx, rt, []string{constants.PodmanAuthSecret})
 	}
 
 	// Warn about potential application staleness
@@ -71,6 +77,9 @@ func performCleanup(ctx context.Context, rt *podman.PodmanClient, pods []types.P
 	// The local worker's shared catalog auth secret carries no pod label. It is rebuilt on every
 	// deploy, so it is always removed, even with --skip-cleanup.
 	secretsToDelete = append(secretsToDelete, constants.CatalogAuthSecret)
+	// The registry auth secret is re-created from the host's auth.json on every configure.
+	// It must never be preserved, otherwise a reinstall would reuse stale credentials.
+	secretsToDelete = append(secretsToDelete, constants.PodmanAuthSecret)
 
 	volumesToDelete, volumesToSkip := podmanutils.FetchVolumesToDelete(pods)
 
