@@ -1,0 +1,71 @@
+@use "carbonTokens" as *;
+
+// Pins columns while the table scrolls horizontally. Include inside the
+// `.cds--data-table` rule. Sticky cells need an opaque background so scrolled
+// content doesn't show through, so each mixin also sets the Carbon layer colors.
+
+// $index is the 1-based column to pin. $offset is the inline-start inset, used to
+// sit this column after an already pinned one (see sticky-expand-column).
+@mixin sticky-first-column($index: 1, $offset: 0) {
+  th:nth-child(#{$index}),
+  td:nth-child(#{$index}) {
+    position: sticky;
+    inset-inline-start: $offset;
+    z-index: 1;
+  }
+
+  td:nth-child(#{$index}) {
+    background-color: $layer;
+  }
+
+  th:nth-child(#{$index}) {
+    background-color: $layer-accent;
+  }
+
+  tbody tr:hover td:nth-child(#{$index}) {
+    background-color: $layer-hover;
+  }
+}
+
+// Pins the expand chevron column (column 1) and the Name column (column 2) after it,
+// so the chevron stays reachable while scrolling. The chevron column gets a fixed
+// width so the Name column's offset matches it exactly.
+@mixin sticky-expand-column {
+  :global(th.cds--table-expand),
+  :global(td.cds--table-expand) {
+    inline-size: $spacing-07;
+    min-inline-size: $spacing-07;
+    max-inline-size: $spacing-07;
+  }
+
+  @include sticky-first-column(1);
+  @include sticky-first-column(2, $spacing-07);
+}
+
+@mixin sticky-last-column {
+  th:last-child,
+  td:last-child {
+    position: sticky;
+    inset-inline-end: 0;
+    z-index: 1;
+  }
+
+  td:last-child {
+    background-color: $layer;
+  }
+
+  th:last-child {
+    background-color: $layer-accent;
+  }
+
+  tbody tr:hover td:last-child {
+    background-color: $layer-hover;
+  }
+
+  // Each sticky cell is its own stacking context, so the actions button tooltip
+  // would be painted over by the next row's pinned cell. Lift the active cell.
+  td:last-child:hover,
+  td:last-child:focus-within {
+    z-index: 2;
+  }
+}

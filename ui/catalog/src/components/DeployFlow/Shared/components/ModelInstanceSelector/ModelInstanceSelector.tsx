@@ -1,5 +1,12 @@
 import type { FC } from "react";
-import { Toggle } from "@carbon/react";
+import {
+  Layer,
+  Toggle,
+  Toggletip,
+  ToggletipButton,
+  ToggletipContent,
+} from "@carbon/react";
+import { Information } from "@carbon/icons-react";
 import type { ModelDeployment } from "@/types/api.types";
 import { DeployedInstancesTable } from "../DeployedInstancesTable/DeployedInstancesTable";
 import styles from "./ModelInstanceSelector.module.scss";
@@ -38,26 +45,41 @@ export const ModelInstanceSelector: FC<ModelInstanceSelectorProps> = ({
 
   return (
     <div className={styles.selector}>
-      <Toggle
-        id={`${componentType}-register-new-toggle`}
-        size="sm"
-        labelText={text}
-        hideLabel
-        toggled={!existing}
-        onToggle={(checked: boolean) =>
-          onModeChange(checked ? "new" : "existing")
-        }
-      />
+      <div className={styles.toggleRow}>
+        <Toggle
+          id={`${componentType}-register-new-toggle`}
+          size="sm"
+          labelText={text}
+          hideLabel
+          toggled={!existing}
+          onToggle={(checked: boolean) =>
+            onModeChange(checked ? "new" : "existing")
+          }
+        />
+        <Toggletip align="bottom-start" autoAlign>
+          <ToggletipButton label="Additional information">
+            <Information />
+          </ToggletipButton>
+          <ToggletipContent>
+            <p>
+              Decide to register a new model and backend pair as part of the new
+              service or reuse an existing registered model.
+            </p>
+          </ToggletipContent>
+        </Toggletip>
+      </div>
       {existing && (
-        <div className={styles.table}>
+        // Layer lifts the table one level so it is white on the gray service card.
+        <Layer className={styles.table}>
           <DeployedInstancesTable
             instancesUrl={instancesUrl}
             componentType={componentType}
             selectedInstanceId={selectedInstanceId}
             onSelect={onSelect}
+            onRegisterNew={() => onModeChange("new")}
           />
           {errorText && <p className={styles.error}>{errorText}</p>}
-        </div>
+        </Layer>
       )}
     </div>
   );
