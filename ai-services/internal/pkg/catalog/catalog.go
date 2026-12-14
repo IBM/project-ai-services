@@ -1258,7 +1258,7 @@ func (p *CatalogProvider) loadTemplatesFromPath(
 		}
 
 		templateName := filepath.Base(path)
-		tmpl, err := texttemplate.New(templateName).Parse(string(templateData))
+		tmpl, err := texttemplate.New(templateName).Funcs(utils.TemplateFuncs()).Parse(string(templateData))
 		if err != nil {
 			return fmt.Errorf("failed to parse template %s: %w", templateName, err)
 		}
