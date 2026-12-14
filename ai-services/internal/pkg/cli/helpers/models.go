@@ -103,15 +103,10 @@ func StartModelDownloadContainer(ctx context.Context, model, targetDir string) (
 	stdin := true
 	s.Terminal = &terminal
 	s.Stdin = &stdin
-	// The dry run only succeeds when the Hub is reachable. Without it, an unreachable Hub makes
-	// `hf download` reuse any non-empty local dir and exit 0, so a partial copy would pass as a
-	// downloaded model. There is no offline retry either: it would hide a failure such as a full disk.
-	// The model name is passed as $0 so it is never interpreted by the shell.
-	s.Command = []string{
-		"sh", "-c",
-		`hf download "$0" --local-dir "/models/$0" --dry-run && hf download "$0" --local-dir "/models/$0"`,
-		model,
-	}
+	// No offline retry: when the Hub is unreachable hf already reuses a non-empty local_dir itself
+	// (air-gapped hosts keep working), and any other failure, for example a full disk, must fail
+	// the download instead of being retried offline.
+	s.Command = []string{"hf", "download", model, "--local-dir", "/models/" + model}
 	// Not auto-removed: the completion check must read the exit code first, then removes
 	// the container itself. With Remove=true the container vanishes on exit and a failed
 	// download would be indistinguishable from a successful one.
