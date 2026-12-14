@@ -360,11 +360,12 @@
 }
 
 // Service config card — read-only display
-// Two-column grid: the label column is as wide as the longest label, and every
-// row shares it (subgrid) so values line up 32px after the longest label.
+// Two-column grid: the label column is as wide as the longest label (capped at
+// 40% so a very long label wraps instead of pushing the values out of view), and
+// every row shares it (subgrid) so values line up 32px after the label column.
 .serviceConfigContent {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
   column-gap: $spacing-07;
   row-gap: $spacing-05;
 }
