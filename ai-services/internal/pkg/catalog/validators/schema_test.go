@@ -228,6 +228,27 @@ func TestValidateParams_EdgeCases(t *testing.T) {
 			schema:    nil,
 			wantError: false,
 		},
+		{
+			name:   "empty params with required properties",
+			params: map[string]any{},
+			schema: map[string]any{
+				"type":     "object",
+				"required": []any{"license"},
+				"properties": map[string]any{
+					"license": map[string]any{"type": "object"},
+				},
+			},
+			wantError: true,
+		},
+		{
+			name:   "nil params with required properties",
+			params: nil,
+			schema: map[string]any{
+				"type":     "object",
+				"required": []any{"license"},
+			},
+			wantError: true,
+		},
 	}
 
 	for _, tt := range tests {
