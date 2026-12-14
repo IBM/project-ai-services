@@ -72,6 +72,6 @@ export const PROVIDER_TAG_LABELS: Record<string, string> = {
   "vllm-spyre": "IBM Spyre",
   "vllm-cpu": "CPU",
   watsonx: "Remote",
-  "vllm-rocm": "AMD",
+  "vllm-rocm": "AMD GPU",
   hosted_vllm: "Remote",
 };
