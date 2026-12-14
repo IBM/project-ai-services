@@ -39,5 +39,5 @@ func TestLoadTemplatePods(t *testing.T) {
 		"litellm-db-secret",
 	}, secretsToSkip)
 	assert.Contains(t, volumesToSkip, "podman-auth-secret")
-	assert.Contains(t, volumesToSkip, "catalog-caddy-cert-secret")
+	assert.Contains(t, volumesToSkip, "caddy-cert-secret")
 }
