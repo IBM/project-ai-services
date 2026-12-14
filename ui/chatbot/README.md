@@ -61,3 +61,9 @@ ESLint 10 does not fix this on its own, because it still depends on `minimatch@1
 `es-toolkit` is a transitive dependency of `@carbon/react`, whose declared range (`^1.27.0`) still allows older releases. The `overrides` block enforces `es-toolkit@^1.53.2` so a regenerated lockfile cannot resolve to an older version.
 
 **Remove this override once `@carbon/react` raises its own `es-toolkit` minimum to `^1.53.2` or higher.**
+
+### `form-data` override in `package.json`
+
+`form-data` is a transitive dependency of `axios`, whose declared range (`^4.0.6`) allows older releases. The `overrides` block enforces `form-data@^4.0.7` so a regenerated lockfile cannot resolve to an older version.
+
+**Remove this override once `axios` raises its own `form-data` minimum to `^4.0.7` or higher.**
