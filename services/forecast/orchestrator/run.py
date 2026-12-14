@@ -73,6 +73,11 @@ _lock = asyncio.Lock()
 _SINGLE_RUNNING_INDEX = "idx_jobs_single_running"
 
 
+def training_in_progress() -> bool:
+    """True while a training runs, which includes its publish, its load into Triton and its retention."""
+    return _lock.locked()
+
+
 @dataclass(frozen=True)
 class AttemptFailure:
     """Why an attempt failed. ``message`` is written for the user."""

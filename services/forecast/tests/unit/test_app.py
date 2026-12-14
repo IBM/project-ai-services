@@ -50,7 +50,7 @@ def _startup_dependencies_stubbed():
         settings.forecast, "db_encryption_key", SecretStr("0123456789abcdef0123456789abcdef")
     ), patch("forecast.app.triton_url_check", return_value=None), patch(
         "forecast.app.reload_forecasters", new_callable=AsyncMock
-    ):
+    ), patch("forecast.app.reconcile_forecasters_forever", new_callable=AsyncMock):
         yield
 
 
@@ -296,6 +296,7 @@ def test_unexpected_exception_is_500_without_details(error_app):
 def test_settings_defaults(monkeypatch):
     for name in (
         "MODEL_REPO_PATH", "SCRATCH_DIR", "DATA_DIR", "TRITON_URL", "TRITON_STARTUP_WAIT_S",
+        "TRITON_RECONCILE_INTERVAL_S",
         "TRITON_LOAD_TIMEOUT_S", "TRITON_INFER_TIMEOUT_S", "FORECASTER_RETENTION_COUNT",
         "DEFAULT_TIME_LIMIT_SECONDS", "TRAINING_MAX_ATTEMPTS",
         "TRAINING_RETRY_DELAY_SECONDS",
@@ -320,6 +321,7 @@ def test_settings_defaults(monkeypatch):
     assert str(config.scratch_dir) == "/var/cache/forecast/scratch"
     assert str(config.data_dir) == "/data"
     assert config.triton_startup_wait_s == 120
+    assert config.triton_reconcile_interval_s == 30
     assert config.triton_load_timeout_s == 120
     assert config.triton_infer_timeout_s == 30
     assert config.forecaster_retention_count == 5
@@ -801,3 +803,39 @@ def test_the_scheduler_does_not_start_while_the_reload_is_running():
             pass
 
     assert events == ["reload done", "start_scheduler"]
+
+
+@pytest.mark.unit
+def test_the_reconcile_task_runs_while_the_app_serves_and_is_cancelled_at_shutdown():
+    import forecast.app as forecast_app
+
+    state = {}
+
+    async def forever(interval_s):
+        state["interval"] = interval_s
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            state["cancelled"] = True
+            raise
+
+    with patch.object(forecast_app, "close_db_connections"), patch.object(
+        forecast_app, "reconcile_forecasters_forever", side_effect=forever
+    ):
+        with TestClient(forecast_app.app):
+            assert state["interval"] == forecast_app.settings.forecast.triton_reconcile_interval_s
+
+    assert state["cancelled"] is True
+
+
+@pytest.mark.unit
+def test_the_reconcile_task_is_not_started_when_its_interval_is_zero():
+    import forecast.app as forecast_app
+
+    with patch.object(forecast_app, "close_db_connections"), patch.object(
+        forecast_app.settings.forecast, "triton_reconcile_interval_s", 0
+    ), patch.object(forecast_app, "reconcile_forecasters_forever") as forever:
+        with TestClient(forecast_app.app):
+            pass
+
+    forever.assert_not_called()

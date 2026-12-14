@@ -266,3 +266,140 @@ def test_an_unexpected_error_is_logged_and_does_not_escape(reload_env, monkeypat
         asyncio.run(recovery.reload_forecasters())
 
     assert "Loading the forecasters into Triton failed" in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# Reconcile: Triton restarts while the API keeps running
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def reconcile_env(reload_env, monkeypatch):
+    clock = {"now": 1000.0}
+    training = {"running": False}
+    monkeypatch.setattr(recovery, "_monotonic", lambda: clock["now"])
+    monkeypatch.setattr(recovery, "training_in_progress", lambda: training["running"])
+    monkeypatch.setattr(recovery, "_retry_after", {})
+
+    def install(triton, wanted):
+        reload_env(triton, wanted)
+        return triton, clock, training
+
+    return install
+
+
+def test_reconcile_loads_the_forecasters_that_triton_lost(reconcile_env):
+    triton, _, _ = reconcile_env(FakeTriton(served=set()), wanted=[A, B])
+
+    asyncio.run(recovery.reconcile_forecasters_once())
+
+    assert triton.loads == [A, B]
+    assert triton.waits == [0]  # One poll, no wait for Triton.
+
+
+def test_reconcile_does_nothing_when_triton_serves_every_forecaster(reconcile_env):
+    triton, _, _ = reconcile_env(FakeTriton(served={A, B}), wanted=[A, B])
+
+    asyncio.run(recovery.reconcile_forecasters_once())
+
+    assert triton.loads == []
+
+
+def test_reconcile_leaves_a_triton_that_is_not_ready_for_the_next_check(reconcile_env):
+    triton, _, _ = reconcile_env(FakeTriton(ready=False), wanted=[A])
+
+    asyncio.run(recovery.reconcile_forecasters_once())
+
+    assert triton.loads == []
+
+
+def test_reconcile_does_nothing_while_a_training_runs(reconcile_env):
+    triton, _, training = reconcile_env(FakeTriton(), wanted=[A])
+    training["running"] = True
+
+    asyncio.run(recovery.reconcile_forecasters_once())
+
+    assert triton.loads == [] and triton.waits == []
+
+
+def test_reconcile_stops_loading_when_a_training_starts_in_between(reconcile_env):
+    triton, _, training = reconcile_env(FakeTriton(), wanted=[A, B, C])
+    load = triton.load_model
+
+    async def load_then_train(name):
+        await load(name)
+        training["running"] = True
+
+    triton.load_model = load_then_train
+
+    asyncio.run(recovery.reconcile_forecasters_once())
+
+    assert triton.loads == [A]
+
+
+def test_reconcile_does_not_retry_a_failing_forecaster_before_the_backoff(reconcile_env, caplog):
+    triton, clock, _ = reconcile_env(FakeTriton(failing={A}), wanted=[A, B])
+
+    with caplog.at_level("ERROR"):
+        asyncio.run(recovery.reconcile_forecasters_once())
+    assert triton.loads == [A, B]
+
+    clock["now"] += recovery._LOAD_RETRY_BACKOFF_S - 1
+    asyncio.run(recovery.reconcile_forecasters_once())
+    assert triton.loads == [A, B]  # B is served, A is still backed off.
+
+    clock["now"] += 1
+    asyncio.run(recovery.reconcile_forecasters_once())
+    assert triton.loads == [A, B, A]
+
+
+def test_reconcile_forgets_the_backoff_of_a_forecaster_that_is_no_longer_ready(reconcile_env):
+    triton, _, _ = reconcile_env(FakeTriton(failing={A}), wanted=[A])
+    asyncio.run(recovery.reconcile_forecasters_once())
+    assert A in recovery._retry_after
+
+    recovery.runs.list_ready_forecaster_names = lambda: [B]
+    asyncio.run(recovery.reconcile_forecasters_once())
+
+    assert A not in recovery._retry_after
+
+
+def test_reconcile_does_not_raise_when_the_index_cannot_be_read(reconcile_env, caplog):
+    triton, _, _ = reconcile_env(FakeTriton(index_error=TritonLoadError("Triton cannot be reached")), wanted=[A])
+
+    with caplog.at_level("WARNING"):
+        asyncio.run(recovery.reconcile_forecasters_once())
+
+    assert triton.loads == []
+    assert "Triton cannot be reached" in caplog.text
+
+
+def test_reconcile_does_not_raise_on_an_unexpected_error(reconcile_env, monkeypatch, caplog):
+    reconcile_env(FakeTriton(), wanted=[A])
+    monkeypatch.setattr(recovery.runs, "list_ready_forecaster_names", lambda: (_ for _ in ()).throw(RuntimeError("db")))
+
+    with caplog.at_level("ERROR"):
+        asyncio.run(recovery.reconcile_forecasters_once())
+
+    assert "Checking that Triton serves the forecasters failed" in caplog.text
+
+
+def test_the_reconcile_loop_checks_every_interval_and_stops_when_cancelled(monkeypatch):
+    sleeps, checks = [], []
+
+    async def sleep(seconds):
+        sleeps.append(seconds)
+        if len(sleeps) > 2:
+            raise asyncio.CancelledError
+
+    async def check():
+        checks.append(1)
+
+    monkeypatch.setattr(recovery, "_sleep", sleep)
+    monkeypatch.setattr(recovery, "reconcile_forecasters_once", check)
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(recovery.reconcile_forecasters_forever(30))
+
+    assert sleeps == [30, 30, 30] and len(checks) == 2
+
