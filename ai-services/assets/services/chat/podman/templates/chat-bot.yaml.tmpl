@@ -112,7 +112,7 @@ spec:
         {{- end }}
         - name: CHATBOT_SYSTEM_PROMPT
           {{- if .Values.backend.systemPrompt }}
-          value: "{{ .Values.backend.systemPrompt }}"
+          value: {{ .Values.backend.systemPrompt | quote }}
           {{- else }}
           value: ""
           {{ end }}
