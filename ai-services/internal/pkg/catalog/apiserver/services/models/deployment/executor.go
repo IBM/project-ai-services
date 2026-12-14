@@ -169,13 +169,30 @@ func liteLLMMetadata(metadata map[string]any, modelID string) map[string]any {
 }
 
 // Fail records that a local plan failed: the component moves to Error with the cause as its
-// message.
+// message. The full raw error is always logged for operators; only a sanitized message is
+// persisted so raw LiteLLM response bodies, stack traces, and JSON blobs never surface in the
+// API, the UI, or the DB status column.
 func (e *ModelExecutor) Fail(ctx context.Context, plan *types.LocalPlan, cause error) {
-	logger.ErrorfCtx(ctx, "Model deployment failed for %s: %v", plan.ComponentID, cause)
+	// Always log the full detail first so operators can diagnose from logs.
+	var probeErr *litellm.ProbeError
+	if errors.As(cause, &probeErr) {
+		logger.ErrorfCtx(ctx, "Model deployment failed for %s (LiteLLM probe): %s", plan.ComponentID, probeErr.Detail())
+	} else {
+		logger.ErrorfCtx(ctx, "Model deployment failed for %s: %v", plan.ComponentID, cause)
+	}
+
+	// Sanitize before persisting: strip LiteLLM response bodies from both probe errors
+	// and raw LiteLLM management-API errors (RegisterModel, DeregisterModel, etc.).
+	var msg string
+	if errors.As(cause, &probeErr) {
+		msg = validators.SanitizeProbeError(probeErr.Detail())
+	} else {
+		msg = validators.SanitizeLiteLLMError(cause)
+	}
 
 	// Use a fresh context: ctx may already be expired (timeout) and the status must still be saved.
 	statusCtx := context.WithoutCancel(ctx)
-	if err := e.componentRepo.UpdateStatus(statusCtx, plan.ComponentID, dbmodels.ComponentStatusError, cause.Error()); err != nil {
+	if err := e.componentRepo.UpdateStatus(statusCtx, plan.ComponentID, dbmodels.ComponentStatusError, msg); err != nil {
 		logger.ErrorfCtx(ctx, "failed to mark component %s as errored: %v", plan.ComponentID, err)
 	}
 }
@@ -202,10 +219,18 @@ func (e *ModelExecutor) ExecuteRemote(ctx context.Context, plan *types.RemotePla
 	if err := e.gateway.Register(ctx, &plan.Route); err != nil {
 		var probeErr *litellm.ProbeError
 		if errors.As(err, &probeErr) {
-			return validators.Unprocessable("%s", probeErr.Error())
+			// Log the full LiteLLM detail for operators, but return a sanitized
+			// message to the caller so stack traces and raw JSON never reach the API consumer.
+			logger.ErrorfCtx(ctx, "LiteLLM probe failed for route %q: %s", plan.Route.Model, probeErr.Detail())
+
+			return validators.Unprocessable("%s", validators.SanitizeProbeError(probeErr.Detail()))
 		}
 
-		return err
+		// Log the full raw error (may contain large LiteLLM JSON bodies) for operators,
+		// then return only the sanitized message to the caller.
+		logger.ErrorfCtx(ctx, "LiteLLM registration failed for route %q: %v", plan.Route.Model, err)
+
+		return fmt.Errorf("%s", validators.SanitizeLiteLLMError(err))
 	}
 
 	if plan.Provider.RequiresRoute() {

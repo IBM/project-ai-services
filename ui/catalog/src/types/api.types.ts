@@ -34,13 +34,20 @@ export interface CatalogAboutSubSection {
   value: string;
 }
 
+export interface CatalogAboutLink {
+  label: string;
+  url: string;
+}
+
 export interface CatalogAboutSection {
   title: string;
   value?: string;
   values?: string[] | CatalogAboutSubSection[];
   sections?: CatalogAboutSection[];
+  links?: CatalogAboutLink[];
   ctaLabel?: string;
   url?: string;
+  layout?: string;
 }
 
 export interface ArchitectureDetailsResponse {

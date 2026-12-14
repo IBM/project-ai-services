@@ -1,0 +1,56 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: "redact-postgres-{{ .InstanceSlug }}"
+  labels:
+    ai-services.io/template: "{{ .TemplateID }}"
+    # The platform removes a service's Secrets and volumes from these labels of its pods. Every Secret
+    # of the bundle is listed here, once, on the first pod: all Secrets are made in the first layer, so a
+    # deploy that fails at a later layer still cleans them all up. `kube play` turns each Secret into a
+    # Podman secret *and* a volume of the same name, so the Secrets are listed as volumes too.
+    ai-services.io/secret: "redact-pg-{{ .InstanceSlug }},redact-pginit-{{ .InstanceSlug }},redact-kc-{{ .InstanceSlug }},redact-setup-{{ .InstanceSlug }},redact-app-{{ .InstanceSlug }},redact-authsvc-{{ .InstanceSlug }},redact-kcboot-{{ .InstanceSlug }},redact-config-{{ .InstanceSlug }},redact-authsvc-config-{{ .InstanceSlug }},redact-gateway-{{ .InstanceSlug }},redact-miner-{{ .InstanceSlug }},redact-miner-config-{{ .InstanceSlug }},redact-minersetup-{{ .InstanceSlug }},redact-filter-{{ .InstanceSlug }},redact-branding-{{ .InstanceSlug }}"
+    ai-services.io/volume: "redact-postgres-{{ .InstanceSlug }},redact-pg-{{ .InstanceSlug }},redact-pginit-{{ .InstanceSlug }},redact-kc-{{ .InstanceSlug }},redact-setup-{{ .InstanceSlug }},redact-app-{{ .InstanceSlug }},redact-authsvc-{{ .InstanceSlug }},redact-kcboot-{{ .InstanceSlug }},redact-config-{{ .InstanceSlug }},redact-authsvc-config-{{ .InstanceSlug }},redact-gateway-{{ .InstanceSlug }},redact-miner-{{ .InstanceSlug }},redact-miner-config-{{ .InstanceSlug }},redact-minersetup-{{ .InstanceSlug }},redact-filter-{{ .InstanceSlug }},redact-branding-{{ .InstanceSlug }}"
+spec:
+  restartPolicy: Always
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: "redact-postgres-{{ .InstanceSlug }}"
+    - name: pg-secret
+      secret:
+        secretName: "redact-pg-{{ .InstanceSlug }}"
+    - name: init
+      secret:
+        secretName: "redact-pginit-{{ .InstanceSlug }}"
+  containers:
+    - name: postgres
+      image: "{{ .Values.images.postgres }}"
+      resources:
+        limits:
+          memory: "{{ .Values.memoryLimits.postgres }}"
+      env:
+        - name: POSTGRES_USER
+          value: "postgres"
+        - name: POSTGRES_PASSWORD_FILE
+          value: "/etc/secret/redact-pg/postgres-password"
+      volumeMounts:
+        # Postgres 18 images keep their data under /var/lib/postgresql/18/docker.
+        - name: data
+          mountPath: /var/lib/postgresql
+        - name: pg-secret
+          mountPath: /etc/secret/redact-pg
+          readOnly: true
+        - name: init
+          mountPath: /docker-entrypoint-initdb.d
+          readOnly: true
+      # The deployer waits on this probe before the next layer. Podman runs it inside the container,
+      # and restarts the container when it fails. Timing as explained in redact-app.yaml.tmpl (the
+      # keycloak container); 10 minutes also cover a long crash recovery, which a restart would only
+      # start over.
+      livenessProbe:
+        exec:
+          command: ["pg_isready", "-U", "postgres", "-h", "127.0.0.1"]
+        initialDelaySeconds: 5
+        periodSeconds: 10
+        timeoutSeconds: 5
+        failureThreshold: 60

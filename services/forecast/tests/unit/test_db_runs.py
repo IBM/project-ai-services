@@ -414,6 +414,17 @@ def test_forecaster_names_are_the_directory_names_of_the_rows(database):
     assert runs.list_forecaster_names() == {f"fc_{CONNECTOR_ID}_7", f"fc_{CONNECTOR_ID}_9"}
 
 
+def test_ready_forecaster_names_leave_out_the_retiring_rows_and_start_with_the_newest(database):
+    session = database()
+    session.execute.return_value.all.return_value = [(CONNECTOR_ID, 9), (CONNECTOR_ID, 7)]
+
+    assert runs.list_ready_forecaster_names() == [f"fc_{CONNECTOR_ID}_9", f"fc_{CONNECTOR_ID}_7"]
+
+    statement = sql(session.execute.call_args.args[0])
+    assert "forecasters.status = 'ready'" in statement
+    assert "ORDER BY forecasters.version DESC" in statement
+
+
 def test_scheduled_connectors_are_those_with_a_schedule(database):
     session = database()
     session.execute.return_value.all.return_value = [(CONNECTOR_ID, "daily")]

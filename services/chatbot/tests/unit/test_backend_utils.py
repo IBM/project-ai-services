@@ -267,7 +267,8 @@ class TestValidateQueryLength:
         
         is_valid, error_msg = validate_query_length(
             query="This is a valid query",
-            emb_endpoint="http://localhost:8000"
+            llm_endpoint="http://localhost:8000",
+            api_key="sk-llm"
         )
         
         assert is_valid is True
@@ -288,7 +289,8 @@ class TestValidateQueryLength:
         
         is_valid, error_msg = validate_query_length(
             query="This is a very long query that exceeds the maximum allowed length",
-            emb_endpoint="http://localhost:8000"
+            llm_endpoint="http://localhost:8000",
+            api_key="sk-llm"
         )
         
         assert is_valid is False
@@ -312,7 +314,8 @@ class TestValidateQueryLength:
         
         is_valid, error_msg = validate_query_length(
             query="",
-            emb_endpoint="http://localhost:8000"
+            llm_endpoint="http://localhost:8000",
+            api_key="sk-llm"
         )
         
         assert is_valid is True
@@ -333,7 +336,8 @@ class TestValidateQueryLength:
         
         is_valid, error_msg = validate_query_length(
             query="Query at exact limit",
-            emb_endpoint="http://localhost:8000"
+            llm_endpoint="http://localhost:8000",
+            api_key="sk-llm"
         )
         
         assert is_valid is True
@@ -354,15 +358,16 @@ class TestValidateQueryLength:
         
         is_valid, error_msg = validate_query_length(
             query="Test query",
-            emb_endpoint="http://localhost:8000"
+            llm_endpoint="http://localhost:8000",
+            api_key="sk-llm"
         )
         
         # Should allow request to proceed despite tokenization failure
         assert is_valid is True
         assert error_msg is None
     
-    def test_tokenize_called_with_correct_parameters(self, monkeypatch):
-        """Test tokenize is called with correct parameters"""
+    def test_tokenize_called_with_llm_parameters(self, monkeypatch):
+        """Test tokenize is called with the LLM endpoint, key and model config"""
         from chatbot.backend_utils import validate_query_length
         
         mock_tokenize = Mock(return_value=[0] * 50)
@@ -376,13 +381,11 @@ class TestValidateQueryLength:
         query = "Test query"
         endpoint = "http://localhost:8000"
         
-        validate_query_length(query, endpoint)
-        
-        from common.settings import settings as common_settings
+        validate_query_length(query, endpoint, "sk-llm")
 
         mock_tokenize.assert_called_once_with(
             query,
             endpoint,
-            common_settings.embedding.api_key.get_secret_value(),
-            model_config=common_settings.embedding,
+            "sk-llm",
+            model_config=mock_settings.common.llm,
         )

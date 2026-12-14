@@ -1,6 +1,6 @@
 @use "carbonTokens" as *;
 
-.componentTypeBadge {
+.verifiedBadge {
   @include type-style("label-01");
   display: inline-flex;
   align-items: center;

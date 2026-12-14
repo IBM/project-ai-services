@@ -83,13 +83,14 @@ type ApplicationMemInfo struct {
 
 // ApplicationPSResponse represents the response for pod/container status.
 type ApplicationPSResponse struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	WorkerName  string `json:"worker_name,omitempty"`
-	Namespace   string `json:"namespace,omitempty"`
-	RuntimeType string `json:"runtime_type,omitempty"`
-	Services    []Pod  `json:"services"`
-	Components  []Pod  `json:"components"`
+	ID           string            `json:"id"`
+	Name         string            `json:"name"`
+	WorkerName   string            `json:"worker_name,omitempty"`
+	Namespace    string            `json:"namespace,omitempty"`
+	RuntimeType  string            `json:"runtime_type,omitempty"`
+	Services     []Pod             `json:"services"`
+	Components   []Pod             `json:"components"`
+	RemoteModels []ModelPSResponse `json:"remote_models"`
 }
 
 type Status string
@@ -108,13 +109,17 @@ const (
 
 // Pod represents the details of a pod.
 type Pod struct {
-	PodID      string            `json:"pod_id"`
-	PodName    string            `json:"pod_name"`
-	Status     Status            `json:"status"`
-	Created    string            `json:"created"`
-	Healthy    bool              `json:"healthy"`
-	Labels     map[string]string `json:"labels,omitempty"`
-	Containers []PodContainer    `json:"containers"`
+	PodID   string `json:"pod_id"`
+	PodName string `json:"pod_name"`
+	// InstanceName is the name of the component instance the pod belongs to (a model, opensearch, ...);
+	// empty for service pods.
+	InstanceName string            `json:"instance_name,omitempty"`
+	Namespace    string            `json:"namespace,omitempty"`
+	Status       Status            `json:"status"`
+	Created      string            `json:"created"`
+	Healthy      bool              `json:"healthy"`
+	Labels       map[string]string `json:"labels,omitempty"`
+	Containers   []PodContainer    `json:"containers"`
 }
 
 // PodContainer represents a container in a pod.

@@ -41,6 +41,10 @@ class TritonLoadError(Exception):
     """Triton could not load a forecaster. The message is written for the user and holds no secret."""
 
 
+class TritonUnreachableError(TritonLoadError):
+    """Triton did not answer (connection failed, timed out or the request failed), so nothing is known of the model."""
+
+
 _LOAD_POLL_INTERVAL_S = 1.0
 # Named here so that a test can replace the clock and the wait without touching asyncio or time.
 _monotonic = time.monotonic
@@ -61,6 +65,33 @@ async def _repository_index() -> list:
     if response.status_code != 200 or not isinstance(index, list):
         raise TritonLoadError(f"Triton returned an unusable repository index (HTTP {response.status_code})")
     return index
+
+
+_READY_POLL_START_S = 1.0
+_READY_POLL_MAX_S = 10.0
+
+
+async def wait_until_ready(timeout_s: float) -> bool:
+    """Wait up to ``timeout_s`` for Triton to report ready. True when it did, False when the time ran out.
+
+    Polls GET /v2/health/ready, with a pause that doubles from 1 s up to 10 s. It never raises: a Triton
+    that cannot be reached is a Triton that is not ready yet. One poll always runs, even when ``timeout_s`` is 0.
+    """
+    triton_url = settings.forecast.triton_url.strip().rstrip("/")
+    deadline = _monotonic() + timeout_s
+    pause = _READY_POLL_START_S
+    while True:
+        try:
+            response = await get_client().get(f"{triton_url}/v2/health/ready", timeout=_READY_POLL_MAX_S)
+            if response.status_code == 200:
+                return True
+        except httpx.RequestError as exc:
+            logger.debug(f"Triton is not ready: {type(exc).__name__}")
+        remaining = deadline - _monotonic()
+        if remaining <= 0:
+            return False
+        await _sleep(min(pause, remaining))
+        pause = min(pause * 2, _READY_POLL_MAX_S)
 
 
 async def load_model(model_name: str) -> None:
@@ -102,10 +133,10 @@ async def load_model(model_name: str) -> None:
             await _sleep(_LOAD_POLL_INTERVAL_S)
     except (httpx.ConnectError, httpx.TimeoutException) as exc:
         logger.error(f"Triton unreachable while loading {model_name}: {type(exc).__name__}")
-        raise TritonLoadError("Triton cannot be reached") from exc
+        raise TritonUnreachableError("Triton cannot be reached") from exc
     except httpx.RequestError as exc:
         logger.error(f"Triton request failed while loading {model_name}: {type(exc).__name__}")
-        raise TritonLoadError("The request to Triton failed") from exc
+        raise TritonUnreachableError("The request to Triton failed") from exc
 
 
 async def unload_model(model_name: str) -> None:

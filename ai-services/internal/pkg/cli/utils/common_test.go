@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -190,4 +191,55 @@ func TestBuildPSRows(t *testing.T) {
 		rows := BuildPSRows("test-cpu", "Local", "", "podman", "", pods, false)
 		assert.Equal(t, [][]string{{"test-cpu", "Local", "podman", "-", "llm-ab19e25abb", "running (unhealthy)"}}, rows)
 	})
+}
+
+func TestWithInstanceName(t *testing.T) {
+	t.Run("normal output", func(t *testing.T) {
+		row := BuildPodRowFromAPI("my-app", "Local", "ns", "podman", catalogTypes.Pod{PodName: "opensearch-0", Status: catalogTypes.Running, Healthy: true}, false)
+
+		assert.Equal(t,
+			[]string{"my-app", "Local", "podman", "ns", "opensearch-0", "my-app-ab12cd34", "running (healthy)"},
+			WithInstanceName(row, "my-app-ab12cd34", false))
+	})
+
+	t.Run("wide output", func(t *testing.T) {
+		row := BuildPodRowFromAPI("my-app", "Local", "ns", "podman", catalogTypes.Pod{PodID: "1234567890abcdef", PodName: "opensearch-0", Status: catalogTypes.Running, Healthy: true}, true)
+
+		assert.Equal(t,
+			[]string{"my-app", "Local", "podman", "ns", "1234567890ab", "opensearch-0", "my-app-ab12cd34", "running (healthy)", "-", "-"},
+			WithInstanceName(row, "my-app-ab12cd34", true))
+	})
+
+	t.Run("placeholder row", func(t *testing.T) {
+		assert.Equal(t,
+			[]string{"my-app", "-", "-", "-", "-", "-", "-"},
+			WithInstanceName(BuildEmptyPSRow("my-app", "", "", "", "", false), "-", false))
+	})
+
+	// A remote model (watsonx, remote vLLM) has no pod, worker, runtime or namespace.
+	t.Run("remote model", func(t *testing.T) {
+		pod := catalogTypes.Pod{Status: "connected"}
+
+		assert.Equal(t,
+			[]string{"my-app", "-", "-", "-", "-", "prod-watsonx", "connected"},
+			WithInstanceName(BuildPodRowFromAPI("my-app", "", "", "", pod, false), "prod-watsonx", false))
+		assert.Equal(t,
+			[]string{"my-app", "-", "-", "-", "-", "-", "prod-watsonx", "connected", "-", "-"},
+			WithInstanceName(BuildPodRowFromAPI("my-app", "", "", "", pod, true), "prod-watsonx", true))
+	})
+}
+
+// INSTANCE NAME sits right after POD NAME, so a row from WithInstanceName lines up with the header.
+func TestApplicationPSRowMatchesHeader(t *testing.T) {
+	for _, wide := range []bool{false, true} {
+		header := WithInstanceName(psTableHeaders("APPLICATION NAME", wide), "INSTANCE NAME", wide)
+		row := WithInstanceName(BuildPodRowFromAPI("my-app", "Local", "ns", "podman", catalogTypes.Pod{PodName: "p"}, wide), "inst", wide)
+
+		require.Len(t, row, len(header), "wide=%v", wide)
+
+		podName := slices.Index(header, "POD NAME")
+		assert.Equal(t, "INSTANCE NAME", header[podName+1])
+		assert.Equal(t, "p", row[podName])
+		assert.Equal(t, "inst", row[podName+1])
+	}
 }

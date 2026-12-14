@@ -11,8 +11,10 @@ Tests cover:
  - Startup checks: DB_ENCRYPTION_KEY validation and the TRITON_URL check
  - The worker command line
  - The training scheduler's start and stop
+ - The reload of the forecasters into Triton at boot
 """
 
+import asyncio
 import logging
 from unittest.mock import AsyncMock, patch
 
@@ -36,16 +38,19 @@ from forecast.errors import (
 
 @pytest.fixture(autouse=True)
 def _startup_dependencies_stubbed():
-    """Give every app startup a valid key and a stubbed TRITON_URL check.
+    """Give every app startup a valid key, a stubbed TRITON_URL check and no reload into Triton.
 
     Startup validates DB_ENCRYPTION_KEY and checks TRITON_URL, so tests that start
-    the app need both settled. Tests that need another value patch it again.
+    the app need both settled. The reload of the forecasters would call a Triton that is not there.
+    Tests that need another value patch it again.
     """
     from forecast.settings import settings
 
     with patch.object(
         settings.forecast, "db_encryption_key", SecretStr("0123456789abcdef0123456789abcdef")
-    ), patch("forecast.app.triton_url_check", return_value=None):
+    ), patch("forecast.app.triton_url_check", return_value=None), patch(
+        "forecast.app.reload_forecasters", new_callable=AsyncMock
+    ), patch("forecast.app.reconcile_forecasters_forever", new_callable=AsyncMock):
         yield
 
 
@@ -291,6 +296,7 @@ def test_unexpected_exception_is_500_without_details(error_app):
 def test_settings_defaults(monkeypatch):
     for name in (
         "MODEL_REPO_PATH", "SCRATCH_DIR", "DATA_DIR", "TRITON_URL", "TRITON_STARTUP_WAIT_S",
+        "TRITON_RECONCILE_INTERVAL_S",
         "TRITON_LOAD_TIMEOUT_S", "TRITON_INFER_TIMEOUT_S", "FORECASTER_RETENTION_COUNT",
         "DEFAULT_TIME_LIMIT_SECONDS", "TRAINING_MAX_ATTEMPTS",
         "TRAINING_RETRY_DELAY_SECONDS",
@@ -315,6 +321,7 @@ def test_settings_defaults(monkeypatch):
     assert str(config.scratch_dir) == "/var/cache/forecast/scratch"
     assert str(config.data_dir) == "/data"
     assert config.triton_startup_wait_s == 120
+    assert config.triton_reconcile_interval_s == 30
     assert config.triton_load_timeout_s == 120
     assert config.triton_infer_timeout_s == 30
     assert config.forecaster_retention_count == 5
@@ -730,3 +737,105 @@ def test_the_scheduler_does_not_start_when_boot_recovery_fails():
                 pass
 
     start.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# Reload of the forecasters into Triton at boot
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_the_reload_runs_after_boot_recovery_and_before_the_scheduler_starts():
+    import forecast.app as forecast_app
+
+    order = []
+
+    async def reload():
+        order.append("reload")
+
+    with patch.object(forecast_app, "close_db_connections"), patch.object(
+        forecast_app, "recover", side_effect=lambda: order.append("recover")
+    ), patch.object(
+        forecast_app, "start_scheduler", side_effect=lambda engine: order.append("start_scheduler")
+    ), patch.object(
+        forecast_app, "register_missing_scheduled_jobs", side_effect=lambda: order.append("register_scheduled_jobs")
+    ), patch.object(forecast_app, "reload_forecasters", side_effect=reload):
+        with TestClient(forecast_app.app):
+            pass
+
+    assert order == ["recover", "reload", "start_scheduler", "register_scheduled_jobs"]
+
+
+@pytest.mark.unit
+def test_the_api_does_not_serve_until_the_reload_is_done():
+    import forecast.app as forecast_app
+
+    events = []
+
+    async def slow_reload():
+        await asyncio.sleep(0.2)  # The models load one at a time: startup waits for all of them.
+        events.append("reload done")
+
+    with patch.object(forecast_app, "close_db_connections"), patch.object(
+        forecast_app, "reload_forecasters", side_effect=slow_reload
+    ):
+        with TestClient(forecast_app.app) as client:
+            events.append("serving")
+            assert client.get("/health").status_code == 200
+
+    assert events == ["reload done", "serving"]
+
+
+@pytest.mark.unit
+def test_the_scheduler_does_not_start_while_the_reload_is_running():
+    import forecast.app as forecast_app
+
+    events = []
+
+    async def reload():
+        await asyncio.sleep(0.1)
+        events.append("reload done")
+
+    with patch.object(forecast_app, "close_db_connections"), patch.object(
+        forecast_app, "start_scheduler", side_effect=lambda engine: events.append("start_scheduler")
+    ), patch.object(forecast_app, "reload_forecasters", side_effect=reload):
+        with TestClient(forecast_app.app):
+            pass
+
+    assert events == ["reload done", "start_scheduler"]
+
+
+@pytest.mark.unit
+def test_the_reconcile_task_runs_while_the_app_serves_and_is_cancelled_at_shutdown():
+    import forecast.app as forecast_app
+
+    state = {}
+
+    async def forever(interval_s):
+        state["interval"] = interval_s
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            state["cancelled"] = True
+            raise
+
+    with patch.object(forecast_app, "close_db_connections"), patch.object(
+        forecast_app, "reconcile_forecasters_forever", side_effect=forever
+    ):
+        with TestClient(forecast_app.app):
+            assert state["interval"] == forecast_app.settings.forecast.triton_reconcile_interval_s
+
+    assert state["cancelled"] is True
+
+
+@pytest.mark.unit
+def test_the_reconcile_task_is_not_started_when_its_interval_is_zero():
+    import forecast.app as forecast_app
+
+    with patch.object(forecast_app, "close_db_connections"), patch.object(
+        forecast_app.settings.forecast, "triton_reconcile_interval_s", 0
+    ), patch.object(forecast_app, "reconcile_forecasters_forever") as forever:
+        with TestClient(forecast_app.app):
+            pass
+
+    forever.assert_not_called()

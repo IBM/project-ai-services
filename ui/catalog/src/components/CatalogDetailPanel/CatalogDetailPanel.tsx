@@ -107,6 +107,25 @@ const renderSection = (section: CatalogAboutSection, sectionIndex: number) => {
     return renderValueList(section.title, section.values as string[]);
   }
 
+  if (section.links && section.links.length > 0) {
+    return (
+      <div key={sectionIndex} className={styles.assetField}>
+        <div className={styles.fieldLabel}>{section.title}</div>
+        {section.links.map((link) => (
+          <a
+            key={link.url}
+            href={link.url}
+            className={styles.infoLink}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {link.label}
+          </a>
+        ))}
+      </div>
+    );
+  }
+
   if (section.url && section.ctaLabel) {
     return (
       <div key={sectionIndex} className={styles.assetField}>
@@ -153,31 +172,46 @@ const renderAboutSection = (
     return null;
   }
 
+  // Subsections marked layout "full" span the panel width, below the column grids
+  const gridSections = aboutSection.sections.filter((s) => s.layout !== "full");
+  const fullWidthSections = aboutSection.sections.filter(
+    (s) => s.layout === "full",
+  );
+
+  // Single-value fields sit in the field grid, unless marked layout "column",
+  // which places them beside the list sections in the column grid
+  const isColumnSection = (s: CatalogAboutSection) =>
+    Boolean(s.values || s.url || s.links || (s.value && s.layout === "column"));
+
   return (
     <CatalogDetailSection key={index} title={aboutSection.title}>
-      {aboutSection.sections.some((s) => s.value) && (
+      {gridSections.some((s) => s.value && s.layout !== "column") && (
         <div className={styles.demoGrid}>
-          {aboutSection.sections
-            .filter((s) => s.value)
+          {gridSections
+            .filter((s) => s.value && s.layout !== "column")
             .map((section, idx) => (
               <div key={idx}>{renderSection(section, idx)}</div>
             ))}
         </div>
       )}
 
-      {aboutSection.sections.some((s) => s.values || s.url) && (
+      {gridSections.some(isColumnSection) && (
         <div
           className={
-            aboutSection.sections.length === 2
-              ? styles.twoColumns
-              : styles.threeColumns
+            gridSections.length === 2 ? styles.twoColumns : styles.threeColumns
           }
         >
-          {aboutSection.sections
-            .filter((s) => s.values || s.url)
-            .map((section, idx) => (
-              <div key={idx}>{renderSection(section, idx)}</div>
-            ))}
+          {gridSections.filter(isColumnSection).map((section, idx) => (
+            <div key={idx}>{renderSection(section, idx)}</div>
+          ))}
+        </div>
+      )}
+
+      {fullWidthSections.length > 0 && (
+        <div className={styles.fullWidthStack}>
+          {fullWidthSections.map((section, idx) => (
+            <div key={idx}>{renderSection(section, idx)}</div>
+          ))}
         </div>
       )}
     </CatalogDetailSection>

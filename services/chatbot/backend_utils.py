@@ -26,14 +26,23 @@ def get_similarity_session():
     return _similarity_session
 
 
-def validate_query_length(query, emb_endpoint):
+def validate_query_length(query, llm_endpoint, api_key):
     """Validate that the query length does not exceed the chatbot's maximum query token length limit.
+
+    The query is sent to the LLM, so its length is measured with the LLM tokenizer.
 
     Args:
         query (str): The search query or question text to validate.
-        emb_endpoint (str): The embedding service endpoint URL to use for token length calculation.
+        llm_endpoint (str): The LLM endpoint URL to use for token length calculation.
+        api_key (str | None): The vLLM API key to tokenize with.
     """
-    return _validate_query_length(query, emb_endpoint, settings.chatbot.max_query_token_length)
+    return _validate_query_length(
+        query,
+        llm_endpoint,
+        settings.chatbot.max_query_token_length,
+        model_config=settings.common.llm,
+        api_key=api_key,
+    )
 
 
 def search_only(question, top_k, top_r):

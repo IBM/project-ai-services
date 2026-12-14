@@ -1,0 +1,54 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: "redact-gotenberg-{{ .InstanceSlug }}"
+  labels:
+    ai-services.io/template: "{{ .TemplateID }}"
+spec:
+  restartPolicy: Always
+  volumes:
+    # kube play makes a named volume from this name, shared by every pod that uses the same name, so
+    # it carries the pod and the instance. Podman removes it with the pod.
+    - name: "redact-gotenberg-tmp-{{ .InstanceSlug }}"
+      emptyDir: {}
+  containers:
+    # Office documents to PDF, hardened: only the LibreOffice route, no downloads, no webhooks.
+    - name: gotenberg
+      image: "{{ .Values.images.gotenberg }}"
+      env:
+        - name: API_TIMEOUT
+          value: "60s"
+        - name: LIBREOFFICE_AUTO_START
+          value: "true"
+        - name: LIBREOFFICE_RESTART_AFTER
+          value: "30"
+        - name: LIBREOFFICE_START_TIMEOUT
+          value: "30s"
+        - name: WEBHOOK_DISABLE
+          value: "true"
+        - name: PDF_DISABLE_ROUTES
+          value: "true"
+        - name: CHROMIUM_DISABLE_ROUTES
+          value: "true"
+        - name: API_DISABLE_DOWNLOAD_FROM
+          value: "true"
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+      # Podman's kube play mounts /tmp as a tmpfs, so in RAM; this keeps big temp files on disk.
+      volumeMounts:
+        - name: "redact-gotenberg-tmp-{{ .InstanceSlug }}"
+          mountPath: /tmp
+      resources:
+        limits:
+          cpu: "1"
+          memory: "{{ .Values.memoryLimits.gotenberg }}"
+      # The image has curl. Timing as explained in redact-app.yaml.tmpl (the keycloak container).
+      livenessProbe:
+        exec:
+          command: ["curl", "-fsS", "-o", "/dev/null", "-m", "4", "http://127.0.0.1:3000/health"]
+        initialDelaySeconds: 2
+        periodSeconds: 10
+        timeoutSeconds: 5
+        failureThreshold: 30

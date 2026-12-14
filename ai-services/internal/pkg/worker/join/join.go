@@ -399,7 +399,7 @@ func recvLoop(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRout
 
 	// One Dispatcher per stream lifetime — it tracks all in-flight command
 	// contexts so COMMAND_TYPE_CANCEL can abort a specific command.
-	d := dispatch.New()
+	d := dispatch.New(workerName)
 
 	for {
 		select {
@@ -417,23 +417,26 @@ func recvLoop(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRout
 				return drain(msg.err)
 			}
 
-			logger.InfofCtx(ctx, "Worker %q received command id=%s type=%s\n",
-				workerName, msg.cmd.GetCommandId(), msg.cmd.GetType())
-
 			wg.Add(1)
 
 			go func(c *workerpb.Command) {
 				defer wg.Done()
-
-				result := d.Dispatch(ctx, rt, pr, c)
-				result.WorkerName = workerName
-
-				select {
-				case sendCh <- result:
-				case <-ctx.Done():
-				}
+				dispatchCommand(ctx, d, rt, pr, c, workerName, sendCh)
 			}(msg.cmd)
 		}
+	}
+}
+
+// dispatchCommand runs a single command through the dispatcher and sends the result
+// back on sendCh (or drops it when the stream context is done). The Dispatcher owns
+// request-ID context injection and start/outcome logging.
+func dispatchCommand(streamCtx context.Context, d *dispatch.Dispatcher, rt runtime.Runtime, pr *workercaddy.ProxyRouter, c *workerpb.Command, workerName string, sendCh chan<- *workerpb.CommandResult) {
+	result := d.Dispatch(streamCtx, rt, pr, c)
+	result.WorkerName = workerName
+
+	select {
+	case sendCh <- result:
+	case <-streamCtx.Done():
 	}
 }
 

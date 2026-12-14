@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 	"github.com/project-ai-services/ai-services/internal/pkg/worker/payload"
 	workerpb "github.com/project-ai-services/ai-services/internal/pkg/worker/proto"
 )
@@ -81,10 +82,15 @@ func (s *Sender) Send(ctx context.Context, cmdType workerpb.CommandType, payload
 		return nil, fmt.Errorf("stream: worker %s disconnected", s.workerName)
 	}
 
+	// Propagate the HTTP request ID from the caller's context into the
+	// Command so the worker can include it in its own logs.
+	requestID, _ := ctx.Value(logger.RequestIDKey).(string)
+
 	cmd := &workerpb.Command{
 		CommandId: commandID,
 		Type:      cmdType,
 		Payload:   payloadBytes,
+		RequestId: requestID,
 	}
 
 	select {

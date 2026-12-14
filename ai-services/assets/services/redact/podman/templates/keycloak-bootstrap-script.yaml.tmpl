@@ -1,0 +1,711 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: "redact-kcboot-{{ .InstanceSlug }}"
+  labels:
+    ai-services.io/template: "{{ .TemplateID }}"
+type: Opaque
+stringData:
+  bootstrap-keycloak.sh: |
+    #!/usr/bin/env bash
+    # Idempotent Keycloak bootstrap.
+    #
+    # Creates the realm, the internal-access-contract scope and both clients when missing.
+    #
+    # Required env vars:
+    #   KEYCLOAK_URL, KEYCLOAK_PORT, KEYCLOAK_USER, KEYCLOAK_PASS
+    #   KEYCLOAK_ADMIN_REALM, KEYCLOAK_TARGET_REALM
+    #   KEYCLOAK_ADMIN_CLIENT_ID, KEYCLOAK_ADMIN_CLIENT_SECRET
+    #
+    # Optional env vars (app client setup):
+    #   KEYCLOAK_APP_CLIENT_ID      — defaults to "redact-service-app"
+    #   KEYCLOAK_APP_CLIENT_SECRET  — if set, creates/updates the app client
+    #   KEYCLOAK_APP_BASE_URL       — base URL for redirect URIs (e.g. https://app.example.com)
+    #
+    # Optional env vars (initial admin user):
+    #   INITIAL_ADMIN_EMAIL         — email/username of the first REDACT_ADMIN user
+    #   INITIAL_ADMIN_PASSWORD      — password for the first REDACT_ADMIN user
+    #
+    # Runs once: completion is recorded on the target realm, and later runs exit
+    # without changes.
+    #   BOOTSTRAP_FORCE=true        — run again anyway (e.g. after changing a secret)
+    #
+    # Status (changes nothing):
+    #   bash bootstrap-keycloak.sh status
+
+    set -euo pipefail
+
+    KCADM="/opt/keycloak/bin/kcadm.sh"
+
+    if [ -z "${KEYCLOAK_PASS:-}" ]; then
+      echo "KEYCLOAK_PASS is empty. Set the bootstrap admin password in .env."
+      exit 1
+    fi
+    MARKER_ATTRIBUTE="redactBootstrapCompleted"
+    MODE="${1:-bootstrap}"
+
+    KEYCLOAK_SERVER="${KEYCLOAK_URL}:${KEYCLOAK_PORT}${KEYCLOAK_PATH:-}"
+    APP_CLIENT_ID="${KEYCLOAK_APP_CLIENT_ID:-redact-service-app}"
+    APP_CLIENT_SECRET="${KEYCLOAK_APP_CLIENT_SECRET:-}"
+    APP_BASE_URL="${KEYCLOAK_APP_BASE_URL:-http://localhost:8080}"
+
+    # ---------------------------------------------------------------------------
+    # Helpers
+    # ---------------------------------------------------------------------------
+
+    get_user_id() {
+      local realm="$1" email="$2"
+      $KCADM get users -r "$realm" -q "email=${email}" --fields id,email 2>/dev/null \
+        | sed -n 's/.*"id"[ ]*:[ ]*"\([^"]*\)".*/\1/p' | head -n1 || true
+    }
+
+    get_org_id() {
+      local realm="$1" org_name="$2"
+      $KCADM get organizations -r "$realm" -q "search=${org_name}" --fields id,name 2>/dev/null \
+        | sed -n '/"id"/h; /"name" *: *"'"${org_name}"'"/{g; s/.*"id" *: *"\([^"]*\)".*/\1/p}' \
+        || true
+    }
+
+    get_client_uuid() {
+      local realm="$1" client_id="$2"
+      $KCADM get clients -r "$realm" -q "clientId=${client_id}" --fields id,clientId \
+        | sed -n 's/.*"id"[ ]*:[ ]*"\([^"]*\)".*/\1/p' | head -n1
+    }
+
+    # kcadm outputs client-scopes as a JSON array; id always precedes name in each
+    # object. sed hold-space: store the id line, print it when the name matches.
+    get_scope_id() {
+      local realm="$1" scope_name="$2"
+      $KCADM get client-scopes -r "$realm" --fields id,name \
+        | sed -n '/"id"/h; /"name" *: *"'"${scope_name}"'"/{g; s/.*"id" *: *"\([^"]*\)".*/\1/p}'
+    }
+
+    create_mapper() {
+      local scope_id="$1" name="$2" multivalued="$3"
+      local mapper_json
+      mapper_json=$(cat <<JSON
+    {
+      "name": "${name}",
+      "protocol": "openid-connect",
+      "protocolMapper": "oidc-usermodel-attribute-mapper",
+      "config": {
+        "user.attribute": "${name}",
+        "claim.name": "${name}",
+        "jsonType.label": "String",
+        "multivalued": "${multivalued}",
+        "access.token.claim": "true",
+        "id.token.claim": "false",
+        "userinfo.token.claim": "true"
+      }
+    }
+    JSON
+    )
+      echo "${mapper_json}" | $KCADM create \
+        "client-scopes/${scope_id}/protocol-mappers/models" \
+        -r "${KEYCLOAK_TARGET_REALM}" \
+        -f - >/dev/null
+    }
+
+    # Upgrade steps: what a newer Keycloak needs on a realm configured by an earlier
+    # run. They run on every start, after the one-time configuration or in place of
+    # it, each deciding by what the server has rather than by its version, and each
+    # doing nothing when already done. Requires a kcadm login. Best effort: called as
+    # `run_upgrade_steps || warn`, so a failing step neither stops the bootstrap nor
+    # makes it restart; the next start tries again. Called that way, bash ignores
+    # errexit inside it: each step checks its own commands and says what failed.
+    run_upgrade_steps() {
+      local realm="${KEYCLOAK_TARGET_REALM}" scope_id client_uuid scopes failed=0
+
+      # Keycloak 26.8.2 refuses admin API tokens without the kc-admin-api scope.
+      # auth-service manages users and organizations through that API.
+      scope_id="$(get_scope_id "$realm" kc-admin-api)"
+      client_uuid="$(get_client_uuid "$realm" "${KEYCLOAK_ADMIN_CLIENT_ID}")"
+      # Here-strings, not pipes: under pipefail, grep -q leaving at its first match fails the pipe (SIGPIPE).
+      if [ -n "$scope_id" ] && [ -n "$client_uuid" ]; then
+        if ! scopes="$($KCADM get "clients/${client_uuid}/default-client-scopes" -r "$realm")"; then
+          echo "Warning: could not read the client scopes of '${KEYCLOAK_ADMIN_CLIENT_ID}'."
+          failed=1
+        elif ! grep -q '"name" *: *"kc-admin-api"' <<< "$scopes"; then
+          if $KCADM update "clients/${client_uuid}/default-client-scopes/${scope_id}" -r "$realm"; then
+            echo "Upgrade: added the kc-admin-api client scope to '${KEYCLOAK_ADMIN_CLIENT_ID}' (Keycloak 26.8.2 requires it)."
+          else
+            echo "Warning: could not add the kc-admin-api client scope to '${KEYCLOAK_ADMIN_CLIENT_ID}'. auth-service cannot manage users until it has it."
+            failed=1
+          fi
+        fi
+      fi
+
+      return "$failed"
+    }
+
+    # Completion time recorded on the realm, or empty. Requires a kcadm login.
+    read_marker() {
+      $KCADM get "realms/${KEYCLOAK_TARGET_REALM}" 2>/dev/null \
+        | sed -n 's/.*"'"${MARKER_ATTRIBUTE}"'"[ ]*:[ ]*"\([^"]*\)".*/\1/p' | head -n1 || true
+    }
+
+    # HTTP status of a GET (the image has no curl).
+    http_status() { # $1 = path
+      local line
+      exec 3<>"/dev/tcp/${KEYCLOAK_HOST}/${KEYCLOAK_PORT}" || return 1
+      printf 'GET %s HTTP/1.0\r\nHost: %s\r\n\r\n' "$1" "${KEYCLOAK_HOST}" >&3
+      read -r line <&3 || true
+      exec 3<&-
+      echo "${line}" | cut -d' ' -f2
+    }
+
+    if [ "${MODE}" = "status" ]; then
+      KEYCLOAK_HOST="${KEYCLOAK_URL##*//}"
+      echo "Keycloak bootstrap status"
+      echo "  server: ${KEYCLOAK_SERVER}   realm: ${KEYCLOAK_TARGET_REALM}"
+      if ! (exec 3<>"/dev/tcp/${KEYCLOAK_HOST}/${KEYCLOAK_PORT}") 2>/dev/null; then
+        echo "  Keycloak: NOT REACHABLE — is the keycloak container running?"
+        exit 2
+      fi
+      echo "  Keycloak: reachable"
+      realm_http="$(http_status "${KEYCLOAK_PATH:-}/realms/${KEYCLOAK_TARGET_REALM}/.well-known/openid-configuration" || true)"
+      if [ "${realm_http}" = "200" ]; then echo "  realm '${KEYCLOAK_TARGET_REALM}': exists"
+      else echo "  realm '${KEYCLOAK_TARGET_REALM}': MISSING (HTTP ${realm_http:-none})"; fi
+      if $KCADM config credentials --server "${KEYCLOAK_SERVER}" --realm "${KEYCLOAK_ADMIN_REALM}" \
+          --user "${KEYCLOAK_USER}" --password "${KEYCLOAK_PASS}" >/dev/null 2>&1; then
+        echo "  bootstrap admin '${KEYCLOAK_USER}': STILL ACTIVE — a working master-realm"
+        echo "    administrator whose password is in .env. Delete it once a permanent"
+        echo "    administrator exists."
+        completed="$(read_marker)"
+        if [ -n "${completed}" ]; then
+          echo "  bootstrap: COMPLETED at ${completed}"
+          exit 0
+        fi
+        echo "  bootstrap: NOT COMPLETED — the next start of keycloak-bootstrap runs it"
+        exit 1
+      fi
+      echo "  bootstrap admin '${KEYCLOAK_USER}': no longer accepted (removed or password changed)"
+      if [ "${realm_http}" = "200" ]; then
+        echo "  bootstrap: COMPLETED (the realm exists and the bootstrap admin has been retired;"
+        echo "    the completion time is recorded on the realm, readable by any realm administrator)"
+        exit 0
+      fi
+      echo "  bootstrap: NOT COMPLETED, and the bootstrap admin cannot log in to do it"
+      exit 1
+    fi
+
+    # ---------------------------------------------------------------------------
+    # Wait for Keycloak and authenticate
+    # ---------------------------------------------------------------------------
+
+    # How long to wait for Keycloak to become ready.
+    MAX_WAIT_SECS=${KEYCLOAK_BOOTSTRAP_TIMEOUT:-120}
+    DEADLINE=$(( $(date +%s) + MAX_WAIT_SECS ))
+
+    KEYCLOAK_HOST="${KEYCLOAK_URL##*//}"
+
+    # Ready means serving realms, not just an open port.
+    echo "Waiting for Keycloak to be ready (timeout ${MAX_WAIT_SECS}s)..."
+    until [ "$(http_status "${KEYCLOAK_PATH:-}/realms/master/.well-known/openid-configuration" 2>/dev/null)" = "200" ]; do
+      if [ "$(date +%s)" -ge "${DEADLINE}" ]; then
+        echo "Keycloak was not ready after ${MAX_WAIT_SECS}s."
+        exit 1
+      fi
+      sleep 2
+    done
+
+    LOGGED_IN=false
+    for attempt in 1 2; do
+      if $KCADM config credentials \
+          --server "${KEYCLOAK_SERVER}" \
+          --realm "${KEYCLOAK_ADMIN_REALM}" \
+          --user "${KEYCLOAK_USER}" \
+          --password "${KEYCLOAK_PASS}" >/dev/null 2>&1; then
+        LOGGED_IN=true
+        break
+      fi
+      sleep 2
+    done
+
+    # Refused. If the realm exists, bootstrap completed earlier and the bootstrap
+    # admin has since been deleted, as it should be: nothing to do. Otherwise the
+    # credentials are wrong and nothing can be set up.
+    if [ "$LOGGED_IN" = false ]; then
+      if [ "$(http_status "${KEYCLOAK_PATH:-}/realms/${KEYCLOAK_TARGET_REALM}/.well-known/openid-configuration" 2>/dev/null)" = "200" ]; then
+        echo "The bootstrap admin '${KEYCLOAK_USER}' was not accepted, and realm '${KEYCLOAK_TARGET_REALM}' exists:"
+        echo "bootstrap completed earlier and the bootstrap admin has been retired. Nothing else to do."
+        # The upgrade steps need a login, so without one they are said instead.
+        echo "Without it the upgrade steps for a newer Keycloak cannot run. On Keycloak 26.8.2 or later, check in the"
+        echo "admin console (realm '${KEYCLOAK_TARGET_REALM}'):"
+        echo "  - Clients > ${KEYCLOAK_ADMIN_CLIENT_ID} > Client scopes: kc-admin-api, as Default. Without it auth-service"
+        echo "    gets 401 from Keycloak, and Redact cannot manage users or SSO."
+        exit 0
+      fi
+      echo "Keycloak refused the bootstrap admin: check KEYCLOAK_USER and KEYCLOAK_PASS in .env."
+      echo "Realm '${KEYCLOAK_TARGET_REALM}' does not exist yet, so nothing was set up."
+      exit 1
+    fi
+    echo "Logged into Keycloak."
+
+    COMPLETED_AT="$(read_marker)"
+    if [ -n "${COMPLETED_AT}" ] && [ "${BOOTSTRAP_FORCE:-false}" != "true" ]; then
+      run_upgrade_steps || echo "Warning: an upgrade step failed. The next start tries again."
+      echo "Bootstrap already completed at ${COMPLETED_AT} — nothing else to do."
+      echo "(Set BOOTSTRAP_FORCE=true to re-apply the configuration, e.g. after changing a client secret in .env.)"
+      exit 0
+    fi
+    [ -n "${COMPLETED_AT}" ] && echo "BOOTSTRAP_FORCE=true — re-applying the configuration (completed earlier at ${COMPLETED_AT})."
+
+    # A new realm requires passwords of at least 12 characters, other than the
+    # username and email: check the initial admin's before changing anything.
+    if [ -n "${INITIAL_ADMIN_EMAIL:-}" ] && [ -n "${INITIAL_ADMIN_PASSWORD:-}" ] \
+        && ! $KCADM get "realms/${KEYCLOAK_TARGET_REALM}" >/dev/null 2>&1; then
+      if [ "${#INITIAL_ADMIN_PASSWORD}" -lt 12 ] || [ "${INITIAL_ADMIN_PASSWORD}" = "${INITIAL_ADMIN_EMAIL}" ]; then
+        echo "INITIAL_ADMIN_PASSWORD must be at least 12 characters and not the email address."
+        echo "Nothing was changed. Set it in .env and start keycloak-bootstrap again."
+        exit 1
+      fi
+    fi
+
+    # ---------------------------------------------------------------------------
+    # 0. Set realm display names
+    # ---------------------------------------------------------------------------
+
+    echo "Setting master realm display name..."
+    $KCADM update realms/master -s 'displayName=Redact (Admin)'
+
+    # ---------------------------------------------------------------------------
+    # 1. Create realm if it does not exist
+    # ---------------------------------------------------------------------------
+
+    if $KCADM get "realms/${KEYCLOAK_TARGET_REALM}" >/dev/null 2>&1; then
+      echo "Realm '${KEYCLOAK_TARGET_REALM}' already exists."
+    else
+      echo "Creating realm '${KEYCLOAK_TARGET_REALM}'..."
+      $KCADM create realms \
+        -s "realm=${KEYCLOAK_TARGET_REALM}" \
+        -s "displayName=${KEYCLOAK_TARGET_REALM}" \
+        -s enabled=true \
+        -s sslRequired=external \
+        -s registrationAllowed=false \
+        -s resetPasswordAllowed=false \
+        -s loginWithEmailAllowed=true \
+        -s accessTokenLifespan=300 \
+        -s ssoSessionIdleTimeout=1800 \
+        -s ssoSessionMaxLifespan=36000 \
+        -s 'passwordPolicy=length(12) and notUsername and notEmail'
+      echo "Realm '${KEYCLOAK_TARGET_REALM}' created."
+    fi
+
+    # ---------------------------------------------------------------------------
+    # 2. Ensure realm security settings
+    # ---------------------------------------------------------------------------
+
+    echo "Applying realm security settings..."
+    $KCADM update "realms/${KEYCLOAK_TARGET_REALM}" \
+      -s 'displayName=Redact' \
+      -s bruteForceProtected=true \
+      -s failureFactor=5 \
+      -s waitIncrementSeconds=60 \
+      -s maxFailureWaitSeconds=900 \
+      -s maxDeltaTimeSeconds=43200 \
+      -s "loginTheme=${KEYCLOAK_THEME:-redact-purple}" \
+      -s "emailTheme=${KEYCLOAK_THEME:-redact-purple}" \
+      -s organizationsEnabled=true \
+      -s eventsEnabled=true \
+      -s adminEventsEnabled=true \
+      -s adminEventsDetailsEnabled=true \
+      -s eventsExpiration=2592000
+    echo "Realm security settings applied."
+
+    echo "Applying brute-force protection to the master realm..."
+    $KCADM update realms/master \
+      -s bruteForceProtected=true \
+      -s failureFactor=5 \
+      -s waitIncrementSeconds=60 \
+      -s maxFailureWaitSeconds=900 \
+      -s maxDeltaTimeSeconds=43200
+
+    # ---------------------------------------------------------------------------
+    # 2b. User profile — email is view-only for users; only admins may change it.
+    # ---------------------------------------------------------------------------
+
+    echo "Configuring user profile..."
+    echo '{
+      "attributes": [
+        {
+          "name": "username",
+          "displayName": "${username}",
+          "validations": {
+            "length": { "min": 3, "max": 255 },
+            "username-prohibited-characters": {},
+            "up-username-not-idn-homograph": {}
+          },
+          "annotations": {},
+          "permissions": { "view": ["admin", "user"], "edit": ["admin", "user"] },
+          "multivalued": false
+        },
+        {
+          "name": "email",
+          "displayName": "${email}",
+          "validations": { "email": {}, "length": { "max": 255 } },
+          "annotations": {},
+          "permissions": { "view": ["admin", "user"], "edit": ["admin"] },
+          "multivalued": false
+        },
+        {
+          "name": "firstName",
+          "displayName": "${firstName}",
+          "validations": {
+            "length": { "max": 255 },
+            "person-name-prohibited-characters": {}
+          },
+          "annotations": {},
+          "permissions": { "view": ["admin", "user"], "edit": ["admin", "user"] },
+          "multivalued": false
+        },
+        {
+          "name": "lastName",
+          "displayName": "${lastName}",
+          "validations": {
+            "length": { "max": 255 },
+            "person-name-prohibited-characters": {}
+          },
+          "annotations": {},
+          "permissions": { "view": ["admin", "user"], "edit": ["admin", "user"] },
+          "multivalued": false
+        }
+      ],
+      "groups": []
+    }' | $KCADM update "users/profile" \
+        -r "${KEYCLOAK_TARGET_REALM}" \
+        -f -
+    echo "User profile configured."
+
+    # ---------------------------------------------------------------------------
+    # SMTP / email — password reset is only enabled when SMTP is configured.
+    # Set SMTP_HOST in the environment to activate. Leave it unset to skip.
+    # ---------------------------------------------------------------------------
+
+    if [ -n "${SMTP_HOST:-}" ]; then
+      echo "Configuring SMTP (${SMTP_HOST}:${SMTP_PORT:-587})..."
+      $KCADM update "realms/${KEYCLOAK_TARGET_REALM}" \
+        -s "smtpServer.host=${SMTP_HOST}" \
+        -s "smtpServer.port=${SMTP_PORT:-587}" \
+        -s "smtpServer.from=${SMTP_FROM}" \
+        -s "smtpServer.fromDisplayName=${SMTP_FROM_DISPLAY_NAME:-}" \
+        -s "smtpServer.ssl=${SMTP_SSL:-false}" \
+        -s "smtpServer.starttls=${SMTP_STARTTLS:-true}" \
+        -s "smtpServer.auth=${SMTP_AUTH:-false}" \
+        -s "smtpServer.user=${SMTP_USER:-}" \
+        -s "smtpServer.password=${SMTP_PASSWORD:-}" \
+        -s "resetPasswordAllowed=${KEYCLOAK_PASSWORD_RESET_ENABLED:-false}"
+      echo "SMTP configured. Password reset: ${KEYCLOAK_PASSWORD_RESET_ENABLED:-false}"
+    else
+      echo "SMTP_HOST not set — skipping email configuration, password reset disabled."
+      $KCADM update "realms/${KEYCLOAK_TARGET_REALM}" \
+        -s "resetPasswordAllowed=false"
+    fi
+
+    # ---------------------------------------------------------------------------
+    # 3. Create internal-access-contract client scope if it does not exist
+    # ---------------------------------------------------------------------------
+
+    SCOPE_ID="$(get_scope_id "${KEYCLOAK_TARGET_REALM}" "internal-access-contract")"
+    if [ -z "${SCOPE_ID}" ]; then
+      echo "Creating 'internal-access-contract' client scope..."
+      SCOPE_ID=$(echo '{
+        "name": "internal-access-contract",
+        "description": "Custom claims for internal APIs",
+        "protocol": "openid-connect",
+        "attributes": {
+          "include.in.token.scope": "true",
+          "display.on.consent.screen": "false"
+        }
+      }' | $KCADM create client-scopes \
+        -r "${KEYCLOAK_TARGET_REALM}" \
+        -f - \
+        -i)
+      create_mapper "${SCOPE_ID}" "org_id"           "false"
+      create_mapper "${SCOPE_ID}" "org_name"         "false"
+      create_mapper "${SCOPE_ID}" "subscription_plan" "false"
+      create_mapper "${SCOPE_ID}" "roles"            "true"
+      create_mapper "${SCOPE_ID}" "permissions"      "true"
+      echo "'internal-access-contract' scope created (${SCOPE_ID})."
+    else
+      echo "'internal-access-contract' scope already exists (${SCOPE_ID})."
+    fi
+
+    # ---------------------------------------------------------------------------
+    # 4. Create or update auth-service client
+    # ---------------------------------------------------------------------------
+
+    AUTH_CLIENT_UUID="$(get_client_uuid "${KEYCLOAK_TARGET_REALM}" "${KEYCLOAK_ADMIN_CLIENT_ID}")"
+    if [ -z "${AUTH_CLIENT_UUID}" ]; then
+      echo "Creating '${KEYCLOAK_ADMIN_CLIENT_ID}' client..."
+      $KCADM create clients \
+        -r "${KEYCLOAK_TARGET_REALM}" \
+        -s "clientId=${KEYCLOAK_ADMIN_CLIENT_ID}" \
+        -s "name=Internal Auth Admin Service" \
+        -s enabled=true \
+        -s protocol=openid-connect \
+        -s publicClient=false \
+        -s serviceAccountsEnabled=true \
+        -s standardFlowEnabled=false \
+        -s directAccessGrantsEnabled=true \
+        -s fullScopeAllowed=true \
+        -s "secret=${KEYCLOAK_ADMIN_CLIENT_SECRET}"
+      AUTH_CLIENT_UUID="$(get_client_uuid "${KEYCLOAK_TARGET_REALM}" "${KEYCLOAK_ADMIN_CLIENT_ID}")"
+
+      # Add internal-access-contract to default client scopes
+      $KCADM update \
+        "clients/${AUTH_CLIENT_UUID}/default-client-scopes/${SCOPE_ID}" \
+        -r "${KEYCLOAK_TARGET_REALM}"
+
+      echo "'${KEYCLOAK_ADMIN_CLIENT_ID}' client created."
+    else
+      echo "Updating '${KEYCLOAK_ADMIN_CLIENT_ID}' secret..."
+      $KCADM update "clients/${AUTH_CLIENT_UUID}" \
+        -r "${KEYCLOAK_TARGET_REALM}" \
+        -s "secret=${KEYCLOAK_ADMIN_CLIENT_SECRET}"
+    fi
+
+    # ---------------------------------------------------------------------------
+    # 5. Create or update app client (optional — skipped if no secret provided)
+    # ---------------------------------------------------------------------------
+
+    if [ -n "${APP_CLIENT_SECRET}" ]; then
+      APP_CLIENT_UUID="$(get_client_uuid "${KEYCLOAK_TARGET_REALM}" "${APP_CLIENT_ID}")"
+      if [ -z "${APP_CLIENT_UUID}" ]; then
+        echo "Creating '${APP_CLIENT_ID}' client..."
+        app_client_json=$(cat <<JSON
+    {
+      "clientId": "${APP_CLIENT_ID}",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "frontchannelLogout": false,
+      "secret": "${APP_CLIENT_SECRET}",
+      "rootUrl": "${APP_BASE_URL}",
+      "adminUrl": "${APP_BASE_URL}",
+      "baseUrl": "${APP_BASE_URL}",
+      "redirectUris": ["${APP_BASE_URL}/login/oauth2/code/keycloak"],
+      "webOrigins": ["+"],
+      "attributes": {
+        "post.logout.redirect.uris": "/*",
+        "backchannel.logout.session.required": "true",
+        "backchannel.logout.url": "${KEYCLOAK_APP_BACKCHANNEL_BASE_URL:-http://redact:8080}/logout/connect/back-channel/keycloak"
+      }
+    }
+    JSON
+    )
+        echo "${app_client_json}" | $KCADM create clients \
+          -r "${KEYCLOAK_TARGET_REALM}" \
+          -f -
+        echo "'${APP_CLIENT_ID}' client created."
+      else
+        echo "Updating '${APP_CLIENT_ID}' secret and redirect URIs..."
+        app_client_update_json=$(cat <<JSON
+    {
+      "clientId": "${APP_CLIENT_ID}",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "frontchannelLogout": false,
+      "secret": "${APP_CLIENT_SECRET}",
+      "rootUrl": "${APP_BASE_URL}",
+      "adminUrl": "${APP_BASE_URL}",
+      "baseUrl": "${APP_BASE_URL}",
+      "redirectUris": ["${APP_BASE_URL}/login/oauth2/code/keycloak"],
+      "webOrigins": ["+"],
+      "attributes": {
+        "post.logout.redirect.uris": "/*",
+        "backchannel.logout.session.required": "true",
+        "backchannel.logout.url": "${KEYCLOAK_APP_BACKCHANNEL_BASE_URL:-http://redact:8080}/logout/connect/back-channel/keycloak"
+      }
+    }
+    JSON
+    )
+        echo "${app_client_update_json}" | $KCADM update "clients/${APP_CLIENT_UUID}" \
+          -r "${KEYCLOAK_TARGET_REALM}" \
+          -f -
+      fi
+    else
+      echo "KEYCLOAK_APP_CLIENT_SECRET not set — skipping app client setup."
+    fi
+
+    # ---------------------------------------------------------------------------
+    # 6. Assign realm-management roles to auth-service service account
+    # ---------------------------------------------------------------------------
+
+    SERVICE_ACCOUNT_USER_ID=$($KCADM get \
+      "clients/${AUTH_CLIENT_UUID}/service-account-user" \
+      -r "${KEYCLOAK_TARGET_REALM}" \
+      | sed -n 's/.*"id"[ ]*:[ ]*"\([^"]*\)".*/\1/p' | head -n1)
+
+    if [ -z "${SERVICE_ACCOUNT_USER_ID}" ]; then
+      echo "Could not resolve service-account user for client ${KEYCLOAK_ADMIN_CLIENT_ID}"
+      exit 1
+    fi
+    echo "Service-account user ID: ${SERVICE_ACCOUNT_USER_ID}"
+
+    REALM_MGMT_CLIENT_UUID="$(get_client_uuid "${KEYCLOAK_TARGET_REALM}" "realm-management")"
+    if [ -z "${REALM_MGMT_CLIENT_UUID}" ]; then
+      echo "Could not find realm-management client in realm ${KEYCLOAK_TARGET_REALM}"
+      exit 1
+    fi
+    echo "realm-management client UUID: ${REALM_MGMT_CLIENT_UUID}"
+
+    ROLE_NAMES=(
+      manage-clients
+      view-clients
+      query-clients
+      manage-users
+      view-users
+      query-users
+      manage-identity-providers
+      view-identity-providers
+      manage-realm
+      view-realm
+    )
+
+    TMP_DIR="$(mktemp -d)"
+    ROLE_FILE="${TMP_DIR}/roles.json"
+
+    printf '[' > "${ROLE_FILE}"
+    FIRST=1
+    for ROLE in "${ROLE_NAMES[@]}"; do
+      ROLE_JSON=$($KCADM get \
+        "clients/${REALM_MGMT_CLIENT_UUID}/roles/${ROLE}" \
+        -r "${KEYCLOAK_TARGET_REALM}")
+      if [ "${FIRST}" -eq 1 ]; then
+        FIRST=0
+      else
+        printf ',' >> "${ROLE_FILE}"
+      fi
+      printf '%s' "${ROLE_JSON}" >> "${ROLE_FILE}"
+    done
+    printf ']' >> "${ROLE_FILE}"
+
+    echo "Assigning realm-management roles to service account..."
+    $KCADM create \
+      "users/${SERVICE_ACCOUNT_USER_ID}/role-mappings/clients/${REALM_MGMT_CLIENT_UUID}" \
+      -r "${KEYCLOAK_TARGET_REALM}" \
+      -f "${ROLE_FILE}" >/dev/null
+
+    # ---------------------------------------------------------------------------
+    # 7. Create application roles
+    # ---------------------------------------------------------------------------
+
+    for ROLE in REDACT_ADMIN REDACT_ORG_ADMIN REDACT_USER; do
+      if $KCADM create roles \
+           -r "${KEYCLOAK_TARGET_REALM}" \
+           -s "name=${ROLE}" >/dev/null 2>&1; then
+        echo "Role '${ROLE}' created."
+      else
+        echo "Role '${ROLE}' already exists."
+      fi
+    done
+
+    # ---------------------------------------------------------------------------
+    # 8. Create Internal organization
+    # ---------------------------------------------------------------------------
+
+    INTERNAL_ORG_ID="$(get_org_id "${KEYCLOAK_TARGET_REALM}" "Internal")"
+    if [ -z "${INTERNAL_ORG_ID}" ]; then
+      echo "Creating 'Internal' organization..."
+      INTERNAL_ORG_ID=$(echo '{"name":"Internal","enabled":true}' \
+        | $KCADM create organizations \
+            -r "${KEYCLOAK_TARGET_REALM}" \
+            -f - \
+            -i)
+      echo "'Internal' organization created (${INTERNAL_ORG_ID})."
+    else
+      echo "'Internal' organization already exists (${INTERNAL_ORG_ID})."
+    fi
+
+    # ---------------------------------------------------------------------------
+    # 8b. Enable "Add organization id" on the built-in organization scope mapper
+    # ---------------------------------------------------------------------------
+
+    ORG_SCOPE_ID="$(get_scope_id "${KEYCLOAK_TARGET_REALM}" "organization")"
+    if [ -n "${ORG_SCOPE_ID}" ]; then
+      ORG_MAPPER_ID=$($KCADM get \
+        "client-scopes/${ORG_SCOPE_ID}/protocol-mappers/models" \
+        -r "${KEYCLOAK_TARGET_REALM}" \
+        | sed -n '/"id"/h; /"protocolMapper" *: *"oidc-organization-membership-mapper"/{g; s/.*"id" *: *"\([^"]*\)".*/\1/p}')
+      if [ -n "${ORG_MAPPER_ID}" ]; then
+        echo "Enabling 'Add organization id' on built-in organization scope mapper..."
+        $KCADM update \
+          "client-scopes/${ORG_SCOPE_ID}/protocol-mappers/models/${ORG_MAPPER_ID}" \
+          -r "${KEYCLOAK_TARGET_REALM}" \
+          -s 'config.addOrganizationId=true'
+        echo "Organization id claim enabled."
+      else
+        echo "Warning: organization membership mapper not found in 'organization' scope."
+      fi
+    else
+      echo "Warning: built-in 'organization' client scope not found."
+    fi
+
+    # ---------------------------------------------------------------------------
+    # 9. Create initial REDACT_ADMIN user (skipped if env vars are not set)
+    # ---------------------------------------------------------------------------
+
+    if [ -n "${INITIAL_ADMIN_EMAIL:-}" ] && [ -n "${INITIAL_ADMIN_PASSWORD:-}" ]; then
+      ADMIN_USER_ID="$(get_user_id "${KEYCLOAK_TARGET_REALM}" "${INITIAL_ADMIN_EMAIL}")"
+      if [ -z "${ADMIN_USER_ID}" ]; then
+        echo "Creating initial admin user '${INITIAL_ADMIN_EMAIL}'..."
+        $KCADM create users \
+          -r "${KEYCLOAK_TARGET_REALM}" \
+          -s "username=${INITIAL_ADMIN_EMAIL}" \
+          -s "email=${INITIAL_ADMIN_EMAIL}" \
+          -s enabled=true \
+          -s emailVerified=true
+        ADMIN_USER_ID="$(get_user_id "${KEYCLOAK_TARGET_REALM}" "${INITIAL_ADMIN_EMAIL}")"
+        $KCADM set-password \
+          -r "${KEYCLOAK_TARGET_REALM}" \
+          --userid "${ADMIN_USER_ID}" \
+          --new-password "${INITIAL_ADMIN_PASSWORD}"
+        echo "Initial admin user created (${ADMIN_USER_ID})."
+      else
+        echo "Initial admin user '${INITIAL_ADMIN_EMAIL}' already exists (${ADMIN_USER_ID})."
+      fi
+
+      echo "Assigning REDACT_ADMIN role to initial admin..."
+      $KCADM add-roles \
+        -r "${KEYCLOAK_TARGET_REALM}" \
+        --uusername "${INITIAL_ADMIN_EMAIL}" \
+        --rolename REDACT_ADMIN
+
+      MEMBERS=$($KCADM get "organizations/${INTERNAL_ORG_ID}/members" \
+        -r "${KEYCLOAK_TARGET_REALM}" --fields id 2>/dev/null || true)
+      if echo "${MEMBERS}" | grep -q "\"${ADMIN_USER_ID}\""; then
+        echo "Initial admin already member of Internal organization."
+      else
+        echo "Adding initial admin to Internal organization..."
+        printf '"%s"' "${ADMIN_USER_ID}" | $KCADM create \
+          "organizations/${INTERNAL_ORG_ID}/members" \
+          -r "${KEYCLOAK_TARGET_REALM}" \
+          -f - >/dev/null 2>&1 || \
+          echo "Warning: could not add initial admin to Internal organization."
+        echo "Initial admin added to Internal organization."
+      fi
+    else
+      echo "INITIAL_ADMIN_EMAIL/INITIAL_ADMIN_PASSWORD not set — skipping initial admin creation."
+    fi
+
+    run_upgrade_steps || echo "Warning: an upgrade step failed. The next start tries again."
+
+    # Recorded last, so an interrupted run is repeated.
+    $KCADM update "realms/${KEYCLOAK_TARGET_REALM}" \
+      -s "attributes.${MARKER_ATTRIBUTE}=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "Bootstrap completion recorded on realm '${KEYCLOAK_TARGET_REALM}'."
+
+    if $KCADM get "users" -r "${KEYCLOAK_ADMIN_REALM}" -q "username=${KEYCLOAK_USER}" --fields id 2>/dev/null | grep -q '"id"'; then
+      echo "NOTE: the bootstrap admin '${KEYCLOAK_USER}' is still a working master-realm administrator,"
+      echo "      with its password in .env. Create a permanent administrator, then delete it."
+    fi
+
+    echo "Done."

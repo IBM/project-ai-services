@@ -1,0 +1,32 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: "redact-pginit-{{ .InstanceSlug }}"
+  labels:
+    ai-services.io/template: "{{ .TemplateID }}"
+type: Opaque
+stringData:
+  # Sourced by the Postgres image's entrypoint on the first start only, when the data directory is
+  # empty. Creates the database users and the Miner, Redact and Keycloak databases.
+  # Sourced, not executed (Secret files are not executable), so no `set` here: it would change the
+  # entrypoint's own shell options, which already include -e and pipefail. The users and passwords are
+  # read by psql itself (\set with backticks), so they never appear on a process command line.
+  init-dbs.sh: |
+    psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d postgres \
+      -v miner_db="{{ .Values.postgres.minerDb }}" -v redact_db="{{ .Values.postgres.redactDb }}" \
+      -v kc_db="{{ .Values.postgres.keycloakDb }}" <<'EOSQL'
+    \set app_user `cat /etc/secret/redact-pg/app-user`
+    \set app_pw `cat /etc/secret/redact-pg/app-password`
+    \set kc_user `cat /etc/secret/redact-pg/keycloak-user`
+    \set kc_pw `cat /etc/secret/redact-pg/keycloak-password`
+    SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', :'app_user', :'app_pw')
+     WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'app_user') \gexec
+    SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', :'kc_user', :'kc_pw')
+     WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = :'kc_user') \gexec
+    SELECT format('CREATE DATABASE %I OWNER %I', :'miner_db', :'app_user')
+     WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'miner_db') \gexec
+    SELECT format('CREATE DATABASE %I OWNER %I', :'redact_db', :'app_user')
+     WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'redact_db') \gexec
+    SELECT format('CREATE DATABASE %I OWNER %I', :'kc_db', :'kc_user')
+     WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = :'kc_db') \gexec
+    EOSQL

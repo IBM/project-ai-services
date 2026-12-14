@@ -23,6 +23,7 @@ type DeployOptionsFetcher interface {
 	GetServiceDeployOptions(ctx context.Context, serviceID, runtimeType string) (*catalogTypes.DeployOptionsService, error)
 	GetArchitectureDeployOptions(ctx context.Context, architectureID, runtimeType string) (*catalogTypes.DeployOptionsArchitecture, error)
 	GetComponentProviderParams(ctx context.Context, componentType, providerID, runtimeType string) (map[string]any, error)
+	GetServiceParams(ctx context.Context, serviceID, runtimeType string) (map[string]any, error)
 }
 
 // Options are the user's choices that shape a create request.
@@ -222,8 +223,28 @@ func (b *Builder) serviceEntry(ctx context.Context, svc *catalogTypes.DeployOpti
 		Version:    svc.Version,
 		Components: components,
 		Connectors: connectors,
-		Params:     extractServiceParams(svc.ID, svc.Components, b.opts.Params),
+		Params:     b.serviceParams(ctx, svc),
 	}, nil
+}
+
+// serviceParams returns the service-level params of the user's --params, typed as the service schema declares.
+// When the schema cannot be fetched the values stay strings and the server reports any mismatch.
+func (b *Builder) serviceParams(ctx context.Context, svc *catalogTypes.DeployOptionsService) map[string]any {
+	params := extractServiceParams(svc.ID, svc.Components, b.opts.Params)
+	if len(params) == 0 {
+		return params
+	}
+
+	schema, err := b.deploy.GetServiceParams(ctx, svc.ID, string(b.opts.Runtime))
+	if err != nil {
+		logger.Warningf("Failed to fetch the parameter schema of service '%s', passing its params as given: %v\n", svc.ID, err)
+
+		return params
+	}
+
+	coerceParamsBySchema(params, schema)
+
+	return params
 }
 
 // modelEntry builds the entry of a model component type of a service: a component, or for a remote model
@@ -352,16 +373,19 @@ func (b *Builder) plainComponent(ctx context.Context, serviceID string, c catalo
 }
 
 // withSchemaDefaults fetches the provider's schema and returns its defaults overridden by the
-// user's params.
+// user's params, typed as the schema declares.
 func (b *Builder) withSchemaDefaults(ctx context.Context, componentType, providerID string, userParams map[string]string) (map[string]any, error) {
 	schema, err := b.deploy.GetComponentProviderParams(ctx, componentType, providerID, string(b.opts.Runtime))
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch schema: %w", err)
 	}
 
+	overrides := toNestedParams(userParams)
+	coerceParamsBySchema(overrides, schema)
+
 	result := make(map[string]any)
 	maps.Copy(result, extractDefaultsFromSchema(schema))
-	maps.Copy(result, toNestedParams(userParams))
+	maps.Copy(result, overrides)
 
 	return result, nil
 }

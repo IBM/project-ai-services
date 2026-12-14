@@ -279,7 +279,6 @@ func validateChatService(t *testing.T, body []byte) {
 		depIDs[dep.ID] = true
 	}
 	assert.True(t, depIDs["vector_store"])
-	assert.True(t, depIDs["embedding"])
 	assert.True(t, depIDs["llm"])
 	assert.NotEmpty(t, svc.Architectures)
 }

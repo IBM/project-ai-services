@@ -1,0 +1,65 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: "redact-minersetup-{{ .InstanceSlug }}"
+  labels:
+    ai-services.io/template: "{{ .TemplateID }}"
+    # The setup's state (the service user's password and token), for the platform's cleanup. The
+    # Secrets are listed on the Postgres pod.
+    ai-services.io/volume: "redact-minerlink-{{ .InstanceSlug }}"
+spec:
+  # Connects Redact to Miner: base configuration, Extract AI endpoints, and the service user whose token
+  # Redact uses. Like the Keycloak setup pod, it reruns safely on every start, marks itself done, and
+  # idles.
+  restartPolicy: Always
+  volumes:
+    - name: state
+      persistentVolumeClaim:
+        claimName: "redact-minerlink-{{ .InstanceSlug }}"
+    - name: miner-secret
+      secret:
+        secretName: "redact-miner-{{ .InstanceSlug }}"
+    - name: script
+      secret:
+        secretName: "redact-minersetup-{{ .InstanceSlug }}"
+  containers:
+    - name: miner-setup
+      image: "{{ .Values.images.minerConfig }}"
+      resources:
+        limits:
+          memory: "{{ .Values.memoryLimits.minerSetup }}"
+      command: ["/bin/bash", "-c"]
+      args:
+        - |
+          set -e
+          rm -f /tmp/setup-done
+          bash /scripts/miner-setup.sh
+          touch /tmp/setup-done
+          # Idle, and stop at once when asked (a bare sleep ignores SIGTERM).
+          exec env -i /bin/bash -c 'trap "exit 0" TERM; sleep infinity & wait'
+      env:
+        - name: MINER_URL
+          value: "http://redact-miner-{{ .InstanceSlug }}:8080/miner"
+        - name: MINER_ADMIN_TOKEN_FILE
+          value: "/etc/secret/redact-miner/admin-token"
+        # The Extract AI pods Miner calls, in turn, ';'-separated.
+        - name: AI_URLS
+          value: "http://redact-extract-privacy-{{ .InstanceSlug }}:5000/elinar/extract_batch"
+      volumeMounts:
+        - name: state
+          mountPath: /state
+        - name: miner-secret
+          mountPath: /etc/secret/redact-miner
+          readOnly: true
+        - name: script
+          mountPath: /scripts
+          readOnly: true
+      # Healthy once setup has finished. Timing as explained in redact-app.yaml.tmpl (the keycloak
+      # container).
+      livenessProbe:
+        exec:
+          command: ["test", "-f", "/tmp/setup-done"]
+        initialDelaySeconds: 5
+        periodSeconds: 10
+        timeoutSeconds: 5
+        failureThreshold: 90

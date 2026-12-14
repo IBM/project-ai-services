@@ -14,10 +14,16 @@ import (
 // ValidateParams validates parameters against a JSON schema.
 // This function relies entirely on the JSON Schema validator to handle all validation logic,
 // including parameter existence, types, constraints, and conditional requirements.
+// Empty params are validated too when the schema requires properties, so a missing required
+// parameter is reported instead of skipped.
 func ValidateParams(params map[string]any, schema map[string]any, contextName string) error {
-	// If no params provided or schema is empty, skip validation
-	if len(params) == 0 || len(schema) == 0 {
+	// If the schema is empty, or no params are provided and the schema requires none, skip validation
+	if len(schema) == 0 || (len(params) == 0 && !hasRequiredProperties(schema)) {
 		return nil
+	}
+
+	if params == nil {
+		params = map[string]any{}
 	}
 
 	// Compile and validate against JSON schema
@@ -34,6 +40,13 @@ func ValidateParams(params map[string]any, schema map[string]any, contextName st
 	}
 
 	return validateAgainstSchema(compiledSchema, params, contextName)
+}
+
+// hasRequiredProperties reports whether the schema lists required properties at its top level.
+func hasRequiredProperties(schema map[string]any) bool {
+	required, ok := schema["required"].([]any)
+
+	return ok && len(required) > 0
 }
 
 // compileJSONSchema prepares and compiles a JSON schema for validation.

@@ -1,0 +1,48 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: "redact-extract-privacy-{{ .InstanceSlug }}"
+  labels:
+    ai-services.io/template: "{{ .TemplateID }}"
+spec:
+  restartPolicy: Always
+  containers:
+    # Extract AI with the privacy model built in. Miner calls it at /elinar/extract_batch on port 5000;
+    # the runtime's entrypoint starts gunicorn.
+    - name: extract-ai
+      image: "{{ .Values.images.extractPrivacy }}"
+      resources:
+        limits:
+          memory: "{{ .Values.memoryLimits.extractAi }}"
+      env:
+        # Each gunicorn worker loads its own copy of the model, so workers are the main memory knob.
+        - name: WORKERS
+          value: "{{ .Values.extractAi.workers }}"
+        - name: INTRA_THREADS
+          value: "{{ .Values.extractAi.intraThreads }}"
+        - name: THREADS
+          value: "{{ .Values.extractAi.threads }}"
+        - name: DEVICE
+          value: "cpu"
+      # Two stages. Until a worker has answered GET /elinar/version once, which it can only do with the
+      # model loaded, the probe asks for it: so the deployer waits for a working model, and a broken one
+      # never reports healthy (gunicorn's master accepts connections before any worker has loaded). After
+      # that, only a TCP connect, which the kernel answers even while every worker is busy with a long
+      # batch, so an inference in progress is never cut off by a restart. The marker lives in /tmp, a
+      # tmpfs, so a restarted container starts again at the first stage. The runtime has bash and
+      # python3, no curl or nc. Timing as explained in redact-app.yaml.tmpl (the keycloak container).
+      livenessProbe:
+        exec:
+          command:
+            - /bin/bash
+            - -c
+            - |
+              if [ -f /tmp/model-ok ]; then
+                exec 3<>/dev/tcp/127.0.0.1/5000
+              fi
+              python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/elinar/version', timeout=4)" \
+                && touch /tmp/model-ok
+        initialDelaySeconds: 10
+        periodSeconds: 10
+        timeoutSeconds: 5
+        failureThreshold: 60

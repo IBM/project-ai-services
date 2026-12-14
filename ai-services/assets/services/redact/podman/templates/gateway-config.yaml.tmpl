@@ -1,0 +1,215 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: "redact-gateway-{{ .InstanceSlug }}"
+  labels:
+    ai-services.io/template: "{{ .TemplateID }}"
+type: Opaque
+stringData:
+  default.conf.template: |
+    # Larger proxy buffers for Keycloak's big OIDC/SAML responses.
+    proxy_buffer_size 128k;
+    proxy_buffers 4 256k;
+    proxy_busy_buffers_size 256k;
+
+
+    # Take the client address the proxy in front of this nginx forwards.
+    set_real_ip_from 10.0.0.0/8;
+    set_real_ip_from 172.16.0.0/12;
+    set_real_ip_from 192.168.0.0/16;
+    set_real_ip_from 127.0.0.1;
+    real_ip_header   X-Forwarded-For;
+
+    # Upstreams are resolved at request time (so recreated containers are found)
+    # and connections to them are reused.
+    map $http_upgrade $connection_upgrade {
+        default upgrade;
+        ''      '';
+    }
+
+    # A shared zone needs 8 memory pages: 512k on IBM Power.
+    upstream keycloak_upstream {
+        zone keycloak_upstream 1m;
+        resolver ${NGINX_LOCAL_RESOLVERS} valid=10s ipv6=off;
+        server ${KEYCLOAK_UPSTREAM} resolve;
+        keepalive 16;
+    }
+
+    upstream miner_upstream {
+        zone miner_upstream 1m;
+        resolver ${NGINX_LOCAL_RESOLVERS} valid=10s ipv6=off;
+        server ${MINER_UPSTREAM} resolve;
+        keepalive 16;
+    }
+
+    upstream redact_upstream {
+        zone redact_upstream 1m;
+        resolver ${NGINX_LOCAL_RESOLVERS} valid=10s ipv6=off;
+        server ${REDACT_UPSTREAM} resolve;
+        keepalive 32;
+    }
+
+    server {
+        listen 80;
+        server_name _;
+
+        add_header X-Content-Type-Options "nosniff"                         always;
+        add_header X-Frame-Options        "SAMEORIGIN"                      always;
+        add_header Referrer-Policy        "strict-origin-when-cross-origin" always;
+
+        # Match Redact's upload limit.
+        client_max_body_size 1000m;
+
+        # The master realm signs in Keycloak's administrators only, the admin
+        # console among them: the same networks as the admin console.
+        # The allowed network comes from the deploy form (NGINX_ADMIN_ALLOW; with the default, none).
+        location ~ ^${KEYCLOAK_PATH}/realms/master(/|$) {
+            ${NGINX_ADMIN_ALLOW}
+            deny  all;
+            proxy_pass http://keycloak_upstream;
+            proxy_http_version 1.1;
+            proxy_set_header Connection         "";
+            proxy_set_header Host               $host;
+            proxy_set_header X-Real-IP          $remote_addr;
+            proxy_set_header X-Forwarded-For    $remote_addr;
+            proxy_set_header X-Forwarded-Proto  $http_x_forwarded_proto;
+            proxy_set_header X-Forwarded-Host   $http_x_forwarded_host;
+            proxy_set_header X-Forwarded-Port   ${REDACT_PUBLIC_PORT};
+            proxy_read_timeout 90;
+        }
+
+        # OIDC endpoints and realm-level APIs of Redact's realm
+        location ~ ^${KEYCLOAK_PATH}/realms/ {
+            proxy_pass http://keycloak_upstream;
+            proxy_http_version 1.1;
+            proxy_set_header Connection         "";
+            proxy_set_header Host               $host;
+            proxy_set_header X-Real-IP          $remote_addr;
+            proxy_set_header X-Forwarded-For    $remote_addr;
+            proxy_set_header X-Forwarded-Proto  $http_x_forwarded_proto;
+            proxy_set_header X-Forwarded-Host   $http_x_forwarded_host;
+            proxy_set_header X-Forwarded-Port   ${REDACT_PUBLIC_PORT};
+            proxy_read_timeout 90;
+        }
+
+        # Static theme assets
+        location ~ ^${KEYCLOAK_PATH}/resources/ {
+            proxy_pass http://keycloak_upstream;
+            proxy_http_version 1.1;
+            proxy_set_header Connection         "";
+            proxy_set_header Host               $host;
+            proxy_set_header X-Real-IP          $remote_addr;
+            proxy_set_header X-Forwarded-For    $remote_addr;
+            proxy_set_header X-Forwarded-Proto  $http_x_forwarded_proto;
+            proxy_set_header X-Forwarded-Host   $http_x_forwarded_host;
+            proxy_set_header X-Forwarded-Port   ${REDACT_PUBLIC_PORT};
+        }
+
+        # Admin console — restricted to VPN/internal network.
+        # The allowed network comes from the deploy form (NGINX_ADMIN_ALLOW; with the default, none).
+        location ~ ^${KEYCLOAK_PATH}/admin/ {
+            ${NGINX_ADMIN_ALLOW}
+            deny  all;
+            proxy_pass http://keycloak_upstream;
+            proxy_http_version 1.1;
+            proxy_set_header Connection         "";
+            proxy_set_header Host               $host;
+            proxy_set_header X-Real-IP          $remote_addr;
+            proxy_set_header X-Forwarded-For    $remote_addr;
+            proxy_set_header X-Forwarded-Proto  $http_x_forwarded_proto;
+            proxy_set_header X-Forwarded-Host   $http_x_forwarded_host;
+            proxy_set_header X-Forwarded-Port   ${REDACT_PUBLIC_PORT};
+        }
+
+        # Metrics and health — blocked from public access.
+        location ~ ^${KEYCLOAK_PATH}/(metrics|health) {
+            return 404;
+        }
+
+        # All other Keycloak paths — restricted to VPN/internal network.
+        # The allowed network comes from the deploy form (NGINX_ADMIN_ALLOW; with the default, none).
+        location ~ ^${KEYCLOAK_PATH}(/|$) {
+            ${NGINX_ADMIN_ALLOW}
+            deny  all;
+            proxy_pass http://keycloak_upstream;
+            proxy_http_version 1.1;
+            proxy_set_header Connection         "";
+            proxy_set_header Host               $host;
+            proxy_set_header X-Real-IP          $remote_addr;
+            proxy_set_header X-Forwarded-For    $remote_addr;
+            proxy_set_header X-Forwarded-Proto  $http_x_forwarded_proto;
+            proxy_set_header X-Forwarded-Host   $http_x_forwarded_host;
+            proxy_set_header X-Forwarded-Port   ${REDACT_PUBLIC_PORT};
+        }
+
+        location = /docs {
+            absolute_redirect off;
+            return 302 /api-docs/index.html;
+        }
+
+        location = /miner {
+            absolute_redirect off;
+            return 302 /miner/$is_args$args;
+        }
+
+        location ^~ /miner {
+            proxy_pass http://miner_upstream;
+            proxy_set_header Host $http_host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $remote_addr;
+            proxy_set_header X-Forwarded-Host $http_x_forwarded_host;
+            proxy_set_header X-Forwarded-Server $http_x_forwarded_host;
+            proxy_set_header X-Forwarded-Port ${REDACT_PUBLIC_PORT};
+            proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+            proxy_http_version 1.1;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection $connection_upgrade;
+            proxy_cache_bypass $http_upgrade;
+        }
+
+        location / {
+            proxy_pass http://redact_upstream;
+            # Keeps Redact's live updates unbuffered, also behind a proxy that compresses or caches.
+            proxy_pass_header X-Accel-Buffering;
+            proxy_set_header Host $http_host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $remote_addr;
+            proxy_set_header X-Forwarded-Host $http_x_forwarded_host;
+            proxy_set_header X-Forwarded-Server $http_x_forwarded_host;
+            proxy_set_header X-Forwarded-Port ${REDACT_PUBLIC_PORT};
+            proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+            proxy_http_version 1.1;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection $connection_upgrade;
+            proxy_cache_bypass $http_upgrade;
+            proxy_connect_timeout 60s;
+            proxy_send_timeout 60s;
+            proxy_read_timeout 300s;
+            # add_header here replaces the server-level ones, so they are repeated,
+            # and the OPTIONS block below repeats them all again for the same reason.
+            # Redact's own copies are hidden so each is sent once.
+            proxy_hide_header X-Content-Type-Options;
+            proxy_hide_header X-Frame-Options;
+            proxy_hide_header Referrer-Policy;
+            add_header X-Content-Type-Options "nosniff"                         always;
+            add_header X-Frame-Options        "SAMEORIGIN"                      always;
+            add_header Referrer-Policy        "strict-origin-when-cross-origin" always;
+            add_header Access-Control-Allow-Origin ${REDACT_ORIGIN} always;
+            add_header Access-Control-Allow-Credentials true always;
+            add_header Access-Control-Allow-Methods "GET, POST, OPTIONS, PUT, DELETE" always;
+            add_header Access-Control-Allow-Headers "Origin, Authorization, X-Requested-With, Content-Type, Accept" always;
+            if ($request_method = OPTIONS ) {
+                add_header X-Content-Type-Options "nosniff"                         always;
+                add_header X-Frame-Options        "SAMEORIGIN"                      always;
+                add_header Referrer-Policy        "strict-origin-when-cross-origin" always;
+                add_header Access-Control-Allow-Origin ${REDACT_ORIGIN} always;
+                add_header Access-Control-Allow-Credentials true always;
+                add_header Access-Control-Allow-Methods "GET, POST, OPTIONS, PUT, DELETE" always;
+                add_header Access-Control-Allow-Headers "Origin, Authorization, X-Requested-With, Content-Type, Accept" always;
+                add_header Access-Control-Max-Age 1728000 always;
+                add_header Content-Type "text/plain charset=UTF-8";
+                add_header Content-Length 0;
+                return 204;
+            }
+        }
+    }

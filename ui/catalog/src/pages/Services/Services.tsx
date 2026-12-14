@@ -11,6 +11,7 @@ import { ServicesDeployFlow } from "@/components/DeployFlow/Services";
 import DeploymentDetails from "@/components/DeploymentDetails";
 import { useServices } from "@/hooks/useServices";
 import { servicesReducer, initialState } from "./types";
+import { compareByIBMCertification } from "@/utils/certification";
 import type { Service } from "@/types/api.types";
 import type { DeploymentDetails as DeploymentDetailsType } from "@/types/api.types";
 
@@ -18,6 +19,15 @@ const sortServicesByDeployabilityAndName = (
   services: ServiceDetailData[],
 ): ServiceDetailData[] => {
   return [...services].sort((serviceA, serviceB) => {
+    // Services not certified by IBM always go to the end of the list
+    const certificationOrder = compareByIBMCertification(
+      serviceA.certifiedBy,
+      serviceB.certifiedBy,
+    );
+    if (certificationOrder !== 0) {
+      return certificationOrder;
+    }
+
     const serviceAIsDeployable = serviceA.standalone === true;
     const serviceBIsDeployable = serviceB.standalone === true;
 

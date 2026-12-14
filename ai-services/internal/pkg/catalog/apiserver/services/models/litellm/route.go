@@ -7,6 +7,7 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 	"github.com/project-ai-services/ai-services/internal/pkg/proxy"
 	runtimeTypes "github.com/project-ai-services/ai-services/internal/pkg/runtime/types"
+	k8sutils "github.com/project-ai-services/ai-services/internal/pkg/utils/k8s"
 	workerconstants "github.com/project-ai-services/ai-services/internal/pkg/worker/constants"
 )
 
@@ -36,7 +37,9 @@ type Address struct {
 
 // GatewayAddress returns where the services of an application on the given runtime reach the gateway:
 //   - Remote worker (OpenShift or Podman): the worker's Caddy private egress forwarding /litellm
-//     over mTLS to the control plane's private ingress.
+//     over mTLS to the control plane's private ingress. On OpenShift the Caddy Service lives in the
+//     worker's namespace (CatalogAppName) while the services run in their own, so they reach it by
+//     its fully qualified name.
 //   - Local worker (OpenShift): the gateway service by its cluster-wide DNS name.
 //   - Local worker (Podman): the gateway pod by name.
 func GatewayAddress(runtime runtimeTypes.RuntimeType, remoteWorker bool) Address {
@@ -44,7 +47,7 @@ func GatewayAddress(runtime runtimeTypes.RuntimeType, remoteWorker bool) Address
 	case remoteWorker:
 		host := workerconstants.WorkerCaddyPodName
 		if runtime == runtimeTypes.RuntimeTypeOpenShift {
-			host = workerconstants.OpenShiftCaddyName
+			host = k8sutils.ServiceDNS(workerconstants.OpenShiftCaddyName, constants.CatalogAppName)
 		}
 
 		return Address{

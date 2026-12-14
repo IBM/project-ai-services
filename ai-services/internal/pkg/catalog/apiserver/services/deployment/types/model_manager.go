@@ -58,4 +58,7 @@ type ModelManager interface {
 	// it uses. ids are the IDs of the components and connectors the application depends on; the
 	// ones that are not models are ignored. Revoking a key that does not exist is not an error.
 	RevokeGatewayKeys(ctx context.Context, applicationID uuid.UUID, ids []uuid.UUID) error
+	// GetModelPS returns the process and pod status of a model, local or remote, as the model ps API
+	// does. An empty createdBy skips the ownership check. A remote model has no pods.
+	GetModelPS(ctx context.Context, id uuid.UUID, createdBy string) (*apimodels.ModelPSResponse, error)
 }

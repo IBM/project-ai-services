@@ -1,0 +1,127 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: "redact-config-{{ .InstanceSlug }}"
+  labels:
+    ai-services.io/template: "{{ .TemplateID }}"
+type: Opaque
+stringData:
+  application.properties: |
+    # Redact configuration (Keycloak SSO mode)
+    # Log to the console only (see logback-console.xml). For a daily log file too,
+    # see logback-file.xml.
+    logging.config=file:/opt/app/config/logback-console.xml
+    server.forward-headers-strategy=framework
+
+    server.servlet.context-path=/
+
+    spring.application.name=redact
+    spring.jpa.hibernate.ddl-auto=none
+    spring.jpa.open-in-view=false
+
+    spring.flyway.baseline-on-migrate=true
+    spring.flyway.baseline-version=1
+    spring.flyway.baseline-description=Initial flyway
+
+    # Upload limits. Keep nginx's client_max_body_size at least this large.
+    spring.servlet.multipart.max-file-size=100MB
+    spring.servlet.multipart.max-request-size=1000MB
+
+    redact-service-app.paths.resources=/opt/app/res/data/
+    redact-service-app.theme-path=/opt/app/res/theme
+    redact-service-app.schema.path=/opt/app/res/schema
+    redact-service-app.ner.path=/opt/app/ner/latest
+    # Older NER model, needed only for documents created by old Redact versions.
+    redact-service-app.ner.legacy-support.enabled=false
+
+    # If in demo mode then the links will use these files.
+    # These files do not need to exist if using prod mode.
+    redact-service-app.frontend.sample.pdf.path=/opt/app/res/demo/demo.pdf
+    redact-service-app.frontend.intro.pdf.path=/opt/app/res/demo/intro.pdf
+    redact-service-app.frontend.user-guide.pdf.path=/opt/app/res/demo/guide.pdf
+
+    # Urls for internal use
+    redact-service-app.urls.miner=http://miner:8080/miner
+    redact-service-app.urls.layout=http://layoutcreator:3000/textlayout
+    redact-service-app.urls.ocr=http://ocrservice:8000/ocr/xml
+    redact-service-app.urls.gotenberg=http://gotenberg:3000
+
+    redact-service-app.urls.ocr-language=eng+swe+fin
+    redact-service-app.urls.ocr-config=--psm 6
+
+    redact-service-app.urls.miner-token=00000000-0000-0000-0000-000000000000
+    redact-service-app.urls.miner-group=1
+    redact-service-app.urls.miner-user=2
+
+    # Watermark on redacted output. To enable, also set redact-service-app.watermark.text.
+    redact-service-app.watermark.enabled=false
+
+    # Needs to match the dpi that OCR uses
+    redact-service-app.ocr.dpi=300
+
+    # The dpi that documents are rendered in the ui
+    redact-service-app.ui.dpi=150
+
+    # Process documents page by page, so the first pages are ready sooner.
+    redact-service-app.ocr.page-by-page.enabled=true
+    redact-service-app.miner.page-by-page.enabled=true
+
+    # Filters apply to the whole document (true) or one page at a time (false). Restart Redact after changing.
+    redact-service-app.filters.document-wide.enabled=true
+
+    # Session cookie over HTTPS only; no health details for anonymous callers.
+    server.servlet.session.cookie.secure=true
+    management.endpoint.health.show-details=never
+
+    # prod | demo, Controls if intro page and the related links are shown
+    redact-service-app.mode=prod
+
+    # Removes scripts, flattens forms and removes annotations from uploaded pdfs.
+    # Recommended to enable if the instance is public facing.
+    redact-service-app.sanitize-pdf=true
+
+    # Scale factor for the redaction output. redact-service-app.ocr.dpi * redact-service-app.scale-factor
+    redact-service-app.scale-factor=0.5
+
+    # Keep one copy of each original PDF on disk. These copies are never deleted
+    # automatically and must be cleaned up by hand.
+    redact-service-app.keep-one-of-each-original-pdf=false
+
+    # Cleans uploaded documents that are older than 24 hours.
+    # This check runs hourly.
+    redact-service-app.cleanup.enabled=true
+
+    # strict: users must sign in through Keycloak. anonymous: no sign-in required.
+    redact-service-app.auth.mode=strict
+
+    # Spring Security OAuth2 / Keycloak OIDC
+    spring.security.oauth2.client.registration.keycloak.client-id=${KEYCLOAK_APP_CLIENT_ID}
+    spring.security.oauth2.client.registration.keycloak.client-secret=${KEYCLOAK_APP_CLIENT_SECRET}
+    spring.security.oauth2.client.registration.keycloak.scope=openid,profile,email,organization,roles
+    spring.security.oauth2.client.registration.keycloak.authorization-grant-type=authorization_code
+    spring.security.oauth2.client.registration.keycloak.redirect-uri={baseUrl}/login/oauth2/code/{registrationId}
+    spring.security.oauth2.client.registration.keycloak.provider=keycloak
+
+    # KEYCLOAK_PUBLIC_URL  — browser-facing base URL (authorization redirect, login page).
+    # KEYCLOAK_INTERNAL_URL — container-internal base URL (back-channel token/userinfo/jwks).
+    # KEYCLOAK_TARGET_REALM — Keycloak realm name.
+    redact-service-app.keycloak.public-issuer-uri=${KEYCLOAK_PUBLIC_URL}/realms/${KEYCLOAK_TARGET_REALM}
+    spring.security.oauth2.client.provider.keycloak.authorization-uri=${KEYCLOAK_PUBLIC_URL}/realms/${KEYCLOAK_TARGET_REALM}/protocol/openid-connect/auth
+    spring.security.oauth2.client.provider.keycloak.token-uri=${KEYCLOAK_INTERNAL_URL}/realms/${KEYCLOAK_TARGET_REALM}/protocol/openid-connect/token
+    spring.security.oauth2.client.provider.keycloak.user-info-uri=${KEYCLOAK_INTERNAL_URL}/realms/${KEYCLOAK_TARGET_REALM}/protocol/openid-connect/userinfo
+    spring.security.oauth2.client.provider.keycloak.jwk-set-uri=${KEYCLOAK_INTERNAL_URL}/realms/${KEYCLOAK_TARGET_REALM}/protocol/openid-connect/certs
+    spring.security.oauth2.client.provider.keycloak.user-name-attribute=preferred_username
+
+    redact-service-app.auth-service.url=http://auth-service:${AUTH_SERVER_PORT}
+
+    debug=false
+  logback-console.xml: |
+    <?xml version="1.0" encoding="UTF-8"?>
+    <!-- Logs to the console only; the container runtime keeps and rotates the log. -->
+    <configuration>
+      <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+      <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+      <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+      </root>
+    </configuration>

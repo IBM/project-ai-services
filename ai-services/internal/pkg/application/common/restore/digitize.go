@@ -25,6 +25,9 @@ const (
 	contentDir = "digitized"
 )
 
+// serviceTokenFn obtains the token sent to the digitize service; overridden in tests.
+var serviceTokenFn = catalogclient.ServiceTokenForLoggedInUser
+
 // ConstructMetadataFromCache reads cache files and constructs the Import API payload.
 func constructMetadataFromCache(backupDir string) (map[string]interface{}, error) {
 	cacheDir := filepath.Join(backupDir, "cache")
@@ -195,7 +198,7 @@ func (c *DigitizeRestoreClient) CallImportAPI(ctx context.Context, payload map[s
 	logger.Infoln("Calling digitize Import API...")
 
 	// The service enforces authentication: send a token issued to the logged-in catalog user.
-	token, err := catalogclient.ServiceTokenForLoggedInUser(ctx, constants.ServiceDigitize)
+	token, err := serviceTokenFn(ctx, constants.ServiceDigitize)
 	if err != nil {
 		return err
 	}
@@ -231,6 +234,12 @@ func (c *DigitizeRestoreClient) CallImportAPI(ctx context.Context, payload map[s
 // CallImportContentAPI uploads one digitized output file to the digitize service.
 // It returns true when the file was written and false when it already existed.
 func (c *DigitizeRestoreClient) CallImportContentAPI(ctx context.Context, file digitizedContentFile) (bool, error) {
+	// The service enforces authentication: send a token issued to the logged-in catalog user.
+	token, err := serviceTokenFn(ctx, constants.ServiceDigitize)
+	if err != nil {
+		return false, err
+	}
+
 	raw, err := os.ReadFile(file.path)
 	if err != nil {
 		return false, fmt.Errorf("failed to read content file %s: %w", file.path, err)
@@ -249,6 +258,7 @@ func (c *DigitizeRestoreClient) CallImportContentAPI(ctx context.Context, file d
 
 	resp, err := c.client.R().
 		SetContext(ctx).
+		SetAuthToken(token).
 		SetPathParam("doc_id", file.docID).
 		SetBody(map[string]interface{}{"result": result, "output_format": file.format}).
 		SetResult(&response).

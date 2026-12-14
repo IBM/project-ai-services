@@ -826,6 +826,10 @@ definitions:
         type: string
       namespace:
         type: string
+      remote_models:
+        items:
+          $ref: '#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_types.ModelPSResponse'
+        type: array
       runtime_type:
         type: string
       services:
@@ -1255,6 +1259,35 @@ definitions:
       tech_preview:
         type: boolean
     type: object
+  github_com_project-ai-services_ai-services_internal_pkg_catalog_types.ModelPSResponse:
+    properties:
+      component_type:
+        type: string
+      deployment_type:
+        type: string
+      id:
+        type: string
+      message:
+        type: string
+      model:
+        type: string
+      name:
+        type: string
+      namespace:
+        type: string
+      pods:
+        items:
+          $ref: '#/definitions/github_com_project-ai-services_ai-services_internal_pkg_catalog_types.Pod'
+        type: array
+      provider_id:
+        type: string
+      runtime_type:
+        type: string
+      status:
+        type: string
+      worker_name:
+        type: string
+    type: object
   github_com_project-ai-services_ai-services_internal_pkg_catalog_types.ModelRecommendation:
     properties:
       model:
@@ -1287,10 +1320,17 @@ definitions:
         type: string
       healthy:
         type: boolean
+      instance_name:
+        description: |-
+          InstanceName is the name of the component instance the pod belongs to (a model, opensearch, ...);
+          empty for service pods.
+        type: string
       labels:
         additionalProperties:
           type: string
         type: object
+      namespace:
+        type: string
       pod_id:
         type: string
       pod_name:

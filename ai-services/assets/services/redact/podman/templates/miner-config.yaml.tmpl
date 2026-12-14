@@ -1,0 +1,29 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: "redact-miner-config-{{ .InstanceSlug }}"
+  labels:
+    ai-services.io/template: "{{ .TemplateID }}"
+type: Opaque
+stringData:
+  application.properties: |
+    # Miner configuration
+    # Log to the console only (see logback-console.xml), with level and logger.
+    # For a daily log file too, see logback-file.xml.
+    logging.config=file:/app/config/logback-console.xml
+    logging.pattern.console=%d{yyyy-MM-dd HH:mm:ss} [%thread] [%X{requestId:--}] [%X{upstreamTraceId:--}] %-5level %logger{36} - %msg%n
+    gdpr.ner.path=./data/ner/latest
+    server.servlet.context-path=/miner
+    # Do not keep copies of Extract AI requests and responses on disk. A value set in
+    # Miner's own settings (e.g. from the base configuration) takes precedence.
+    gdpr.ai.dump.enabled=false
+  logback-console.xml: |
+    <?xml version="1.0" encoding="UTF-8"?>
+    <!-- Logs to the console only; the container runtime keeps and rotates the log. -->
+    <configuration>
+      <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+      <include resource="org/springframework/boot/logging/logback/console-appender.xml"/>
+      <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+      </root>
+    </configuration>

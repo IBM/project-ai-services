@@ -11,7 +11,7 @@ import (
 )
 
 func TestCancelBeforeRegisterRace(t *testing.T) {
-	d := New()
+	d := New("test-worker")
 	cmdID := "cmd-123"
 
 	// 1. Cancel arrives before register()
@@ -50,7 +50,7 @@ func TestCancelBeforeRegisterRace(t *testing.T) {
 }
 
 func TestNormalCancelFlow(t *testing.T) {
-	d := New()
+	d := New("test-worker")
 	cmdID := "cmd-456"
 
 	// Register first

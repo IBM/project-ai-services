@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["redact", "miner", "license"],
+  "properties": {
+    "redact": {
+      "type": "object",
+      "properties": {
+        "instanceName": {
+          "type": "string",
+          "title": "Instance name (2-32 lowercase letters, digits or hyphens, starting with a letter, unique on this platform. Redact's address is https://<name>.<domain>)",
+          "description": "Becomes the first part of Redact's address, https://<instance name>.<domain>. Must be unique on this platform.",
+          "pattern": "^[a-z][a-z0-9-]{0,30}[a-z0-9]$"
+        },
+        "domain": {
+          "type": "string",
+          "title": "Domain: what follows \"catalog-ui.\" in this catalog's address (e.g. ai.example.com)",
+          "description": "The domain your AI services addresses end in: in this catalog's own address https://catalog-ui.<domain>, the part after catalog-ui., for example ai.example.com or 10.20.30.40.nip.io.",
+          "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$"
+        },
+        "httpsPort": {
+          "type": "integer",
+          "title": "HTTPS port: the port in this catalog's address, if it shows one (otherwise 443)",
+          "description": "The port your AI services addresses use. Leave at 443 unless your platform uses another.",
+          "default": 443,
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "adminEmail": {
+          "type": "string",
+          "title": "Redact administrator e-mail (the first sign-in)",
+          "description": "Sign-in name of Redact's first administrator.",
+          "format": "email",
+          "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
+        },
+        "adminPassword": {
+          "type": "string",
+          "title": "Redact administrator password (12+ characters, no spaces at either end, not the e-mail)",
+          "description": "At least 12 characters, no spaces at either end, and not the e-mail address.",
+          "format": "password",
+          "minLength": 12,
+          "pattern": "^\\S.{10,}\\S$"
+        },
+        "adminNetwork": {
+          "type": "string",
+          "title": "Network allowed to open Keycloak's admin console (CIDR, the default allows none)",
+          "description": "Addresses allowed to open Keycloak's admin console, for example 10.20.0.0/16. The default allows none.",
+          "default": "127.0.0.1/32",
+          "pattern": "^[0-9]{1,3}(\\.[0-9]{1,3}){3}/[0-9]{1,2}$"
+        }
+      },
+      "required": ["instanceName", "domain", "adminEmail", "adminPassword"]
+    },
+    "miner": {
+      "type": "object",
+      "properties": {
+        "minerAdminPassword": {
+          "type": "string",
+          "title": "Privacy Miner admin password (12+ characters, no spaces at either end)",
+          "description": "For signing in to Privacy Miner at /miner as admin. At least 12 characters, no spaces at either end.",
+          "format": "password",
+          "minLength": 12,
+          "pattern": "^\\S.{10,}\\S$"
+        }
+      },
+      "required": ["minerAdminPassword"]
+    },
+    "callHome": {
+      "type": "object",
+      "properties": {
+        "proxy": {
+          "type": "string",
+          "title": "Outbound HTTPS proxy for usage reporting (host:port, leave empty to connect directly)",
+          "description": "Only if this host reaches the Internet through a proxy: for example proxy.example.com:3128. Redact reports usage to https://mothership.elinar.com through it. Proxies that need a sign-in are not supported.",
+          "default": "",
+          "pattern": "^$|^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?:[0-9]{1,5}$"
+        }
+      }
+    },
+    "license": {
+      "type": "object",
+      "properties": {
+        "acceptTerms": {
+          "type": "boolean",
+          "title": "I accept Elinar's license terms for Redact, as summarised under 'Before you deploy' > 'License and terms' in the service details, and I am authorised to bind my organisation.",
+          "description": "Read [Elinar's full terms and conditions](https://redact-distrib.elinar.com/terms/elinar-redact-terms-and-conditions.pdf). Required to deploy.",
+          "default": false,
+          "const": true
+        }
+      },
+      "required": ["acceptTerms"]
+    }
+  }
+}

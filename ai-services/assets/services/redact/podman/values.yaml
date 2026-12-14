@@ -1,0 +1,119 @@
+# Default values for the Podman templates. Form values from values.schema.json override these.
+# Note: a value the user changes in the form reaches the templates as a string ("false", "8080"); a value
+# left at its default arrives as typed here. Compare with `eq (printf "%v" .Values.x) "true"`.
+
+redact:
+  # Instance name and the AI services domain build the public address https://<name>.<domain>.
+  # Both are required in the form.
+  instanceName: ""
+  domain: ""
+  # HTTPS port of the platform's proxy; added to the address when it isn't 443.
+  httpsPort: 443
+  # Redact's first administrator (REDACT_ADMIN), created by the Keycloak bootstrap. From the form.
+  adminEmail: ""
+  adminPassword: ""
+  # The network allowed to reach Keycloak's admin console (one CIDR). The default lets no one in from
+  # outside; the console isn't needed for normal use (users and groups are managed in Redact).
+  adminNetwork: "127.0.0.1/32"
+
+# Images, from Elinar's registry: ppc64le, no login needed, each signed by Elinar.
+images:
+  postgres: "redact-distrib.elinar.com/byos/postgres:18.7-2@sha256:6bd4c331205178cfcda866fec3eeee1efa7ba827c8efb94ec2d69e78a9a66d5b"
+  keycloak: "redact-distrib.elinar.com/byos/keycloak:26.8-3-1@sha256:e4abb83626e2abb062feaccf2136047385c8c52c770a10c32e2a7bfed05f4410"
+  nginx: "redact-distrib.elinar.com/byos/nginx:1.30.8-1@sha256:7343cd255e881cde351cc8c75948c074898e731f5127f8f0a3cef4dcd902cae4"
+  redact: "redact-distrib.elinar.com/byos/redact_app:1.10-043-2@sha256:b50b02769aaa8e8fb059a1de850012b3407f4779fb8c843d97b919806e0d26f6"
+  authService: "redact-distrib.elinar.com/byos/auth-service:1.2-003-1@sha256:6a1a2d92794584b9ac2695a7ea5236c878bbe4d8c051311344baa1e6c8cbd60c"
+  ocr: "redact-distrib.elinar.com/byos/ocrservice:1.1-027@sha256:fc133cff53ae05a0a07f8f79b4adc55785a05ed58cb2469d6843d43a83fb98d9"
+  layoutcreator: "redact-distrib.elinar.com/byos/layoutcreator:1.2-026@sha256:909b992b5260ff2a959ed81a92c27c8eb17aa1721ca6a4835309fe59b69f7a1a"
+  gotenberg: "redact-distrib.elinar.com/byos/gotenberg:9.12.0@sha256:50e1d0ed8b2180cba1b62ddf4e9c6e39021384fb9d99f984e5b69571725ef539"
+  miner: "redact-distrib.elinar.com/byos/privacy-miner:2.1-475-1@sha256:8b6a42089ff69e2dd9b56424a4d016e5a09aaa7a7f76595b7703ebaae858fe59"
+  minerConfig: "redact-distrib.elinar.com/byos/miner-redact-config:1.1-001@sha256:bc98a74b3926b600b7f3602b287263a51d6647e33a02d00e9ffdd307a243cc71"
+  extractPrivacy: "redact-distrib.elinar.com/byos/extract-ai-privacy:1.1-000-1@sha256:f29b4b06e2bb53c669109d76c67d473725cfe95ce98bf94560767c5902d61804"
+
+postgres:
+  appUser: "gdprai"
+  minerDb: "miner"
+  redactDb: "redact"
+  keycloakUser: "keycloak"
+  keycloakDb: "keycloak"
+
+keycloak:
+  adminUser: "admin"
+  realm: "Redact"
+  theme: "redact-custom"
+  # Without a limit Keycloak's heap defaults to 70% of the host's RAM.
+  heap: "-Xms512m -Xmx1536m"
+
+ocr:
+  # OCR workers (one per CPU it may use) and its job timeout in seconds.
+  workers: 4
+  timeout: 3600
+
+miner:
+  # Miner's Java heap.
+  maxMem: "4G"
+  # The password of Miner's admin (Miner's own UI at /miner), required in the form. Named apart from
+  # redact.adminPassword: the form keys fields by their last name only.
+  minerAdminPassword: ""
+
+extractAi:
+  # One worker holds one copy of the model (about 3.3 GB) and serves up to `threads` requests at a time
+  # from it, each with intraThreads CPU threads. Each further worker loads another copy: raise
+  # memoryLimits.extractAi by about 3.5 GB per worker.
+  workers: 1
+  threads: 4
+  intraThreads: 8
+
+# Memory caps per container, so one runaway service can't take the host down; a container over its cap
+# is killed and restarted. Each sits well above the service's measured peak and, for the Java services,
+# above the maximum heap plus the JVM's own memory. They are caps, not reservations.
+memoryLimits:
+  postgres: "4Gi"
+  keycloak: "2560Mi"       # heap up to 1.5 GB (keycloak.heap)
+  keycloakSetup: "1Gi"     # kcadm starts a JVM per call
+  gateway: "256Mi"
+  redact: "5Gi"            # heap up to 4 GB (redactApp.heap)
+  authService: "1Gi"       # heap up to 512 MB (authService.heap)
+  ocr: "4Gi"               # large scans need more
+  layoutcreator: "2Gi"
+  gotenberg: "2Gi"
+  extractAi: "7Gi"         # one worker; about 3.5 GB more per further worker
+  miner: "5Gi"             # heap up to 4 GB (miner.maxMem)
+  minerSetup: "256Mi"
+
+# Usage metering, as the terms and conditions describe. Redact reports usage to Elinar every 5 minutes:
+# page and word counts per action, signed. No document content, names or e-mail addresses. Reporting never stops
+# Redact: what cannot be sent is kept and sent later.
+callHome:
+  # The Usage and Usage reporting pages in Redact's admin menu.
+  uiEnabled: true
+  # What the reports name as the customer. Empty: ibm-ai-services:<instance name>.<domain>, which tells
+  # Elinar which deployment it is; Elinar binds it to the customer.
+  orgId: ""
+  # Outbound HTTPS proxy as host:port, from the form. Empty: Redact connects directly.
+  proxy: ""
+
+redactApp:
+  heap: "-Xms1G -Xmx4G"
+
+authService:
+  heap: "-Xms256m -Xmx512m"
+
+# Generated per deployment. No special characters: they end up in properties files and JDBC settings.
+secrets:
+  # @generate:password length=32,special=false
+  postgresPassword: ""
+  # @generate:password length=32,special=false
+  appDbPassword: ""
+  # @generate:password length=32,special=false
+  keycloakDbPassword: ""
+  # @generate:password length=32,special=false
+  keycloakAdminPassword: ""
+  # @generate:password length=32,special=false
+  adminClientSecret: ""
+  # @generate:password length=32,special=false
+  appClientSecret: ""
+  # Privacy Miner's admin API token, for the Miner setup pod (Miner takes a random secret of 32 or more
+  # letters and digits as one).
+  # @generate:password length=40,special=false
+  minerAdminToken: ""

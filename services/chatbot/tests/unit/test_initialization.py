@@ -12,56 +12,45 @@ class TestInitializeModels:
     """Tests for initialize_models() function"""
     
     def test_initialize_models_success(self, monkeypatch, mock_model_dicts):
-        """Test successful model initialization with valid endpoints"""
-        # Mock individual endpoint functions
-        mock_get_emb = Mock(return_value=mock_model_dicts['emb_model_dict'])
+        """Test successful model initialization with a valid LLM endpoint"""
         mock_get_llm = Mock(return_value=mock_model_dicts['llm_model_dict'])
-        mock_get_reranker = Mock(return_value=mock_model_dicts['reranker_model_dict'])
         
-        with patch('chatbot.app.get_embedding_endpoint', mock_get_emb), \
-             patch('chatbot.app.get_llm_endpoint', mock_get_llm), \
-             patch('chatbot.app.get_reranker_endpoint', mock_get_reranker):
-            from chatbot.app import initialize_models, emb_model_dict, llm_model_dict, reranker_model_dict
+        with patch('chatbot.app.get_llm_endpoint', mock_get_llm):
+            import chatbot.app as chat_app
             
-            # Call initialization
-            initialize_models()
+            chat_app.initialize_models()
             
-            # Verify all endpoint functions were called
-            mock_get_emb.assert_called_once()
             mock_get_llm.assert_called_once()
-            mock_get_reranker.assert_called_once()
+            assert chat_app.llm_model_dict == mock_model_dicts['llm_model_dict']
     
     def test_initialize_models_empty_dicts(self, monkeypatch):
-        """Test initialization when endpoint functions return empty dicts"""
-        mock_get_emb = Mock(return_value={})
+        """Test initialization when the endpoint function returns an empty dict"""
         mock_get_llm = Mock(return_value={})
-        mock_get_reranker = Mock(return_value={})
         
-        with patch('chatbot.app.get_embedding_endpoint', mock_get_emb), \
-             patch('chatbot.app.get_llm_endpoint', mock_get_llm), \
-             patch('chatbot.app.get_reranker_endpoint', mock_get_reranker):
+        with patch('chatbot.app.get_llm_endpoint', mock_get_llm):
             from chatbot.app import initialize_models
             
             # Should not raise exception
             initialize_models()
-            mock_get_emb.assert_called_once()
             mock_get_llm.assert_called_once()
-            mock_get_reranker.assert_called_once()
     
     def test_initialize_models_exception(self, monkeypatch):
         """Test initialization when endpoint function raises exception"""
-        mock_get_emb = Mock(side_effect=Exception("Connection error"))
-        mock_get_llm = Mock(return_value={})
-        mock_get_reranker = Mock(return_value={})
+        mock_get_llm = Mock(side_effect=Exception("Connection error"))
         
-        with patch('chatbot.app.get_embedding_endpoint', mock_get_emb), \
-             patch('chatbot.app.get_llm_endpoint', mock_get_llm), \
-             patch('chatbot.app.get_reranker_endpoint', mock_get_reranker):
+        with patch('chatbot.app.get_llm_endpoint', mock_get_llm):
             from chatbot.app import initialize_models
             
-            # Should raise the exception from get_embedding_endpoint
+            # Should raise the exception from get_llm_endpoint
             with pytest.raises(Exception, match="Connection error"):
                 initialize_models()
+
+    def test_chatbot_does_not_resolve_embedding_or_reranker(self):
+        """The chatbot leaves embedding and reranking to the similarity service"""
+        import chatbot.app as chat_app
+
+        for name in ("get_embedding_endpoint", "get_reranker_endpoint", "emb_model_dict", "reranker_model_dict"):
+            assert not hasattr(chat_app, name)
 
 
 @pytest.mark.unit
@@ -226,12 +215,10 @@ class TestGlobalVariables:
     
     def test_global_variables_initial_state(self):
         """Test that global variables are initialized correctly"""
-        from chatbot.app import emb_model_dict, llm_model_dict, reranker_model_dict, vectorstore
+        from chatbot.app import llm_model_dict, vectorstore
         
         # Note: These may be set by other tests, so we just verify they exist
-        assert isinstance(emb_model_dict, dict)
         assert isinstance(llm_model_dict, dict)
-        assert isinstance(reranker_model_dict, dict)
     
     def test_concurrency_limiter_initialization(self):
         """Test that concurrency limiter is initialized with correct value"""

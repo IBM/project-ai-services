@@ -468,7 +468,7 @@ func TestCreateModel_Remote(t *testing.T) {
 				},
 			},
 			wantCode: http.StatusUnprocessableEntity,
-			wantMsg:  "endpoint is unhealthy",
+			wantMsg:  "Health probe failed: invalid watsonx credentials",
 			check: func(t *testing.T, lite *mockLiteLLMClient, conns *mockConnectorRepo) {
 				assert.Equal(t, []string{"litellm-id-ibm/granite-4-h-small"}, lite.deregisteredModels)
 				assert.Empty(t, conns.connectors, "no connector must be persisted when the probe fails")
@@ -834,7 +834,7 @@ func TestCreateModel_Local_Lifecycle(t *testing.T) {
 			lite:     &mockLiteLLMClient{probeErr: errors.New("connection refused")},
 
 			wantStatus:           dbmodels.ComponentStatusError,
-			wantMessage:          "connection refused",
+			wantMessage:          "Model is not reachable",
 			wantSteps:            []string{"prepare", "start"},
 			wantAPIBase:          "http://llm-abc:8000/v1",
 			wantDeregistered:     true,
@@ -1466,7 +1466,9 @@ func TestGatewayValues(t *testing.T) {
 		assert.Equal(t, "http://ai-services--caddy:8080/litellm/tokenize/"+access.ComponentID.String(), got["tokenize_endpoint"])
 	})
 
-	t.Run("a remote worker on OpenShift reaches the gateway through its Caddy egress under /litellm", func(t *testing.T) {
+	t.Run("a remote worker on OpenShift reaches the gateway through its Caddy's full Service name under /litellm", func(t *testing.T) {
+		const caddyHost = "caddy.ai-services.svc.cluster.local"
+
 		svc := NewModelService(nil, nil, nil, nil, nil, setupTestCatalogProvider(t), "")
 		svc.keys = keys.NewManager(&mockLiteLLMClient{})
 		remote := access
@@ -1476,10 +1478,10 @@ func TestGatewayValues(t *testing.T) {
 		got, err := svc.GatewayValues(context.Background(), remote)
 
 		require.NoError(t, err)
-		assert.Equal(t, "caddy", got["host"])
+		assert.Equal(t, caddyHost, got["host"])
 		assert.Equal(t, "8080", got["port"])
 		assert.Equal(t, "/litellm", got["path"])
-		assert.Equal(t, "http://caddy:8080/litellm/tokenize/"+access.ComponentID.String(), got["tokenize_endpoint"])
+		assert.Equal(t, "http://"+caddyHost+":8080/litellm/tokenize/"+access.ComponentID.String(), got["tokenize_endpoint"])
 	})
 
 	t.Run("fails without a model", func(t *testing.T) {
