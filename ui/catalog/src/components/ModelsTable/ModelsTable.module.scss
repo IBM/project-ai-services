@@ -1,4 +1,5 @@
 @use "carbonTokens" as *;
+@use "components/Table/stickyColumns" as *;
 
 // Column width breakpoints from the design, built only from Carbon spacing tokens
 // ($spacing-13 = 160px, $spacing-12 = 96px, $spacing-11 = 80px, $spacing-08 = 40px,
@@ -29,6 +30,8 @@ $column-max-messages: $spacing-13 * 3 + $spacing-11; // 560px
 
   :global(.cds--data-table) {
     width: 100%;
+
+    @include sticky-first-column;
 
     .nameColumn,
     .modelColumn,

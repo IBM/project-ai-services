@@ -7,6 +7,12 @@
   width: 100%;
 }
 
+.toggleRow {
+  display: flex;
+  align-items: center;
+  gap: $spacing-03;
+}
+
 .table {
   background-color: $layer;
 }
