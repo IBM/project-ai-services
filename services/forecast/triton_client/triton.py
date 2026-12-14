@@ -41,6 +41,10 @@ class TritonLoadError(Exception):
     """Triton could not load a forecaster. The message is written for the user and holds no secret."""
 
 
+class TritonUnreachableError(TritonLoadError):
+    """Triton did not answer (connection failed, timed out or the request failed), so nothing is known of the model."""
+
+
 _LOAD_POLL_INTERVAL_S = 1.0
 # Named here so that a test can replace the clock and the wait without touching asyncio or time.
 _monotonic = time.monotonic
@@ -129,10 +133,10 @@ async def load_model(model_name: str) -> None:
             await _sleep(_LOAD_POLL_INTERVAL_S)
     except (httpx.ConnectError, httpx.TimeoutException) as exc:
         logger.error(f"Triton unreachable while loading {model_name}: {type(exc).__name__}")
-        raise TritonLoadError("Triton cannot be reached") from exc
+        raise TritonUnreachableError("Triton cannot be reached") from exc
     except httpx.RequestError as exc:
         logger.error(f"Triton request failed while loading {model_name}: {type(exc).__name__}")
-        raise TritonLoadError("The request to Triton failed") from exc
+        raise TritonUnreachableError("The request to Triton failed") from exc
 
 
 async def unload_model(model_name: str) -> None:

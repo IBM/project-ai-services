@@ -22,17 +22,17 @@ from pathlib import Path
 from common.misc_utils import get_logger
 from forecast.db import runs
 from forecast.orchestrator.publish import STAGING
-from forecast.orchestrator.run import training_in_progress
+from forecast.orchestrator.run import publish_in_progress
 from forecast.settings import settings
 from forecast.triton_client import triton
-from forecast.triton_client.triton import TritonLoadError
+from forecast.triton_client.triton import TritonLoadError, TritonUnreachableError
 
 logger = get_logger("forecast_recovery")
 
 FORECASTER_PREFIX = "fc_"
 
-# A forecaster that failed to load is not tried again for this long, so that one broken model does not
-# fail (and log) on every check.
+# A forecaster that Triton refused to load is not tried again for this long, so that one broken model does not
+# fail (and log) on every check. A Triton that cannot be reached is not a refusal and sets no backoff.
 _LOAD_RETRY_BACKOFF_S = 300.0
 # Named here so that a test can replace the clock and the wait without touching asyncio or time.
 _monotonic = time.monotonic
@@ -116,12 +116,14 @@ async def reconcile_forecasters_once() -> None:
     """Load into Triton every ready forecaster that it does not serve. One check of ``reconcile_forecasters_forever``.
 
     Unlike ``reload_forecasters`` it does not wait for Triton: a Triton that is not ready is left for the next check.
-    It does nothing while a training runs, because the publish, the load and the retention of a training change what
-    Triton should serve, and loading a forecaster that retention is about to unload would undo it. A forecaster that
-    failed to load is not tried again for ``_LOAD_RETRY_BACKOFF_S``. Raises nothing but ``asyncio.CancelledError``.
+    It does nothing while a training publishes, loads or retires a forecaster, because that changes what Triton
+    should serve, and loading a forecaster that retention is about to unload would undo it. The training itself
+    does not touch Triton, so it does not hold the check back. A forecaster that Triton refused to load is not tried
+    again for ``_LOAD_RETRY_BACKOFF_S``; a Triton that cannot be reached ends the check without a backoff.
+    Raises nothing but ``asyncio.CancelledError``.
     """
     try:
-        if training_in_progress() or not await triton.wait_until_ready(0):
+        if publish_in_progress() or not await triton.wait_until_ready(0):
             return
 
         wanted = await asyncio.to_thread(runs.list_ready_forecaster_names)
@@ -135,10 +137,13 @@ async def reconcile_forecasters_once() -> None:
         for name in wanted:
             if name in served or _retry_after.get(name, 0.0) > _monotonic():
                 continue
-            if training_in_progress():  # One that started during the loads: leave the rest to the next check.
+            if publish_in_progress():  # One that started during the loads: leave the rest to the next check.
                 return
             try:
                 await triton.load_model(name)
+            except TritonUnreachableError as exc:  # Nothing is known of the model: no backoff, the next check retries.
+                logger.warning(f"Triton could not be reached while loading forecaster {name}: {exc}")
+                return
             except TritonLoadError as exc:
                 _retry_after[name] = _monotonic() + _LOAD_RETRY_BACKOFF_S
                 logger.error(f"Could not load forecaster {name} into Triton: {exc}")
@@ -161,4 +166,3 @@ async def reconcile_forecasters_forever(interval_s: float) -> None:
     while True:
         await _sleep(interval_s)
         await reconcile_forecasters_once()
-

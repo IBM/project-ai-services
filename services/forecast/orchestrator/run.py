@@ -73,9 +73,14 @@ _lock = asyncio.Lock()
 _SINGLE_RUNNING_INDEX = "idx_jobs_single_running"
 
 
-def training_in_progress() -> bool:
-    """True while a training runs, which includes its publish, its load into Triton and its retention."""
-    return _lock.locked()
+# True while a training publishes its model, loads it into Triton and applies the retention: the steps that
+# change what Triton must serve. The training itself, the longest step, does not touch Triton.
+_publishing = False
+
+
+def publish_in_progress() -> bool:
+    """True while a training publishes, loads into Triton or retires forecasters (not while it only trains)."""
+    return _publishing
 
 
 @dataclass(frozen=True)
@@ -256,22 +261,27 @@ async def _publish_and_load(connector_id: str, job_id: int, attempts: int) -> No
     Raises:
         TritonLoadError: Triton could not load the forecaster.
     """
-    # The worker named the model the same way: nothing else trains for this connector in between.
-    version = runs.next_version(connector_id)
-    name = forecaster_name(connector_id, version)
-    published = await asyncio.to_thread(
-        publish, settings.forecast.model_repo_path, job_id, name, _scratch(job_id) / "model"
-    )
+    global _publishing
+    _publishing = True
     try:
-        await _load_with_retries(name, job_id)
-        runs.mark_completed(job_id, version, attempts)
-    except BaseException:
+        # The worker named the model the same way: nothing else trains for this connector in between.
+        version = runs.next_version(connector_id)
+        name = forecaster_name(connector_id, version)
+        published = await asyncio.to_thread(
+            publish, settings.forecast.model_repo_path, job_id, name, _scratch(job_id) / "model"
+        )
         try:
-            await unload_model(name)
-        finally:  # Also when this wait is cancelled in turn, as at shutdown: the directory must go.
-            shutil.rmtree(published, ignore_errors=True)
-        raise
-    await _apply_retention(connector_id)
+            await _load_with_retries(name, job_id)
+            runs.mark_completed(job_id, version, attempts)
+        except BaseException:
+            try:
+                await unload_model(name)
+            finally:  # Also when this wait is cancelled in turn, as at shutdown: the directory must go.
+                shutil.rmtree(published, ignore_errors=True)
+            raise
+        await _apply_retention(connector_id)
+    finally:
+        _publishing = False
 
 
 async def _apply_retention(connector_id: str) -> None:

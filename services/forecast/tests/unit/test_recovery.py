@@ -10,7 +10,7 @@ import pytest
 
 from forecast.orchestrator import recovery
 from forecast.settings import settings
-from forecast.triton_client.triton import TritonLoadError
+from forecast.triton_client.triton import TritonLoadError, TritonUnreachableError
 
 pytestmark = pytest.mark.unit
 
@@ -146,10 +146,11 @@ A, B, C = "fc_a_2", "fc_b_2", "fc_a_1"  # Newest first, as the database lists th
 class FakeTriton:
     """``ready`` is whether Triton comes up, ``served`` the models it serves, ``failing`` the ones that do not load."""
 
-    def __init__(self, ready=True, served=(), failing=(), index_error=None):
+    def __init__(self, ready=True, served=(), failing=(), index_error=None, unreachable=()):
         self.ready = ready
         self.served = set(served)
         self.failing = set(failing)
+        self.unreachable = set(unreachable)
         self.index_error = index_error
         self.waits = []
         self.loads = []
@@ -167,6 +168,8 @@ class FakeTriton:
 
     async def load_model(self, name):
         self.loads.append(name)
+        if name in self.unreachable:
+            raise TritonUnreachableError("Triton cannot be reached")
         if name in self.failing:
             raise TritonLoadError(f"Triton could not load forecaster {name}")
         self.served.add(name)
@@ -278,7 +281,7 @@ def reconcile_env(reload_env, monkeypatch):
     clock = {"now": 1000.0}
     training = {"running": False}
     monkeypatch.setattr(recovery, "_monotonic", lambda: clock["now"])
-    monkeypatch.setattr(recovery, "training_in_progress", lambda: training["running"])
+    monkeypatch.setattr(recovery, "publish_in_progress", lambda: training["running"])
     monkeypatch.setattr(recovery, "_retry_after", {})
 
     def install(triton, wanted):
@@ -313,7 +316,7 @@ def test_reconcile_leaves_a_triton_that_is_not_ready_for_the_next_check(reconcil
     assert triton.loads == []
 
 
-def test_reconcile_does_nothing_while_a_training_runs(reconcile_env):
+def test_reconcile_does_nothing_while_a_training_publishes(reconcile_env):
     triton, _, training = reconcile_env(FakeTriton(), wanted=[A])
     training["running"] = True
 
@@ -322,7 +325,7 @@ def test_reconcile_does_nothing_while_a_training_runs(reconcile_env):
     assert triton.loads == [] and triton.waits == []
 
 
-def test_reconcile_stops_loading_when_a_training_starts_in_between(reconcile_env):
+def test_reconcile_stops_loading_when_a_publish_starts_in_between(reconcile_env):
     triton, _, training = reconcile_env(FakeTriton(), wanted=[A, B, C])
     load = triton.load_model
 
@@ -351,6 +354,21 @@ def test_reconcile_does_not_retry_a_failing_forecaster_before_the_backoff(reconc
     clock["now"] += 1
     asyncio.run(recovery.reconcile_forecasters_once())
     assert triton.loads == [A, B, A]
+
+
+def test_reconcile_sets_no_backoff_when_triton_cannot_be_reached(reconcile_env, caplog):
+    triton, _, _ = reconcile_env(FakeTriton(unreachable={A}), wanted=[A, B])
+
+    with caplog.at_level("WARNING"):
+        asyncio.run(recovery.reconcile_forecasters_once())
+
+    assert triton.loads == [A]  # The check ends at the first unreachable load.
+    assert recovery._retry_after == {}
+    assert "Triton cannot be reached" in caplog.text
+
+    triton.unreachable.clear()  # Triton is back: the very next check loads both, with no wait.
+    asyncio.run(recovery.reconcile_forecasters_once())
+    assert triton.loads == [A, A, B]
 
 
 def test_reconcile_forgets_the_backoff_of_a_forecaster_that_is_no_longer_ready(reconcile_env):
