@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -43,10 +44,15 @@ const (
 	// shortContainerIDLen is the number of ID characters `podman ps` shows.
 	shortContainerIDLen = 12
 	// failedContainerLogLines is how many trailing log lines are added to a container failure error.
-	failedContainerLogLines = 3
+	failedContainerLogLines = 6
+	// failedContainerLogMaxLen caps the length of those lines, as they end up in the catalog status.
+	failedContainerLogMaxLen = 500
 	// logTailTimeout bounds reading those log lines.
 	logTailTimeout = 10 * time.Second
 )
+
+// ansiEscapeRe matches ANSI escape sequences such as the colour codes hf writes.
+var ansiEscapeRe = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
 
 type PodmanClient struct {
 	Context context.Context
@@ -545,8 +551,13 @@ func (pc *PodmanClient) CheckContainerExit(containerID string) (bool, error) {
 	return true, exitErr
 }
 
-// lastLogLines returns the last n non-empty log lines of the container joined with " | ", or ""
-// if they cannot be read. It is best effort: it only adds detail to an error already being reported.
+// lastLogLines returns the last n readable log lines of the container joined with " | ", capped at
+// failedContainerLogMaxLen characters, or "" if they cannot be read. It is best effort: it only adds
+// detail to an error already being reported.
+//
+// The container runs with a TTY, so progress bars redraw with "\r" and are coloured with ANSI codes.
+// Each line is split on "\r", stripped of ANSI sequences and dropped if empty. When over the cap the
+// end is kept, because that is where the cause is.
 func (pc *PodmanClient) lastLogLines(containerID string, n int) string {
 	ctx, cancel := context.WithTimeout(pc.Context, logTailTimeout)
 	defer cancel()
@@ -555,12 +566,19 @@ func (pc *PodmanClient) lastLogLines(containerID string, n int) string {
 
 	// An error here only means no extra detail, so it is ignored.
 	_ = pc.collectContainerLogs(ctx, containerID, false, func(line string) {
-		if line = strings.TrimSpace(line); line != "" {
-			lines = append(lines, line)
+		for _, part := range strings.FieldsFunc(line, func(r rune) bool { return r == '\r' || r == '\n' }) {
+			if part = strings.TrimSpace(ansiEscapeRe.ReplaceAllString(part, "")); part != "" {
+				lines = append(lines, part)
+			}
 		}
 	})
 
-	return strings.Join(lines[max(0, len(lines)-n):], " | ")
+	tail := []rune(strings.Join(lines[max(0, len(lines)-n):], " | "))
+	if len(tail) > failedContainerLogMaxLen {
+		return "..." + string(tail[len(tail)-failedContainerLogMaxLen:])
+	}
+
+	return string(tail)
 }
 
 // WaitForContainerExit blocks, polling CheckContainerExit, until the container has exited.
