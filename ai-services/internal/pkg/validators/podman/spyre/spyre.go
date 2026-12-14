@@ -66,8 +66,8 @@ func (r *SpyreRule) Level() constants.ValidationLevel {
 }
 
 func (r *SpyreRule) Hint() string {
-	return "Attach a Spyre card to this LPAR, or run 'ai-services bootstrap configure' if one is already attached. " +
-		"To run on CPU without Spyre, use '--skip-validation=spyre' with 'bootstrap configure' and 'catalog configure'."
+	return "Ensure a Spyre card is attached to this LPAR, then run 'ai-services bootstrap' to configure it. " +
+		"If you don't need Spyre (CPU only), skip this check with '--skip-validation=spyre'."
 }
 
 // Made with Bob
