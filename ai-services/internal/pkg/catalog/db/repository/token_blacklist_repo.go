@@ -15,6 +15,9 @@ import (
 type TokenBlacklistRepository interface {
 	// Add adds a token hash to the blacklist with its expiry time.
 	Add(ctx context.Context, tokenHash string, tokenType models.TokenType, expiresAt time.Time) error
+	// AddIfAbsent adds a token hash in a single statement and reports whether this call inserted it.
+	// It returns false when the hash was already present.
+	AddIfAbsent(ctx context.Context, tokenHash string, tokenType models.TokenType, expiresAt time.Time) (bool, error)
 	// Contains checks if a token hash exists in the blacklist and is not expired.
 	Contains(ctx context.Context, tokenHash string, tokenType models.TokenType) (bool, error)
 	// CleanupExpired removes all expired tokens from the blacklist.
@@ -46,6 +49,24 @@ func (r *tokenBlacklistRepo) Add(ctx context.Context, tokenHash string, tokenTyp
 	}
 
 	return nil
+}
+
+// AddIfAbsent inserts a token hash and reports whether the row was newly inserted.
+// The primary key makes the insert atomic, so of several concurrent callers with the same
+// hash exactly one gets true.
+func (r *tokenBlacklistRepo) AddIfAbsent(ctx context.Context, tokenHash string, tokenType models.TokenType, expiresAt time.Time) (bool, error) {
+	query := `
+		INSERT INTO tokens_blacklist (token_hash, token_type, expires_at)
+		VALUES ($1, $2, $3)
+		ON CONFLICT (token_hash) DO NOTHING
+	`
+
+	tag, err := r.pool.Exec(ctx, query, tokenHash, tokenType, expiresAt)
+	if err != nil {
+		return false, fmt.Errorf("failed to add token to blacklist: %w", err)
+	}
+
+	return tag.RowsAffected() == 1, nil
 }
 
 // Contains checks if a token hash exists in the blacklist and is not expired.

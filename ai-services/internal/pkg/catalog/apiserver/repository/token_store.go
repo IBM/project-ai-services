@@ -15,6 +15,9 @@ import (
 // with their expiry times and checking if a token is currently blacklisted.
 type TokenBlacklist interface {
 	Add(ctx context.Context, token string, tokenType string, exp time.Time)
+	// AddIfAbsent adds the token and reports whether this call added it. It returns false, nil when the
+	// token was already present, and an error when the write fails.
+	AddIfAbsent(ctx context.Context, token string, tokenType string, exp time.Time) (bool, error)
 	Contains(ctx context.Context, token string, tokenType string) bool
 	Stop()
 }
@@ -53,6 +56,12 @@ func (b *DBTokenBlacklist) Add(ctx context.Context, token string, tokenType stri
 	if err := b.repo.Add(ctx, tokenHash, models.TokenType(tokenType), exp); err != nil {
 		logger.ErrorfCtx(ctx, "failed to add token to blacklist: %v", err)
 	}
+}
+
+// AddIfAbsent adds the token to the blacklist only if it is not already there. It reports whether
+// this call added it, so concurrent callers presenting the same token cannot all succeed.
+func (b *DBTokenBlacklist) AddIfAbsent(ctx context.Context, token string, tokenType string, exp time.Time) (bool, error) {
+	return b.repo.AddIfAbsent(ctx, HashToken(token), models.TokenType(tokenType), exp)
 }
 
 // Contains checks if the provided token is in the blacklist and has not yet expired.
@@ -98,5 +107,9 @@ type NoopTokenBlacklist struct{}
 func (n *NoopTokenBlacklist) Add(_ context.Context, _ string, _ string, _ time.Time) {}
 func (n *NoopTokenBlacklist) Contains(_ context.Context, _ string, _ string) bool    { return false }
 func (n *NoopTokenBlacklist) Stop()                                                  {}
+
+func (n *NoopTokenBlacklist) AddIfAbsent(_ context.Context, _ string, _ string, _ time.Time) (bool, error) {
+	return true, nil
+}
 
 // Made with Bob

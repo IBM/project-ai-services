@@ -2543,6 +2543,11 @@ paths:
           schema:
             additionalProperties: true
             type: object
+        "503":
+          description: Token store unavailable
+          schema:
+            additionalProperties: true
+            type: object
       summary: Refresh access token
       tags:
       - Authentication
