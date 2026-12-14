@@ -373,16 +373,19 @@ func (b *Builder) plainComponent(ctx context.Context, serviceID string, c catalo
 }
 
 // withSchemaDefaults fetches the provider's schema and returns its defaults overridden by the
-// user's params.
+// user's params, typed as the schema declares.
 func (b *Builder) withSchemaDefaults(ctx context.Context, componentType, providerID string, userParams map[string]string) (map[string]any, error) {
 	schema, err := b.deploy.GetComponentProviderParams(ctx, componentType, providerID, string(b.opts.Runtime))
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch schema: %w", err)
 	}
 
+	overrides := toNestedParams(userParams)
+	coerceParamsBySchema(overrides, schema)
+
 	result := make(map[string]any)
 	maps.Copy(result, extractDefaultsFromSchema(schema))
-	maps.Copy(result, toNestedParams(userParams))
+	maps.Copy(result, overrides)
 
 	return result, nil
 }

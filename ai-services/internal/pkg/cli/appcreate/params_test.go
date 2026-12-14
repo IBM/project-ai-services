@@ -1,6 +1,7 @@
 package appcreate
 
 import (
+	"context"
 	"testing"
 
 	catalogTypes "github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
@@ -335,5 +336,37 @@ func TestCoerceParamsBySchema_UnparsableStaysString(t *testing.T) {
 
 	if params["port"] != "eighty" || params["flag"] != "yes please" {
 		t.Errorf("unparsable values must be left for the server to report, got %#v", params)
+	}
+}
+
+// schemaFetcher serves one component provider schema; the other fetches are not used by withSchemaDefaults.
+type schemaFetcher struct {
+	DeployOptionsFetcher
+	schema map[string]any
+}
+
+func (f schemaFetcher) GetComponentProviderParams(_ context.Context, _, _, _ string) (map[string]any, error) {
+	return f.schema, nil
+}
+
+func TestWithSchemaDefaults_TypesUserParams(t *testing.T) {
+	b := NewBuilder(schemaFetcher{schema: map[string]any{
+		"properties": map[string]any{
+			"replicas": map[string]any{"type": "integer", "default": float64(1)},
+			"tls":      map[string]any{"type": "boolean", "default": false},
+		},
+	}}, nil, Options{})
+
+	got, err := b.withSchemaDefaults(context.Background(), "vector_store", "opensearch", map[string]string{"replicas": "3", "tls": "true"})
+	if err != nil {
+		t.Fatalf("withSchemaDefaults() error = %v", err)
+	}
+
+	if want := int64(3); got["replicas"] != want {
+		t.Errorf("replicas = %#v, want %#v", got["replicas"], want)
+	}
+
+	if want := true; got["tls"] != want {
+		t.Errorf("tls = %#v, want %#v", got["tls"], want)
 	}
 }
