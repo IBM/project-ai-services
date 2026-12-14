@@ -35,7 +35,7 @@ func Uninstall(ctx context.Context, opts workerutils.UninstallOptions) error {
 
 		// No pods to uninstall, but secrets and volumes may still be left over, e.g. when the
 		// worker deploy failed before the worker pods were created.
-		return cleanupSecretsAndVolumes(ctx, rt, nil, opts.SkipCleanup)
+		return cleanupSecretsAndVolumes(ctx, rt, opts.SkipCleanup)
 	}
 
 	logger.Warningln("Ensure no application pods are running on this worker before uninstalling, as they will become unreachable and will need to be deleted manually.")
@@ -59,13 +59,10 @@ func Uninstall(ctx context.Context, opts workerutils.UninstallOptions) error {
 // ─── internal ─────────────────────────────────────────────────────────────────
 
 // cleanupSecretsAndVolumes removes the secrets and volumes referenced by the labels of the
-// existing worker pods and of the worker pod templates. Resources marked skip-cleanup are kept
-// when skipCleanup is set.
-//
-// Existing pods carry labels that depend on deploy-time values (e.g. caddy-cert-secret when a
-// custom SSL cert is used), while the templates cover resources of pods that were never created
-// (e.g. when the deploy failed partway through). Duplicate names are removed before deletion.
-func cleanupSecretsAndVolumes(ctx context.Context, rt runtime.Runtime, existingPods []types.Pod, skipCleanup bool) error {
+// worker pod templates, so all resources are removed even if some or all pods are not present
+// (e.g. when the deploy failed partway through). Resources marked skip-cleanup are kept when
+// skipCleanup is set.
+func cleanupSecretsAndVolumes(ctx context.Context, rt runtime.Runtime, skipCleanup bool) error {
 	tp := templates.NewEmbedTemplateProvider(&assets.WorkerFS, "")
 
 	templatePods, err := podmanutils.LoadTemplatePods(tp, workerconstants.WorkerAppTemplate, workerconstants.WorkerAppName)
@@ -73,13 +70,19 @@ func cleanupSecretsAndVolumes(ctx context.Context, rt runtime.Runtime, existingP
 		return err
 	}
 
-	allPods := make([]types.Pod, 0, len(existingPods)+len(templatePods))
-	allPods = append(allPods, existingPods...)
-	allPods = append(allPods, templatePods...)
-
 	// The shared catalog auth secret carries no pod label, so the templates don't list it.
 	// It is rebuilt on every deploy, so it is always removed, even with --skip-cleanup.
-	return podmanutils.DeleteSecretsAndVolumes(ctx, rt, allPods, []string{constants.CatalogAuthSecret}, skipCleanup)
+	alwaysDeleteSecrets := []string{constants.CatalogAuthSecret}
+
+	// The optional caddy cert secret (shared with the catalog) is only labelled on the Caddy pod
+	// when an SSL cert and key were supplied. If that pod was never deployed, nothing carries the
+	// label and the default-rendered templates omit it. It is preserved by --skip-cleanup, so
+	// remove it explicitly otherwise.
+	if !skipCleanup {
+		alwaysDeleteSecrets = append(alwaysDeleteSecrets, workerconstants.CaddyCertSecretName)
+	}
+
+	return podmanutils.DeleteSecretsAndVolumes(ctx, rt, templatePods, alwaysDeleteSecrets, skipCleanup)
 }
 
 // PerformCleanup removes a Podman-based worker deployment by deleting its pods, secrets,
@@ -127,10 +130,9 @@ func PerformCleanup(ctx context.Context, rt runtime.Runtime, pods []types.Pod, s
 		return err
 	}
 
-	// Discover and delete secrets and volumes from the existing pods and the templates so all
-	// resources are removed even if some or all pods are not present (e.g. when deploy failed
-	// partway through).
-	if err := cleanupSecretsAndVolumes(ctx, rt, pods, skipCleanup); err != nil {
+	// Discover and delete secrets and volumes from the templates so all resources are removed
+	// even if some or all pods are not present (e.g. when deploy failed partway through).
+	if err := cleanupSecretsAndVolumes(ctx, rt, skipCleanup); err != nil {
 		return err
 	}
 

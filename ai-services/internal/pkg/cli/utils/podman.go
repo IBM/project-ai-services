@@ -269,23 +269,6 @@ func CleanupSkippedResources(ctx context.Context, rt runtime.Runtime, secretsToS
 	return DeleteVolumes(ctx, rt, volumesToSkip)
 }
 
-// removeDuplicate returns the items with duplicates removed, keeping the first occurrence order.
-func removeDuplicate(items []string) []string {
-	seen := make(map[string]struct{}, len(items))
-	unique := make([]string, 0, len(items))
-
-	for _, item := range items {
-		if _, ok := seen[item]; ok {
-			continue
-		}
-
-		seen[item] = struct{}{}
-		unique = append(unique, item)
-	}
-
-	return unique
-}
-
 // DeleteSecretsAndVolumes deletes the secrets and volumes referenced by the labels of the given
 // pods. alwaysDeleteSecrets are removed as well, regardless of skipCleanup. Resources marked
 // skip-cleanup are only deleted when skipCleanup is not set.
@@ -295,17 +278,17 @@ func DeleteSecretsAndVolumes(ctx context.Context, rt runtime.Runtime, pods []typ
 	secretsToDelete = append(secretsToDelete, alwaysDeleteSecrets...)
 	volumesToDelete, volumesToSkip := FetchVolumesToDelete(pods)
 
-	if err := DeleteSecrets(ctx, rt, removeDuplicate(secretsToDelete)); err != nil {
+	if err := DeleteSecrets(ctx, rt, secretsToDelete); err != nil {
 		return err
 	}
 
 	// Delete volumes (only those without skip-cleanup label)
-	if err := DeleteVolumes(ctx, rt, removeDuplicate(volumesToDelete)); err != nil {
+	if err := DeleteVolumes(ctx, rt, volumesToDelete); err != nil {
 		return err
 	}
 
 	// Delete skip-cleanup resources (secrets and volumes preserved when --skip-cleanup is set)
-	return CleanupSkippedResources(ctx, rt, removeDuplicate(secretsToSkip), removeDuplicate(volumesToSkip), skipCleanup)
+	return CleanupSkippedResources(ctx, rt, secretsToSkip, volumesToSkip, skipCleanup)
 }
 
 // DeletePod force-deletes the named pod.
