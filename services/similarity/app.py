@@ -142,7 +142,8 @@ def swagger_root():
         500: http_error_responses[500],
         503: http_error_responses[503],
     },
-    tags=["similarity", "MCP"],
+    tags=["similarity"],
+    openapi_extra={"x-mcp": True},
     operation_id="similarity_search",
     summary="Vector similarity search",
     description=(

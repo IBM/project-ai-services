@@ -80,9 +80,9 @@ async def _validate_files(
         "(by another job, or earlier in the same submission) appear with `status=skipped`."
     ),
     response_description="Job accepted. `job_id` can be used to poll status.",
-    tags=["MCP"],
     operation_id="create_digitize_job",
     openapi_extra={
+        "x-mcp": True,
         "requestBody": {
             "required": True,
             "content": {
@@ -390,8 +390,8 @@ async def list_jobs(
     summary="Get job by ID",
     description="Retrieve detailed status and progress information for a specific job.",
     response_description="Detailed job information including document statuses and statistics",
-    tags=["MCP"],
     operation_id="get_digitize_job",
+    openapi_extra={"x-mcp": True},
 )
 async def get_job(job_id: str):
     """Retrieve detailed status of a specific job by its ID."""

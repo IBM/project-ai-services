@@ -104,7 +104,8 @@ def _resolve_schema_name(schema_name: str):
     dependencies=[Depends(require_role("write"))],
     response_model=ExtractionResponse,
     status_code=200,
-    tags=["extraction", "MCP"],
+    tags=["extraction"],
+    openapi_extra={"x-mcp": True},
     summary="Synchronous extraction",
     description=(
         "Extract structured data from plain text against a registered schema in a "
@@ -333,8 +334,9 @@ async def extract_sync(request: Request, body: ExtractionRequest) -> JSONRespons
         "- `job_name` (optional): Human-readable label for the job\n"
         "\nEither `schema_id` or `schema_name` or `json_schema` or `json_example` must be provided.\n"
     ),
-    tags=["jobs", "MCP"],
+    tags=["jobs"],
     openapi_extra={
+        "x-mcp": True,
         "requestBody": {
             "required": True,
             "content": {
@@ -669,7 +671,8 @@ async def list_extract_jobs(
     description=(
         "Retrieve the full status of a specific extraction job.\n\n"
     ),
-    tags=["jobs", "MCP"],
+    tags=["jobs"],
+    openapi_extra={"x-mcp": True},
 )
 async def get_extract_job(job_id: str) -> JobDetailResponse:
     """Retrieve the full status and detail metadata of a specific extraction job."""
@@ -753,7 +756,8 @@ async def get_extract_job(job_id: str) -> JobDetailResponse:
         "- **404** if the job or document does not exist.\n"
         "- **200** with the result payload once the document is `completed`."
     ),
-    tags=["jobs", "MCP"],
+    tags=["jobs"],
+    openapi_extra={"x-mcp": True},
 )
 async def get_document_result(job_id: str, doc_id: str):
     """Retrieve the extraction result for one document in a batch job."""
