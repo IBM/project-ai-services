@@ -47,7 +47,6 @@ from summarize.summ_utils import (
     validate_input_and_get_available_tokens,
     extract_text_from_pdf,
     get_llm_max_model_len,
-    MAX_INPUT_WORDS
 )
 from summarize.job_utils import (
     ensure_directories,
@@ -660,11 +659,19 @@ async def process_summarization_job(job_id: str, level):
             )
             logger.info(f"Updated job {job_id} type to CHUNKED in database")
             
-            # Split into chunks
+            # Split into chunks using dynamic max input words
+            max_model_len = get_llm_max_model_len()
+            prompt_overhead = settings.summarize.summarization_prompt_token_count
+            max_input_words = int(
+                (max_model_len - prompt_overhead)
+                * settings.common.llm.token_to_word_ratio_en
+                / (1 + settings.summarize.summarization_coefficient)
+            )
+
             chunks = await asyncio.to_thread(
                 split_text_into_chunks,
                 content_text,
-                MAX_INPUT_WORDS,
+                max_input_words,
                 settings.summarize.chunk_overlap_sentences,
                 document_tokens=input_tokens,
                 document_words=input_word_count,
@@ -686,9 +693,9 @@ async def process_summarization_job(job_id: str, level):
                 )
                 chunk_input_tokens = len(chunk_tokens)
                 chunk_available_output_tokens = (
-                    get_llm_max_model_len()
+                    max_model_len
                     - chunk_input_tokens
-                    - settings.summarize.summarization_prompt_token_count
+                    - prompt_overhead
                 )
                 
                 # Compute chunk-level target and max tokens
@@ -710,13 +717,20 @@ async def process_summarization_job(job_id: str, level):
                 
                 total_estimated_summary_tokens += chunk_max_tokens
                 
-                logger.debug(
+                logger.info(
                     f"Chunk {i+1}/{num_chunks} tokens: input={chunk_input_tokens}, "
                     f"available_output={chunk_available_output_tokens}, "
+                    f"target_words={chunk_target_words}, "
                     f"max_tokens={chunk_max_tokens}"
                 )
+                if chunk_available_output_tokens <= 0:
+                    logger.error(
+                        f"Chunk {i+1}/{num_chunks} exceeds context limit: input_tokens={chunk_input_tokens}, "
+                        f"prompt_tokens={prompt_overhead}, "
+                        f"max_model_len={max_model_len} (available_output={chunk_available_output_tokens})"
+                    )
             
-            logger.debug(
+            logger.info(
                 f"Total estimated summary tokens from all chunks: {total_estimated_summary_tokens}"
             )
             logger.debug(f"Chunk token info: {chunk_token_info}")
@@ -724,11 +738,20 @@ async def process_summarization_job(job_id: str, level):
             # Calculate merge max_tokens based on estimated combined summary size
             merge_input_estimate = total_estimated_summary_tokens
             merge_available_estimate = (
-                get_llm_max_model_len()
+                max_model_len
                 - merge_input_estimate
-                - settings.summarize.summarization_prompt_token_count
+                - prompt_overhead
             )
             
+            if merge_available_estimate <= 0:
+                logger.error(
+                    f"Merge pre-check failed: estimated chunk summaries ({merge_input_estimate} tokens) + prompt overhead ({prompt_overhead}) "
+                    f"exceeds context window ({max_model_len}) for {num_chunks} chunks"
+                )
+                raise JobError(
+                    f"Document is too long to summarize (estimated {num_chunks} chunk summaries would require {merge_input_estimate + prompt_overhead} tokens, exceeding context window of {max_model_len} tokens)"
+                )
+
             # Use compute_target_and_max_tokens to calculate merge max_tokens consistently
             _, _, _, merge_max_tokens_estimate = compute_target_and_max_tokens(
                 merge_input_estimate,
@@ -737,20 +760,22 @@ async def process_summarization_job(job_id: str, level):
                 None
             )
             
-            merge_required_tokens = merge_input_estimate + settings.summarize.summarization_prompt_token_count + merge_max_tokens_estimate
+            merge_required_tokens = merge_input_estimate + prompt_overhead + merge_max_tokens_estimate
             
-            logger.debug(
+            logger.info(
                 f"Merge pre-check: estimated_input={merge_input_estimate}, "
                 f"estimated_max_tokens={merge_max_tokens_estimate}, "
                 f"total_required={merge_required_tokens}, "
-                f"context_window={get_llm_max_model_len()}"
+                f"context_window={max_model_len}"
             )
             
-            if merge_required_tokens > get_llm_max_model_len():
+            if merge_required_tokens > max_model_len:
+                logger.error(
+                    f"Merge pre-check failed: required tokens ({merge_required_tokens}) exceeds "
+                    f"context window ({max_model_len}) for {num_chunks} chunks"
+                )
                 raise JobError(
-                    f"FILE_SIZE_OVER_LIMIT: Document too large. "
-                    f"Estimated {num_chunks} chunk summaries would require {merge_required_tokens} tokens, "
-                    f"exceeding context window of {get_llm_max_model_len()} tokens."
+                    f"Document is too long to summarize (estimated {num_chunks} chunk summaries would require {merge_required_tokens} tokens, exceeding context window of {max_model_len} tokens)"
                 )
             
             # Update metadata with chunking info
@@ -819,7 +844,7 @@ async def process_summarization_job(job_id: str, level):
                                 current_metadata["completed_chunks"] = current_metadata.get("completed_chunks", 0) + 1
                                 db_repo.update_job(job_id, metadata=current_metadata)
                         
-                        logger.debug(f"Completed chunk {chunk_index + 1}/{num_chunks}")
+                        logger.info(f"Completed chunk {chunk_index + 1}/{num_chunks}")
                         logger.debug(f"Chunk summary: {chunk_summary}")
                         return chunk_summary
 
@@ -887,10 +912,10 @@ async def process_summarization_job(job_id: str, level):
                 None
             )
             
-            logger.debug(
+            logger.info(
                 f"Merge-level tokens: input={merge_input_tokens}, "
                 f"available_output={merge_available_output_tokens}, "
-                f"max_tokens={merge_max_tokens},"
+                f"max_tokens={merge_max_tokens}, "
                 f"target_words={merge_target_words}, "
                 f"min_words={merge_min_words}, "
                 f"max_words={merge_max_words}"
@@ -947,6 +972,7 @@ async def process_summarization_job(job_id: str, level):
             result_data["meta"]["chunks_processed"] = num_chunks
         
         # Write result to disk
+        settings.summarize.results_dir.mkdir(parents=True, exist_ok=True)
         with open(result_path, 'w', encoding='utf-8') as f:
             json.dump(result_data, f, indent=2)
         
