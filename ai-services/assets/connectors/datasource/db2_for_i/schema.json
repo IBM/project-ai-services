@@ -33,8 +33,8 @@
     },
     "schema": {
       "type": "string",
-      "title": "Schema (library)",
-      "description": "Name of the Db2 for i schema or library to read data from. The account must be authorized to access it.",
+      "title": "Schema",
+      "description": "Name of the Db2 for i schema to read data from. The account must be authorized to access it.",
       "minLength": 1,
       "ui:section": "Location"
     },
