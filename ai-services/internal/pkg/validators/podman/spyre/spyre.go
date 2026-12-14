@@ -66,7 +66,8 @@ func (r *SpyreRule) Level() constants.ValidationLevel {
 }
 
 func (r *SpyreRule) Hint() string {
-	return "IBM Spyre Accelerator hardware is required and must be properly configured. Run 'ai-services bootstrap configure' to fix configuration issues."
+	return "Ensure a Spyre card is attached to this LPAR, then run 'ai-services bootstrap' to configure it. " +
+		"If you don't need Spyre (CPU only), skip this check with '--skip-validation=spyre'."
 }
 
 // Made with Bob
