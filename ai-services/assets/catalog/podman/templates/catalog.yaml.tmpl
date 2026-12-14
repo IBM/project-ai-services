@@ -9,7 +9,7 @@ metadata:
     ai-services.io/version: "{{ .Version }}"
     ai-services.io/secret: "catalog-secret,catalog-db-encryption-secret,catalog-mtls-encryption-secret,podman-auth-secret"
     ai-services.io/secret-skip-cleanup: "true"
-    ai-services.io/volume: "podman-auth-secret,catalog-secret,catalog-db-encryption-secret,catalog-mtls-encryption-secret,catalog-bundles,caddy-cert-secret,gateway-pki"
+    ai-services.io/volume: "podman-auth-secret,catalog-secret,catalog-db-encryption-secret,catalog-mtls-encryption-secret,catalog-bundles,gateway-pki"
     ai-services.io/volume-skip-cleanup: "true"
   annotations:
     ai-services.io/routes: "8081:catalog-ui:ui, 8080:catalog-api:api"
