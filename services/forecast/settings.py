@@ -51,6 +51,15 @@ class ForecastConfig(BaseSettings):
         description="How long the API waits for Triton to report ready at boot",
     )
 
+    triton_reconcile_interval_s: int = Field(
+        default=30,
+        ge=0,
+        description=(
+            "Seconds between two checks that Triton serves every ready forecaster, and loads the ones it lost "
+            "(for example after a Triton restart). 0 turns the check off"
+        ),
+    )
+
     triton_load_timeout_s: int = Field(
         default=120,
         ge=1,
