@@ -2,12 +2,20 @@ package openapi
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	base "github.com/pb33f/libopenapi/datamodel/high/base"
 	v3 "github.com/pb33f/libopenapi/datamodel/high/v3"
 	"github.com/project-ai-services/mcp/internal/types"
+)
+
+const (
+	// MCPExtension is the OpenAPI operation extension that marks an operation for exposure over MCP.
+	MCPExtension = "x-mcp"
+	// MCPTag is the tag the sidecar selects with --tag to expose operations marked with MCPExtension.
+	MCPTag = "mcp"
 )
 
 // Interface represents a processed OpenAPI specification
@@ -188,6 +196,8 @@ func (intf *Interface) collectOperations() {
 				}
 			}
 
+			tags = withMCPTag(tags, operation)
+
 			operationInfo := types.OperationInfo{
 				OperationID: operation.OperationId,
 				Method:      method,
@@ -202,6 +212,30 @@ func (intf *Interface) collectOperations() {
 			intf.Operations = append(intf.Operations, operationInfo)
 		}
 	}
+}
+
+// withMCPTag adds the "mcp" tag to operations opted in with the "x-mcp: true" extension,
+// so the services do not have to list MCP as a visible tag in their Swagger UI.
+func withMCPTag(tags []string, operation *v3.Operation) []string {
+	if hasMCPExtension(operation) && !slices.Contains(tags, MCPTag) {
+		tags = append(tags, MCPTag)
+	}
+
+	return tags
+}
+
+// hasMCPExtension reports whether the operation carries the "x-mcp: true" extension.
+func hasMCPExtension(operation *v3.Operation) bool {
+	if operation.Extensions == nil {
+		return false
+	}
+
+	node, ok := operation.Extensions.Get(MCPExtension)
+	if !ok || node == nil {
+		return false
+	}
+
+	return strings.EqualFold(node.Value, "true")
 }
 
 // collectTags extracts all unique tags from the specification

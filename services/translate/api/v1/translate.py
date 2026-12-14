@@ -43,7 +43,7 @@ router = APIRouter()
     "",
     dependencies=[Depends(require_role("write"))],
     status_code=status.HTTP_200_OK,
-    tags=["MCP"],
+    openapi_extra={"x-mcp": True},
     response_model=SyncTranslateResponse,
     response_description="Translated text with source/target language and token usage.",
     summary="Translate plain text (synchronous)",

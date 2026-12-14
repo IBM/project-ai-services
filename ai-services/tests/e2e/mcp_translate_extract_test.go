@@ -5,7 +5,7 @@ package e2e
 // e2e_suite_test.go, next to the chat/digitize/similarity/summarize sidecar specs.
 //
 // Tool names are the FastAPI auto-generated operationIds (the translate and extract
-// services do not set explicit ones); the sidecar exposes only operations tagged "MCP".
+// services do not set explicit ones); the sidecar exposes only operations marked "x-mcp: true".
 //
 // Argument shapes accepted by the sidecar (mcp/internal/tool/provider.go):
 //   - request body → "prototype" for create_* operations, "data" otherwise

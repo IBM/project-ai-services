@@ -1,6 +1,8 @@
 package openapi
 
 import (
+	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -159,7 +161,6 @@ func TestNewInterface(t *testing.T) {
 	})
 }
 
-
 func TestCollectTags(t *testing.T) {
 	doc, err := LoadDescription("testdata/complex.yaml", false)
 	if err != nil {
@@ -302,5 +303,54 @@ func TestRequestBodyContentTypePreference(t *testing.T) {
 	// Should prefer merge-patch+json over regular json
 	if !strings.Contains(createResourceOp.RequestBody.ContentType, "merge-patch+json") {
 		t.Errorf("Should prefer merge-patch+json content type, got %q", createResourceOp.RequestBody.ContentType)
+	}
+}
+
+func TestXMCPExtensionAddsMCPTag(t *testing.T) {
+	spec := `openapi: 3.0.0
+info:
+  title: Test
+  version: "1"
+paths:
+  /a:
+    get:
+      operationId: marked
+      tags: [jobs]
+      x-mcp: true
+      responses:
+        "200":
+          description: ok
+  /b:
+    get:
+      operationId: unmarked
+      tags: [jobs]
+      responses:
+        "200":
+          description: ok
+  /c:
+    get:
+      operationId: explicitFalse
+      x-mcp: false
+      responses:
+        "200":
+          description: ok
+`
+	path := t.TempDir() + "/spec.yaml"
+	if err := os.WriteFile(path, []byte(spec), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	doc, err := LoadDescription(path, false)
+	if err != nil {
+		t.Fatalf("Failed to load spec: %v", err)
+	}
+
+	intf := NewInterface(doc)
+
+	want := map[string]bool{"marked": true, "unmarked": false, "explicitFalse": false}
+	for _, op := range intf.Operations {
+		if got := slices.Contains(op.Tags, MCPTag); got != want[op.OperationID] {
+			t.Errorf("%s: has %q tag = %v, want %v (tags %v)", op.OperationID, MCPTag, got, want[op.OperationID], op.Tags)
+		}
 	}
 }
