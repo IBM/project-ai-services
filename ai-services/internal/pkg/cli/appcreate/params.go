@@ -2,6 +2,7 @@ package appcreate
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	catalogTypes "github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
@@ -62,6 +63,53 @@ func setNestedParam(m map[string]any, dotKey string, value string) {
 	}
 
 	setNestedParam(nested, parts[1], value)
+}
+
+// coerceParamsBySchema converts the string values of params to the type their schema property declares
+// (boolean, integer or number), recursing into nested objects. --params gives every value as a string, but the
+// server validates the params against the schema, which rejects "true" for a boolean. A value that does not
+// parse, or a key the schema does not know, is left as it is so the server reports it.
+func coerceParamsBySchema(params map[string]any, schema map[string]any) {
+	properties, ok := schema["properties"].(map[string]any)
+	if !ok {
+		return
+	}
+
+	for key, value := range params {
+		property, ok := properties[key].(map[string]any)
+		if !ok {
+			continue
+		}
+
+		switch v := value.(type) {
+		case map[string]any:
+			coerceParamsBySchema(v, property)
+		case string:
+			params[key] = coerceValue(v, property)
+		}
+	}
+}
+
+// coerceValue converts value to the type of the schema property, or returns it unchanged when it does not parse.
+func coerceValue(value string, property map[string]any) any {
+	propType, _ := property["type"].(string)
+
+	switch propType {
+	case "boolean":
+		if b, err := strconv.ParseBool(strings.TrimSpace(value)); err == nil {
+			return b
+		}
+	case "integer":
+		if i, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64); err == nil {
+			return i
+		}
+	case "number":
+		if f, err := strconv.ParseFloat(strings.TrimSpace(value), 64); err == nil {
+			return f
+		}
+	}
+
+	return value
 }
 
 // isComponentParameter checks if a parameter belongs to a component.

@@ -158,12 +158,9 @@ func (v *ApplicationValidator) ValidateComponentVersion(componentType, providerI
 }
 
 // ValidateServiceParams validates service-level params against the service's values.schema.json
-// and returns its sensitive (format: password) field names. Empty params are valid.
+// and returns its sensitive (format: password) field names. Empty params are valid unless the
+// schema requires properties.
 func ValidateServiceParams(ctx context.Context, provider *catalog.CatalogProvider, serviceID string, params map[string]any) (map[string]bool, error) {
-	if len(params) == 0 {
-		return nil, nil
-	}
-
 	schema, err := provider.GetServiceParams(ctx, serviceID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load param schema for service %q: %w", serviceID, err)
@@ -177,12 +174,9 @@ func ValidateServiceParams(ctx context.Context, provider *catalog.CatalogProvide
 }
 
 // ValidateComponentParams validates component params against the provider's values.schema.json
-// and returns its sensitive (format: password) field names. Empty params are valid.
+// and returns its sensitive (format: password) field names. Empty params are valid unless the
+// schema requires properties.
 func ValidateComponentParams(ctx context.Context, provider *catalog.CatalogProvider, componentType, providerID string, params map[string]any) (map[string]bool, error) {
-	if len(params) == 0 {
-		return nil, nil
-	}
-
 	schema, err := provider.GetComponentProviderParams(ctx, componentType, providerID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load param schema for component %s/%s: %w", componentType, providerID, err)
