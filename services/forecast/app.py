@@ -35,7 +35,11 @@ set_log_level(settings.common.app.log_level)
 from forecast.api.v1 import connectors, forecast as forecast_routes  # noqa: E402
 from forecast.db.connection import check_db_configured, close_db_connections, engine  # noqa: E402
 from forecast.errors import register_exception_handlers  # noqa: E402
-from forecast.orchestrator.recovery import recover, reload_forecasters  # noqa: E402
+from forecast.orchestrator.recovery import (  # noqa: E402
+    reconcile_forecasters_forever,
+    recover,
+    reload_forecasters,
+)
 from forecast.training.scheduler import register_missing_scheduled_jobs, start_scheduler, stop_scheduler  # noqa: E402
 from forecast.triton_client.triton import triton_url_check  # noqa: E402
 from forecast.utils.encryption import EncryptionKeyError, validate_cipher  # noqa: E402
@@ -110,6 +114,13 @@ async def lifespan(app: FastAPI):
     # a forecaster while the models load.
     await reload_forecasters()
 
+    # Triton can restart while the API runs, and it forgets every model then. This brings them back.
+    reconciler = None
+    if settings.forecast.triton_reconcile_interval_s > 0:
+        reconciler = asyncio.create_task(
+            reconcile_forecasters_forever(settings.forecast.triton_reconcile_interval_s)
+        )
+
     # Every training run starts from the scheduler, so it starts last, when the API can serve.
     start_scheduler(engine)
     # Only a scheduled connector without a job gets one: the others keep their stored next run time.
@@ -118,6 +129,9 @@ async def lifespan(app: FastAPI):
     yield
 
     logger.info("Forecast service shutting down...")
+    if reconciler is not None:
+        reconciler.cancel()
+        await asyncio.gather(reconciler, return_exceptions=True)
     try:
         stop_scheduler()
     except Exception as exc:

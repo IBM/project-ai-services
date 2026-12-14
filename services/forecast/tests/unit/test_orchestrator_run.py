@@ -1000,6 +1000,32 @@ def test_retention_does_not_run_when_the_load_fails(env):
     assert env.runs.retention_calls == []
 
 
+def test_publish_in_progress_is_true_while_the_forecaster_is_published_and_loaded_not_while_training(env, monkeypatch):
+    seen = {}
+    env.processes.on_worker = lambda scratch: seen.update(training=orchestrator.publish_in_progress())
+    load = env.load_model
+
+    async def load_and_look(name):
+        seen["load"] = orchestrator.publish_in_progress()
+        await load(name)
+
+    monkeypatch.setattr(orchestrator, "load_model", load_and_look)
+
+    run_training()
+
+    assert seen == {"training": False, "load": True}
+    assert not orchestrator.publish_in_progress()
+
+
+def test_publish_in_progress_is_false_again_when_the_load_fails(env):
+    env.load_model.outcome = TritonLoadError("bad model")
+
+    run_training()
+
+    assert env.runs.failed is not None
+    assert not orchestrator.publish_in_progress()
+
+
 async def _cancel_during_the_load(env, monkeypatch, cancel_the_unload_too):
     """Cancel run_training while Triton loads, and again while the handler unloads if asked to."""
     in_load, in_unload = asyncio.Event(), asyncio.Event()
