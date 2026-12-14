@@ -77,18 +77,21 @@ func componentMetaYAML(id, componentType, version string) string {
 // -----------------------------------------------------------------------
 
 func TestBundleDirPath_Service(t *testing.T) {
-	got := bundleDirPath(bundlemetadata.CatalogTypeService, "my-service", "1.0.0")
+	got, err := bundleDirPath(bundlemetadata.CatalogTypeService, "my-service", "1.0.0")
+	require.NoError(t, err)
 	assert.Equal(t, "/data/catalog-bundles/services/my-service-1.0.0", got)
 }
 
 func TestBundleDirPath_Component(t *testing.T) {
-	got := bundleDirPath(bundlemetadata.CatalogTypeComponent, "llm--my-provider", "2.1.0")
+	got, err := bundleDirPath(bundlemetadata.CatalogTypeComponent, "llm--my-provider", "2.1.0")
+	require.NoError(t, err)
 	assert.Equal(t, "/data/catalog-bundles/components/llm--my-provider-2.1.0", got)
 }
 
 func TestBundleDirPath_UnknownTypeUsesPlural(t *testing.T) {
 	// Unknown catalog types fall back to <type>+"s" so future types degrade gracefully.
-	got := bundleDirPath("widget", "my-widget", "1.0.0")
+	got, err := bundleDirPath("widget", "my-widget", "1.0.0")
+	require.NoError(t, err)
 	assert.Equal(t, "/data/catalog-bundles/widgets/my-widget-1.0.0", got)
 }
 
@@ -100,7 +103,37 @@ func TestBundleDirPath_TypePluralisation(t *testing.T) {
 		{"architecture", "/data/catalog-bundles/architectures/svc-1.0.0"},
 	}
 	for _, tt := range tests {
-		assert.Equal(t, tt.want, bundleDirPath(tt.catalogType, "svc", "1.0.0"), "catalogType=%s", tt.catalogType)
+		got, err := bundleDirPath(tt.catalogType, "svc", "1.0.0")
+		require.NoError(t, err, "catalogType=%s", tt.catalogType)
+		assert.Equal(t, tt.want, got, "catalogType=%s", tt.catalogType)
+	}
+}
+
+// TestBundleDirPath_RejectsInvalidElements verifies that a catalog type, id or version
+// that is not a single path element is rejected instead of producing a directory
+// outside <bundleStorageRoot>/<type-plural>/.
+func TestBundleDirPath_RejectsInvalidElements(t *testing.T) {
+	tests := map[string]struct{ catalogType, id, version string }{
+		"id with parent dirs":           {bundlemetadata.CatalogTypeService, "../../../", "x/../tmp/dir"},
+		"id with many parent dirs":      {bundlemetadata.CatalogTypeService, "../../../../../../../../", "x"},
+		"version with parent dirs":      {bundlemetadata.CatalogTypeService, "ok", "../../../../tmp/dir"},
+		"id with a path separator":      {bundlemetadata.CatalogTypeService, "a/b", "1.0.0"},
+		"version with a path separator": {bundlemetadata.CatalogTypeComponent, "ok", "1.0/0"},
+		"id resolving to another type":  {bundlemetadata.CatalogTypeService, "../components/other", "1.0.0"},
+		"id resolving above the root":   {bundlemetadata.CatalogTypeService, "../../other/x", "1"},
+		"catalog type with parent dirs": {"../..", "svc", "1.0.0"},
+		"catalog type with a separator": {"a/b", "svc", "1.0.0"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			got, err := bundleDirPath(tt.catalogType, tt.id, tt.version)
+			require.Error(t, err, "got %q", got)
+			assert.Empty(t, got)
+
+			var ve *validators.ValidationError
+			require.ErrorAs(t, err, &ve)
+			assert.Equal(t, http.StatusUnprocessableEntity, ve.Code)
+		})
 	}
 }
 
