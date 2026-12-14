@@ -63,7 +63,9 @@ def mock_diagnostic_crash_handler():
         "forecast.app.check_db_configured", return_value=None
     ), patch("forecast.app.recover"), patch("forecast.app.start_scheduler"), patch(
         "forecast.app.register_missing_scheduled_jobs"
-    ), patch("forecast.app.stop_scheduler"), patch("forecast.app.reload_forecasters", new_callable=AsyncMock):
+    ), patch("forecast.app.stop_scheduler"), patch("forecast.app.reload_forecasters", new_callable=AsyncMock), patch(
+        "forecast.app.reconcile_forecasters_forever", new_callable=AsyncMock
+    ):
         yield
 
 
