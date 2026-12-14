@@ -99,6 +99,8 @@ export const DynamicSchemaFields: React.FC<DynamicSchemaFieldsProps> = ({
       } else {
         // For the system prompt: restore to default on uncheck so the collapsed
         // read view keeps showing the prompt text instead of "undefined"
+        // TODO: The "editSystemPrompt" special-casing should
+        // be driven from values.schema.json instead of hardcoding the key here.
         if (
           key === "editSystemPrompt" &&
           controlledField?.defaultValue !== undefined
