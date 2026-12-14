@@ -36,7 +36,7 @@ func UninstallCatalog(ctx context.Context, opts cliutils.UninstallOptions) error
 	if len(pods) == 0 {
 		// No pods to uninstall, but secrets and volumes may still be left over, e.g. when
 		// configure failed before the catalog pods were created.
-		return cleanupTemplateResources(ctx, rt, opts.SkipCleanup)
+		return cleanupTemplateSecretsAndVolumes(ctx, rt, opts.SkipCleanup)
 	}
 
 	// Warn about potential application staleness
@@ -59,10 +59,9 @@ func UninstallCatalog(ctx context.Context, opts cliutils.UninstallOptions) error
 	return nil
 }
 
-// cleanupTemplateResources removes the secrets and volumes declared by the catalog pod templates.
-// It is used when no catalog pods exist, so the resources cannot be discovered from pod labels.
+// cleanupTemplateSecretsAndVolumes removes the secrets and volumes declared by the catalog pod templates.
 // Resources marked skip-cleanup are kept when skipCleanup is set.
-func cleanupTemplateResources(ctx context.Context, rt *podman.PodmanClient, skipCleanup bool) error {
+func cleanupTemplateSecretsAndVolumes(ctx context.Context, rt *podman.PodmanClient, skipCleanup bool) error {
 	tp := templates.NewEmbedTemplateProvider(&assets.CatalogFS, "")
 
 	pods, err := podmanutils.LoadTemplatePods(tp, catalogConstants.CatalogAppTemplate, catalogConstants.CatalogAppName)
@@ -102,9 +101,9 @@ func performCleanup(ctx context.Context, rt *podman.PodmanClient, pods []types.P
 		return err
 	}
 
-	// The local worker's shared catalog auth secret carries no pod label. It is rebuilt on every
-	// deploy, so it is always removed, even with --skip-cleanup.
-	if err := podmanutils.DeleteSecretsAndVolumes(ctx, rt, pods, []string{constants.CatalogAuthSecret}, skipCleanup); err != nil {
+	// Discover and delete secrets and volumes from templates so all resources are removed
+	// even if some or all pods are not present (e.g. when deploy failed partway through).
+	if err := cleanupTemplateSecretsAndVolumes(ctx, rt, skipCleanup); err != nil {
 		return err
 	}
 
