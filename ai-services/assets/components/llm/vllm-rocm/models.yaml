@@ -2,54 +2,132 @@
   name: Granite 4.1 8B
   default: true
   title: granite-4.1-8b
-  description: |-
-    An 8b-parameter instruction-tuned LLM used for natural language understanding and generation tasks. In this project, it powers tasks such as prompt-based reasoning, summarization, answer generation, and other LLM-driven functionalities.
+  description: "The full-precision 8B-parameter model from the Granite 4.1 series, delivering high-fidelity instruction following and complex reasoning on CPU. Trained by IBM Research on curated enterprise domains, it serves as the baseline reference model for high-accuracy text extraction, complex multi-step summarization, and fine-tuning workflows where unquantized 16-bit weight representation is required."
   license: Apache-2.0
   certified_by: IBM
   about:
-    - title: "Model strengths"
+    - title: "Platform Services & Workflow Integration"
       sections:
-        - title: "Strengths"
+        - title: "Services"
+          layout: full
           values:
-            - Reliable instruction-following
-            - Natural conversation and dialogue
-            - Strong reasoning and tool calling
-            - Enterprise-grade accuracy
-    - title: "Supported languages"
+            - "Digital assistant (RAG): Compatible — Primary conversational reasoning engine, with post-OCR structured markdown formatting. Requires a dense embedding model."
+            - "Extract information: Compatible (Default 16-bit) — High-fidelity entity extraction and complex JSON schema population."
+            - "Summarize: Compatible (Default 16-bit) — High-precision long-form document condensation."
+            - "Translate: Compatible — Accurate multilingual document and paragraph translation."
+        - title: "Business workflows"
+          layout: full
+          values:
+            - "Mission-critical document compliance extraction requiring unquantized precision."
+            - "Highly detailed legal contract summarization and clause comparison."
+
+    - title: "Capabilities"
       sections:
-        - title: "Languages"
+        - title: "Primary Supported Tasks"
           values:
-            - English
-            - Spanish
-            - French
-            - German
-            - Portuguese
-            - Italian
-            - Japanese
-            - Korean
-            - Chinese
-            - Arabic
+            - Instruction Following
+            - Text Summarization
+            - JSON Data Extraction
+            - Complex Document QA
+            - Translation
+        - title: "Key Architectural Strengths"
+          values:
+            - Full-precision 16-bit fidelity
+            - optimal execution on multi-core Power10 CPU configurations
+        - title: "Supported Natural Languages"
+          layout: full
+          value: "12 core languages (English, German, Spanish, French, Japanese, Portuguese, Arabic, Czech, Italian, Korean, Dutch, Chinese)."
+
+    - title: "Parameters and Limits"
+      sections:
+        - title: "Parameter Count"
+          value: "8 Billion Dense Parameters"
+        - title: "Precision / Format"
+          value: "FP16 / BF16 (Full Precision)"
+
+    - title: "Hardware compatibility"
+      sections:
+        - title: "IBM Power10 / Power11 On-Chip (MMA)"
+          value: "Supported (Optimal CPU execution)"
+
+    - title: "Governance, Security & Licensing"
+      sections:
+        - title: "License"
+          value: "Apache 2.0"
+        - title: "Validation"
+          value: "Validated by IBM"
+
+    - title: "Technical Assets & Integration"
+      sections:
+        - title: "Model Registry ID"
+          layout: full
+          value: "ibm-granite/granite-4.1-8b"
+        - title: "Inference Protocol"
+          layout: full
+          value: "OpenAI Chat Completions API (POST /v1/chat/completions)"
+        - title: "Links & Resources"
+          layout: full
+          links:
+            - label: "View Model Card & Evaluation Benchmarks"
+              url: "https://huggingface.co/ibm-granite/granite-4.1-8b"
   default_profile: standard
   profiles:
     - standard
 
 - id: mistralai/Mistral-Small-3.2-24B-Instruct-2506
-  name: Mistral Small 3.2 24B Instruct
+  name: Mistral Small 3.2 24B Instruct 2506
   default: false
   title: mistral-small-3.2-24b-instruct
-  description: |-
-    A 24b-parameter instruction-tuned LLM from Mistral AI used for natural language understanding and generation tasks. In this project, it powers tasks such as prompt-based reasoning, summarization, answer generation, and other LLM-driven functionalities.
+  description: "A 24-billion parameter dense foundation model optimized for strict instruction following, elimination of repetition errors, and deterministic function calling."
   license: Apache-2.0
   certified_by: Mistral AI
   about:
-    - title: "Model strengths"
+    - title: "Platform Services & Workflow Integration"
       sections:
-        - title: "Strengths"
+        - title: "Services"
+          layout: full
           values:
-            - Reliable instruction-following
-            - Function calling and tool use
-            - Multilingual support
-            - Long context support
+            - "Digital assistant (RAG): Compatible (Recommended) — Context-aware responses for knowledge base Q&A, with post-OCR text formatting and markdown conversion. Requires a dense embedding model (use Granite Embedding 278M)."
+            - "Extract information: Compatible (Recommended) — Parses unstructured text into user-supplied JSON schemas (emails, invoices, contracts)."
+            - "Summarize: Compatible (Recommended) — Condenses long-form content into concise, accurate summaries."
+            - "Translate: Compatible — Synchronous and asynchronous token-aware multilingual translation."
+
+    - title: "Capabilities"
+      sections:
+        - title: "Primary Supported Tasks"
+          layout: full
+          values:
+            - Strict Instruction Following
+            - Function Calling
+            - Structured Output Generation
+
+    - title: "Parameters and Limits"
+      sections:
+        - title: "Parameters"
+          value: "24 Billion (BF16 / FP8)"
+
+    - title: "Hardware compatibility"
+      sections:
+        - title: "IBM Spyre™"
+          value: "Supported"
+
+    - title: "Governance, Security & Licensing"
+      sections:
+        - title: "License"
+          value: "Apache 2.0"
+        - title: "Validation"
+          value: "Validated by IBM"
+
+    - title: "Technical Assets & Integration"
+      sections:
+        - title: "Registry ID"
+          layout: full
+          value: "mistralai/Mistral-Small-3.2-24B-Instruct-2506"
+        - title: "Links & Resources"
+          layout: full
+          links:
+            - label: "View Model Card & Evaluation Benchmarks"
+              url: "https://huggingface.co/mistralai/Mistral-Small-3.2-24B-Instruct-2506"
   default_profile: standard
   profiles:
     - standard
