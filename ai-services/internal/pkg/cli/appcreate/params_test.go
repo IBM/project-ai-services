@@ -276,3 +276,64 @@ func TestSelectProviderFromDeployOptions_UnknownProviderFallsBackToDefault(t *te
 		t.Errorf("expected 'tei' as default provider for unknown selection, got '%s'", providerID)
 	}
 }
+
+func TestCoerceParamsBySchema(t *testing.T) {
+	schema := map[string]any{
+		"properties": map[string]any{
+			"port":  map[string]any{"type": "integer"},
+			"ratio": map[string]any{"type": "number"},
+			"name":  map[string]any{"type": "string"},
+			"license": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"acceptTerms": map[string]any{"type": "boolean"},
+				},
+			},
+		},
+	}
+	params := map[string]any{
+		"port":    "8443",
+		"ratio":   "0.5",
+		"name":    "true",
+		"unknown": "7",
+		"license": map[string]any{"acceptTerms": "True"},
+	}
+
+	coerceParamsBySchema(params, schema)
+
+	if got, want := params["port"], int64(8443); got != want {
+		t.Errorf("port = %#v, want %#v", got, want)
+	}
+
+	if got, want := params["ratio"], 0.5; got != want {
+		t.Errorf("ratio = %#v, want %#v", got, want)
+	}
+
+	if got, want := params["name"], "true"; got != want {
+		t.Errorf("a string property must stay a string: name = %#v, want %#v", got, want)
+	}
+
+	if got, want := params["unknown"], "7"; got != want {
+		t.Errorf("a key outside the schema must stay as given: unknown = %#v, want %#v", got, want)
+	}
+
+	if got, want := params["license"].(map[string]any)["acceptTerms"], true; got != want {
+		t.Errorf("license.acceptTerms = %#v, want %#v", got, want)
+	}
+}
+
+func TestCoerceParamsBySchema_UnparsableStaysString(t *testing.T) {
+	schema := map[string]any{
+		"properties": map[string]any{
+			"port": map[string]any{"type": "integer"},
+			"flag": map[string]any{"type": "boolean"},
+		},
+	}
+	params := map[string]any{"port": "eighty", "flag": "yes please"}
+
+	coerceParamsBySchema(params, schema)
+
+	if params["port"] != "eighty" || params["flag"] != "yes please" {
+		t.Errorf("unparsable values must be left for the server to report, got %#v", params)
+	}
+}
