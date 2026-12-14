@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/project-ai-services/ai-services/assets"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/config"
+	"github.com/project-ai-services/ai-services/internal/pkg/cli/templates"
 	podmanutils "github.com/project-ai-services/ai-services/internal/pkg/cli/utils"
 	"github.com/project-ai-services/ai-services/internal/pkg/constants"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
@@ -31,9 +33,9 @@ func Uninstall(ctx context.Context, opts workerutils.UninstallOptions) error {
 	if len(pods) == 0 {
 		logger.InfolnCtx(ctx, "No worker pods found — nothing to uninstall.")
 
-		// The registry auth secret and its volume may still be left over, e.g. when the worker
-		// deploy failed before the worker pod was created.
-		return podmanutils.CleanupSkippedResources(ctx, rt, []string{constants.PodmanAuthSecret}, []string{constants.PodmanAuthSecret}, opts.SkipCleanup)
+		// No pods to uninstall, but secrets and volumes may still be left over, e.g. when the
+		// worker deploy failed before the worker pods were created.
+		return cleanupTemplateResources(ctx, rt, opts.SkipCleanup)
 	}
 
 	logger.Warningln("Ensure no application pods are running on this worker before uninstalling, as they will become unreachable and will need to be deleted manually.")
@@ -55,6 +57,22 @@ func Uninstall(ctx context.Context, opts workerutils.UninstallOptions) error {
 }
 
 // ─── internal ─────────────────────────────────────────────────────────────────
+
+// cleanupTemplateResources removes the secrets and volumes declared by the worker pod templates.
+// It is used when no worker pods exist, so the resources cannot be discovered from pod labels.
+// Resources marked skip-cleanup are kept when skipCleanup is set.
+func cleanupTemplateResources(ctx context.Context, rt runtime.Runtime, skipCleanup bool) error {
+	tp := templates.NewEmbedTemplateProvider(&assets.WorkerFS, "")
+
+	pods, err := podmanutils.LoadTemplatePods(tp, workerconstants.WorkerAppTemplate, workerconstants.WorkerAppName)
+	if err != nil {
+		return err
+	}
+
+	// The shared catalog auth secret carries no pod label, so the templates don't list it.
+	// It is rebuilt on every deploy, so it is always removed, even with --skip-cleanup.
+	return podmanutils.DeleteSecretsAndVolumes(ctx, rt, pods, []string{constants.CatalogAuthSecret}, skipCleanup)
+}
 
 // PerformCleanup removes a Podman-based worker deployment by deleting its pods, secrets,
 // volumes, and on-disk data directory. Resources that were preserved by a previous
@@ -84,23 +102,9 @@ func PerformCleanup(ctx context.Context, rt runtime.Runtime, pods []types.Pod, s
 		baseDir = config.BaseDir
 	}
 
-	secretsToDelete, secretsToSkip := podmanutils.FetchSecretsToDelete(pods)
-	// The shared catalog auth secret is created at deploy time and carries no pod label. It is
-	// rebuilt on every deploy, so it is always removed, even with --skip-cleanup.
-	secretsToDelete = append(secretsToDelete, constants.CatalogAuthSecret)
-	volumesToDelete, volumesToSkip := podmanutils.FetchVolumesToDelete(pods)
-
 	logger.InfofCtx(ctx, "Using base directory for cleanup: %s\n", baseDir)
 
 	if err := podmanutils.DeletePods(ctx, rt, pods); err != nil {
-		return err
-	}
-
-	if err := podmanutils.DeleteSecrets(ctx, rt, secretsToDelete); err != nil {
-		return err
-	}
-
-	if err := podmanutils.DeleteVolumes(ctx, rt, volumesToDelete); err != nil {
 		return err
 	}
 
@@ -115,8 +119,9 @@ func PerformCleanup(ctx context.Context, rt runtime.Runtime, pods []types.Pod, s
 		return err
 	}
 
-	// Delete skip-cleanup resources (secrets and volumes preserved when --skip-cleanup is set)
-	if err := podmanutils.CleanupSkippedResources(ctx, rt, secretsToSkip, volumesToSkip, skipCleanup); err != nil {
+	// The shared catalog auth secret is created at deploy time and carries no pod label. It is
+	// rebuilt on every deploy, so it is always removed, even with --skip-cleanup.
+	if err := podmanutils.DeleteSecretsAndVolumes(ctx, rt, pods, []string{constants.CatalogAuthSecret}, skipCleanup); err != nil {
 		return err
 	}
 

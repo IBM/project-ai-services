@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/project-ai-services/ai-services/assets"
 	clicommon "github.com/project-ai-services/ai-services/internal/pkg/catalog/cli/common"
 	cliutils "github.com/project-ai-services/ai-services/internal/pkg/catalog/cli/uninstall/utils"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/config"
 	catalogConstants "github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 	catalogUtils "github.com/project-ai-services/ai-services/internal/pkg/catalog/utils"
+	"github.com/project-ai-services/ai-services/internal/pkg/cli/templates"
 	podmanutils "github.com/project-ai-services/ai-services/internal/pkg/cli/utils"
 	"github.com/project-ai-services/ai-services/internal/pkg/constants"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
@@ -32,9 +34,9 @@ func UninstallCatalog(ctx context.Context, opts cliutils.UninstallOptions) error
 	}
 
 	if len(pods) == 0 {
-		// No pods to uninstall, but the registry auth secret and its volume may still be left
-		// over, e.g. when configure failed before the catalog pod was created.
-		return podmanutils.CleanupSkippedResources(ctx, rt, []string{constants.PodmanAuthSecret}, []string{constants.PodmanAuthSecret}, opts.SkipCleanup)
+		// No pods to uninstall, but secrets and volumes may still be left over, e.g. when
+		// configure failed before the catalog pods were created.
+		return cleanupTemplateResources(ctx, rt, opts.SkipCleanup)
 	}
 
 	// Warn about potential application staleness
@@ -57,6 +59,22 @@ func UninstallCatalog(ctx context.Context, opts cliutils.UninstallOptions) error
 	return nil
 }
 
+// cleanupTemplateResources removes the secrets and volumes declared by the catalog pod templates.
+// It is used when no catalog pods exist, so the resources cannot be discovered from pod labels.
+// Resources marked skip-cleanup are kept when skipCleanup is set.
+func cleanupTemplateResources(ctx context.Context, rt *podman.PodmanClient, skipCleanup bool) error {
+	tp := templates.NewEmbedTemplateProvider(&assets.CatalogFS, "")
+
+	pods, err := podmanutils.LoadTemplatePods(tp, catalogConstants.CatalogAppTemplate, catalogConstants.CatalogAppName)
+	if err != nil {
+		return err
+	}
+
+	// The shared catalog auth secret carries no pod label, so the templates don't list it.
+	// It is rebuilt on every deploy, so it is always removed, even with --skip-cleanup.
+	return podmanutils.DeleteSecretsAndVolumes(ctx, rt, pods, []string{constants.CatalogAuthSecret}, skipCleanup)
+}
+
 // performCleanup executes all cleanup operations.
 func performCleanup(ctx context.Context, rt *podman.PodmanClient, pods []types.Pod, skipCleanup bool) error {
 	logger.Infoln("Proceeding with deletion...")
@@ -73,24 +91,8 @@ func performCleanup(ctx context.Context, rt *podman.PodmanClient, pods []types.P
 	}
 	logger.Infof("Using base directory for cleanup: %s\n", baseDir)
 
-	secretsToDelete, secretsToSkip := podmanutils.FetchSecretsToDelete(pods)
-	// The local worker's shared catalog auth secret carries no pod label. It is rebuilt on every
-	// deploy, so it is always removed, even with --skip-cleanup.
-	secretsToDelete = append(secretsToDelete, constants.CatalogAuthSecret)
-	volumesToDelete, volumesToSkip := podmanutils.FetchVolumesToDelete(pods)
-
 	// Delete catalog pods
 	if err := podmanutils.DeletePods(ctx, rt, pods); err != nil {
-		return err
-	}
-
-	// Delete catalog secrets
-	if err := podmanutils.DeleteSecrets(ctx, rt, secretsToDelete); err != nil {
-		return err
-	}
-
-	// Delete volumes (only those without skip-cleanup label)
-	if err := podmanutils.DeleteVolumes(ctx, rt, volumesToDelete); err != nil {
 		return err
 	}
 
@@ -100,8 +102,9 @@ func performCleanup(ctx context.Context, rt *podman.PodmanClient, pods []types.P
 		return err
 	}
 
-	// Delete skip-cleanup resources (secrets and volumes preserved when --skip-cleanup is set)
-	if err := podmanutils.CleanupSkippedResources(ctx, rt, secretsToSkip, volumesToSkip, skipCleanup); err != nil {
+	// The local worker's shared catalog auth secret carries no pod label. It is rebuilt on every
+	// deploy, so it is always removed, even with --skip-cleanup.
+	if err := podmanutils.DeleteSecretsAndVolumes(ctx, rt, pods, []string{constants.CatalogAuthSecret}, skipCleanup); err != nil {
 		return err
 	}
 
