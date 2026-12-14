@@ -42,6 +42,10 @@ const (
 	execCommandFixedArgsCount = 2 // "exec" and containerID
 	// shortContainerIDLen is the number of ID characters `podman ps` shows.
 	shortContainerIDLen = 12
+	// failedContainerLogLines is how many trailing log lines are added to a container failure error.
+	failedContainerLogLines = 3
+	// logTailTimeout bounds reading those log lines.
+	logTailTimeout = 10 * time.Second
 )
 
 type PodmanClient struct {
@@ -516,7 +520,8 @@ func (pc *PodmanClient) StartContainerWithSpec(ctx context.Context, s *specgen.S
 
 // CheckContainerExit inspects the container once and returns immediately. It reports done=false
 // while the container is still running. Once the container has exited it is removed, and the
-// returned error is non-nil if the exit code was non-zero.
+// returned error is non-nil if the exit code was non-zero. The error ends with the last lines the
+// container logged, which is where the real cause (for example "No space left on device") is.
 func (pc *PodmanClient) CheckContainerExit(containerID string) (bool, error) {
 	data, err := containers.Inspect(pc.Context, containerID, nil)
 	if err != nil {
@@ -527,9 +532,35 @@ func (pc *PodmanClient) CheckContainerExit(containerID string) (bool, error) {
 		return false, nil
 	}
 
+	exitErr := exitCodeError(containerID, data.State)
+	if exitErr != nil {
+		// Read the logs before the container, and with it its logs, is removed.
+		if tail := pc.lastLogLines(containerID, failedContainerLogLines); tail != "" {
+			exitErr = fmt.Errorf("%w: %s", exitErr, tail)
+		}
+	}
+
 	_, _ = containers.Remove(pc.Context, containerID, nil)
 
-	return true, exitCodeError(containerID, data.State)
+	return true, exitErr
+}
+
+// lastLogLines returns the last n non-empty log lines of the container joined with " | ", or ""
+// if they cannot be read. It is best effort: it only adds detail to an error already being reported.
+func (pc *PodmanClient) lastLogLines(containerID string, n int) string {
+	ctx, cancel := context.WithTimeout(pc.Context, logTailTimeout)
+	defer cancel()
+
+	var lines []string
+
+	// An error here only means no extra detail, so it is ignored.
+	_ = pc.collectContainerLogs(ctx, containerID, false, func(line string) {
+		if line = strings.TrimSpace(line); line != "" {
+			lines = append(lines, line)
+		}
+	})
+
+	return strings.Join(lines[max(0, len(lines)-n):], " | ")
 }
 
 // WaitForContainerExit blocks, polling CheckContainerExit, until the container has exited.
