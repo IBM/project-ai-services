@@ -4,24 +4,30 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
 )
 
 // The table must print every row, not just the bubbles default viewport of 20 lines.
-func TestPrinterRenderPrintsAllRows(t *testing.T) {
-	const rows = 50
+func TestPrinterRender_PrintsAllRows(t *testing.T) {
+	for _, rows := range []int{0, 3, 20, 50} {
+		t.Run(fmt.Sprintf("%d rows", rows), func(t *testing.T) {
+			p := NewTableWriter()
+			p.SetHeaders("APPLICATION NAME", "POD NAME")
 
-	p := NewTableWriter()
-	p.SetHeaders("APPLICATION NAME", "POD NAME")
+			for i := range rows {
+				p.AppendRow(fmt.Sprintf("app-%d", i), fmt.Sprintf("pod-%d", i))
+			}
 
-	for i := range rows {
-		p.AppendRow(fmt.Sprintf("app-%d", i), fmt.Sprintf("pod-%d", i))
-	}
+			out := p.render()
 
-	out := p.render()
+			assert.Contains(t, out, "POD NAME")
 
-	for i := range rows {
-		if !strings.Contains(out, fmt.Sprintf("pod-%d ", i)) {
-			t.Fatalf("row pod-%d missing from output:\n%s", i, out)
-		}
+			for i := range rows {
+				assert.Contains(t, out, fmt.Sprintf("pod-%d ", i))
+			}
+
+			assert.Equal(t, rows, strings.Count(out, "pod-"))
+		})
 	}
 }
