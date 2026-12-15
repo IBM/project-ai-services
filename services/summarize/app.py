@@ -47,6 +47,7 @@ from summarize.summ_utils import (
     validate_input_and_get_available_tokens,
     extract_text_from_pdf,
     get_llm_max_model_len,
+    MAX_INPUT_WORDS
 )
 from summarize.job_utils import (
     ensure_directories,
@@ -659,19 +660,13 @@ async def process_summarization_job(job_id: str, level):
             )
             logger.info(f"Updated job {job_id} type to CHUNKED in database")
             
-            # Split into chunks using dynamic max input words
-            max_model_len = get_llm_max_model_len()
-            prompt_overhead = settings.summarize.summarization_prompt_token_count
-            max_input_words = int(
-                (max_model_len - prompt_overhead)
-                * settings.common.llm.token_to_word_ratio_en
-                / (1 + settings.summarize.summarization_coefficient)
-            )
+            # Split into chunks
+
 
             chunks = await asyncio.to_thread(
                 split_text_into_chunks,
                 content_text,
-                max_input_words,
+                MAX_INPUT_WORDS,
                 settings.summarize.chunk_overlap_sentences,
                 document_tokens=input_tokens,
                 document_words=input_word_count,
@@ -693,9 +688,9 @@ async def process_summarization_job(job_id: str, level):
                 )
                 chunk_input_tokens = len(chunk_tokens)
                 chunk_available_output_tokens = (
-                    max_model_len
+                    get_llm_max_model_len()
                     - chunk_input_tokens
-                    - prompt_overhead
+                    - settings.summarize.summarization_prompt_token_count
                 )
                 
                 # Compute chunk-level target and max tokens
@@ -726,7 +721,7 @@ async def process_summarization_job(job_id: str, level):
                 if chunk_available_output_tokens <= 0:
                     logger.error(
                         f"Chunk {i+1}/{num_chunks} exceeds context limit: input_tokens={chunk_input_tokens}, "
-                        f"prompt_tokens={prompt_overhead}, "
+                        f"prompt_tokens={settings.summarize.summarization_prompt_token_count}, "
                         f"max_model_len={max_model_len} (available_output={chunk_available_output_tokens})"
                     )
             
@@ -738,18 +733,18 @@ async def process_summarization_job(job_id: str, level):
             # Calculate merge max_tokens based on estimated combined summary size
             merge_input_estimate = total_estimated_summary_tokens
             merge_available_estimate = (
-                max_model_len
+                get_llm_max_model_len()
                 - merge_input_estimate
-                - prompt_overhead
+                - settings.summarize.summarization_prompt_token_count
             )
             
             if merge_available_estimate <= 0:
                 logger.error(
-                    f"Merge pre-check failed: estimated chunk summaries ({merge_input_estimate} tokens) + prompt overhead ({prompt_overhead}) "
+                    f"Merge pre-check failed: estimated chunk summaries ({merge_input_estimate} tokens) + prompt overhead ({settings.summarize.summarization_prompt_token_count}) "
                     f"exceeds context window ({max_model_len}) for {num_chunks} chunks"
                 )
                 raise JobError(
-                    f"Document is too long to summarize (estimated {num_chunks} chunk summaries would require {merge_input_estimate + prompt_overhead} tokens, exceeding context window of {max_model_len} tokens)"
+                    f"Document is too long to summarize (estimated {num_chunks} chunk summaries would require {merge_input_estimate + settings.summarize.summarization_prompt_token_count} tokens, exceeding context window of {max_model_len} tokens)"
                 )
 
             # Use compute_target_and_max_tokens to calculate merge max_tokens consistently
@@ -760,7 +755,7 @@ async def process_summarization_job(job_id: str, level):
                 None
             )
             
-            merge_required_tokens = merge_input_estimate + prompt_overhead + merge_max_tokens_estimate
+            merge_required_tokens = merge_input_estimate + settings.summarize.summarization_prompt_token_count + merge_max_tokens_estimate
             
             logger.debug(
                 f"Merge pre-check: estimated_input={merge_input_estimate}, "
