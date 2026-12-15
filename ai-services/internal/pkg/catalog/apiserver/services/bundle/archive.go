@@ -52,6 +52,10 @@ const (
 // i.e. when the catalog type, id or version contains path separators or "..". The values come
 // from metadata.yaml or from a stored row, so the check is made here as well as in the
 // metadata validator.
+//
+// Note that this check is on the cleaned path only: an id such as "x/../y" cleans to a
+// direct child and is accepted here. It cannot escape the type directory, and the metadata
+// validator is what enforces that id and version contain no path separators or "..".
 func bundleDirPath(catalogType, catalogID, version string) (string, error) {
 	typeDir := filepath.Join(bundleStorageRoot, catalogTypeToDir(catalogType))
 	p := filepath.Join(typeDir, catalogID+"-"+version)

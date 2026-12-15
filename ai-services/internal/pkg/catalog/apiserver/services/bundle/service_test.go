@@ -1150,10 +1150,16 @@ func TestDeleteBundle_InvalidStoredIDKeepsRowAndFiles(t *testing.T) {
 	fixedID := uuid.MustParse("550e8400-e29b-41d4-a716-446655440000")
 
 	otherDir := t.TempDir()
-	otherFile := filepath.Join(otherDir, "keep.txt")
-	require.NoError(t, os.WriteFile(otherFile, []byte("keep"), 0o600))
 
-	// <bundleStorageRoot>/services/<id>-<version> with enough ".." to resolve to otherDir.
+	// With version "x", the traversal below resolves to <otherDir>-x, so that is the
+	// directory that must survive.
+	victimDir := otherDir + "-x"
+	require.NoError(t, os.MkdirAll(victimDir, 0o750))
+	t.Cleanup(func() { _ = os.RemoveAll(victimDir) })
+	victimFile := filepath.Join(victimDir, "keep.txt")
+	require.NoError(t, os.WriteFile(victimFile, []byte("keep"), 0o600))
+
+	// <bundleStorageRoot>/services/<id>-<version> with enough ".." to resolve to victimDir.
 	invalidID := "../../.." + otherDir
 
 	var deleted, markedFailed bool
@@ -1182,7 +1188,7 @@ func TestDeleteBundle_InvalidStoredIDKeepsRowAndFiles(t *testing.T) {
 	assert.Contains(t, err.Error(), "invalid bundle location")
 	assert.False(t, deleted, "DB row must not be deleted when the on-disk path is rejected")
 	assert.True(t, markedFailed, "row must be marked failed")
-	assert.FileExists(t, otherFile, "directory outside the bundle storage must be left untouched")
+	assert.FileExists(t, victimFile, "directory outside the bundle storage must be left untouched")
 }
 
 // TestDeleteBundle_InvalidExistingID verifies that an unparseable ID returns an error
