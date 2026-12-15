@@ -1006,7 +1006,8 @@ async def process_summarization_job(job_id: str, level):
         "Large documents will be processed using chunked summarization."
     ),
     response_description="Job created with job_id",
-    tags=["jobs", "MCP"],
+    tags=["jobs"],
+    openapi_extra={"x-mcp": True},
     operation_id="create_summarization_job",
 )
 async def create_summarization_job(
@@ -1194,7 +1195,8 @@ async def list_jobs(
     summary="Get job details",
     description="Retrieve detailed status and metadata of a specific summarization job.",
     response_description="Full job details including document info and metadata",
-    tags=["jobs", "MCP"],
+    tags=["jobs"],
+    openapi_extra={"x-mcp": True},
     operation_id="get_summarization_job_details",
 )
 async def get_job_details(job_id: str):
@@ -1255,7 +1257,8 @@ async def get_job_details(job_id: str):
         "Returns 404 if the job doesn't exist."
     ),
     response_description="Summarization result with usage statistics",
-    tags=["jobs", "MCP"],
+    tags=["jobs"],
+    openapi_extra={"x-mcp": True},
     operation_id="get_summarization_job_result",
 )
 async def get_job_result(job_id: str):

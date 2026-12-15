@@ -11,10 +11,8 @@
   min-width: 0;
 }
 
-.emptyMessage {
-  @include type-style("body-compact-01");
-  padding: $spacing-05;
-  color: $text-secondary;
+.emptyState {
+  padding: $spacing-07;
   background-color: $layer;
 }
 

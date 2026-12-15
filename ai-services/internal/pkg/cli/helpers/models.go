@@ -103,16 +103,10 @@ func StartModelDownloadContainer(ctx context.Context, model, targetDir string) (
 	stdin := true
 	s.Terminal = &terminal
 	s.Stdin = &stdin
-	// If the online download fails (for example no route to the Hub in an air-gapped environment),
-	// retry once with HF_HUB_OFFLINE=1 so hf uses the files already in the model directory.
-	// The model name is passed as $0 so it is never interpreted by the shell.
-	s.Command = []string{
-		"sh", "-c",
-		`hf download "$0" --local-dir "/models/$0" || ` +
-			`{ echo "hf download failed, retrying in offline mode" >&2; ` +
-			`HF_HUB_OFFLINE=1 hf download "$0" --local-dir "/models/$0"; }`,
-		model,
-	}
+	// No offline retry: when the Hub is unreachable hf already reuses a non-empty local_dir itself
+	// (air-gapped hosts keep working), and any other failure, for example a full disk, must fail
+	// the download instead of being retried offline.
+	s.Command = []string{"hf", "download", model, "--local-dir", "/models/" + model}
 	// Not auto-removed: the completion check must read the exit code first, then removes
 	// the container itself. With Remove=true the container vanishes on exit and a failed
 	// download would be indistinguishable from a successful one.

@@ -1,4 +1,5 @@
 @use "carbonTokens" as *;
+@use "components/Table/stickyColumns" as *;
 
 .tableContent {
   padding: $spacing-05;
@@ -27,6 +28,10 @@
       width: auto;
       text-align: right;
     }
+
+    // Column 1 is the expand chevron: pin it and the Name column (2) together
+    @include sticky-expand-column;
+    @include sticky-last-column;
   }
 }
 

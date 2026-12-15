@@ -17,6 +17,7 @@ import {
   TableToolbarSearch,
 } from "@carbon/react";
 import { Filter } from "@carbon/icons-react";
+import { NoDataEmptyState } from "@carbon/ibm-products";
 import FilterPanel from "@/components/FilterPanel";
 import type { ModelDeployment } from "@/types/api.types";
 import { formatDateTime } from "@/utils/time";
@@ -38,6 +39,8 @@ export interface DeployedInstancesTableProps {
   componentType: string;
   selectedInstanceId?: string;
   onSelect: (instance: ModelDeployment) => void;
+  /** Switches to registering a new instance; shown when no instances are deployed. */
+  onRegisterNew: () => void;
 }
 
 /** Radio-select table of the already-deployed instances of a model component. */
@@ -46,6 +49,7 @@ export const DeployedInstancesTable: FC<DeployedInstancesTableProps> = ({
   componentType,
   selectedInstanceId,
   onSelect,
+  onRegisterNew,
 }) => {
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search.trim(), 400);
@@ -84,6 +88,13 @@ export const DeployedInstancesTable: FC<DeployedInstancesTableProps> = ({
       { providerIds: selectedProviders, models: selectedModels },
     );
   const groupName = `${componentType}-instance`;
+  const clearSearchAndFilters = () => {
+    setSearch("");
+    setSelectedModels([]);
+    setSelectedProviders([]);
+  };
+  // Nothing deployed at all, as opposed to a search or filter that matched nothing.
+  const noInstancesDeployed = !debouncedSearch && !hasActiveFilters;
 
   // Full skeleton only on the very first load; later loads dim the table.
   if (!hasLoaded && loading) {
@@ -197,12 +208,27 @@ export const DeployedInstancesTable: FC<DeployedInstancesTableProps> = ({
             ))}
           </TableBody>
         </Table>
-        {!loading && instances.length === 0 && (
-          <p className={styles.emptyMessage}>
-            {debouncedSearch || hasActiveFilters
-              ? "No instances match your search or filters."
-              : "No deployed model instances are available. Turn on the toggle to register a new one."}
-          </p>
+        {!loading && instances.length === 0 && noInstancesDeployed && (
+          <NoDataEmptyState
+            className={styles.emptyState}
+            title="Start by registering a model"
+            subtitle="To register a new model, click Register on a model in the Registered models or Catalog tab."
+            action={{
+              text: "Switch to a new model instance",
+              onClick: onRegisterNew,
+            }}
+          />
+        )}
+        {!loading && instances.length === 0 && !noInstancesDeployed && (
+          <NoDataEmptyState
+            className={styles.emptyState}
+            title="No results match the current filter"
+            subtitle="Clear the filter to see all results, or try a different search term."
+            action={{
+              text: "Clear search",
+              onClick: clearSearchAndFilters,
+            }}
+          />
         )}
         {totalItems > 0 && (
           <Pagination
