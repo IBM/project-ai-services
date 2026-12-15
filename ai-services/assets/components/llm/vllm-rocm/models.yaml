@@ -11,7 +11,7 @@
         - title: "Services"
           layout: full
           values:
-            - "Digital assistant (RAG): Compatible — Primary conversational reasoning engine, with post-OCR structured markdown formatting. Requires a dense embedding model."
+            - "Digital assistant (RAG): Compatible — Primary conversational reasoning engine."
             - "Extract information: Compatible (Default 16-bit) — High-fidelity entity extraction and complex JSON schema population."
             - "Summarize: Compatible (Default 16-bit) — High-precision long-form document condensation."
             - "Translate: Compatible — Accurate multilingual document and paragraph translation."
@@ -87,7 +87,7 @@
         - title: "Services"
           layout: full
           values:
-            - "Digital assistant (RAG): Compatible (Recommended) — Context-aware responses for knowledge base Q&A, with post-OCR text formatting and markdown conversion. Requires a dense embedding model (use Granite Embedding 278M)."
+            - "Digital assistant (RAG): Compatible (Recommended) — Context-aware responses for knowledge base Q&A."
             - "Extract information: Compatible (Recommended) — Parses unstructured text into user-supplied JSON schemas (emails, invoices, contracts)."
             - "Summarize: Compatible (Recommended) — Condenses long-form content into concise, accurate summaries."
             - "Translate: Compatible — Synchronous and asynchronous token-aware multilingual translation."
