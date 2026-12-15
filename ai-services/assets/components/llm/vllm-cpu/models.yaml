@@ -1,7 +1,7 @@
 - id: ibm-granite/granite-3.3-8b-instruct
   name: Granite 3.3 8B Instruct
   default: false
-  description: "An 8B-parameter instruction-tuned LLM used for natural language understanding and generation tasks across chat, reasoning, and document analysis. Trained on 12 trillion tokens of curated enterprise datasets, it delivers stable, predictable performance across classification, question answering, and text condensation with broad hardware support."
+  description: "An 8B-parameter instruction-tuned LLM used for natural language understanding and generation tasks across chat, reasoning, and document analysis. Trained on 12 trillion tokens of curated enterprise datasets, it delivers stable, predictable performance across classification, question answering, and text condensation."
   license: Apache-2.0
   certified_by: IBM
   about:
@@ -68,7 +68,7 @@
 - id: ibm-granite/granite-4.1-8b
   name: Granite 4.1 8B
   default: true
-  description: "The full-precision 8B-parameter model from the Granite 4.1 series, delivering high-fidelity instruction following and complex reasoning on CPU. Trained by IBM Research on curated enterprise domains, it serves as the baseline reference model for high-accuracy text extraction, complex multi-step summarization, and fine-tuning workflows where unquantized 16-bit weight representation is required."
+  description: "The full-precision 8B-parameter model from the Granite 4.1 series, delivering high-fidelity instruction following and complex reasoning. Trained by IBM Research on curated enterprise domains, it serves as the baseline reference model for high-accuracy text extraction, complex multi-step summarization, and fine-tuning workflows where unquantized 16-bit weight representation is required."
   license: Apache-2.0
   certified_by: IBM
   about:

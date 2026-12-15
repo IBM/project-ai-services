@@ -1,7 +1,7 @@
 - id: ibm-granite/granite-3.3-8b-instruct
   name: Granite 3.3 8B Instruct
   default: false
-  description: "An 8B-parameter instruction-tuned LLM used for natural language understanding and generation tasks across chat, reasoning, and document analysis. Trained on 12 trillion tokens of curated enterprise datasets, it delivers stable, predictable performance across classification, question answering, and text condensation with broad hardware support."
+  description: "An 8B-parameter instruction-tuned LLM used for natural language understanding and generation tasks across chat, reasoning, and document analysis. Trained on 12 trillion tokens of curated enterprise datasets, it delivers stable, predictable performance across classification, question answering, and text condensation."
   license: Apache-2.0
   certified_by: IBM
   about:
@@ -69,7 +69,7 @@
 - id: ibm-granite/granite-4.1-8b-fp8
   name: Granite 4.1 8B FP8
   default: true
-  description: "An FP8-quantized variant of the Granite 4.1 8B model offering reduced memory footprint and faster inference while preserving accuracy. Validated for high-throughput inferencing on IBM Spyre for Power. By leveraging native 8-bit floating point precision, this dense 8-billion parameter instruction-tuned model reduces memory consumption by 50% compared to FP16, delivering high token throughput for low-latency enterprise summarization, structured extraction, and automated workflow pipelines."
+  description: "An FP8-quantized variant of the Granite 4.1 8B model offering reduced memory footprint and faster inference while preserving accuracy. By leveraging native 8-bit floating point precision, this dense 8-billion parameter instruction-tuned model reduces memory consumption by 50% compared to FP16, delivering high token throughput for low-latency enterprise summarization, structured extraction, and automated workflow pipelines."
   license: Apache-2.0
   certified_by: IBM
   about:
