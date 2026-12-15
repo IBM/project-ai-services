@@ -101,7 +101,8 @@ func collapseColumns(rows []table.Row, indices []int) []table.Row {
 	return rows
 }
 
-func (p *Printer) CloseTableWriter() {
+// render sizes the columns and the viewport to the content and returns the table text.
+func (p *Printer) render() string {
 	cols := p.model.Columns()
 	rows := collapseColumns(p.model.Rows(), p.collapseIndices)
 
@@ -122,9 +123,16 @@ func (p *Printer) CloseTableWriter() {
 
 	p.model.SetColumns(cols)
 
-	out := p.model.View()
+	// The viewport defaults to 20 lines and would drop the remaining rows.
+	// SetHeight subtracts the header height, so read it back from a zero-height viewport.
+	p.model.SetHeight(0)
+	p.model.SetHeight(len(rows) - p.model.Height())
 
-	for line := range strings.SplitSeq(out, "\n") {
+	return p.model.View()
+}
+
+func (p *Printer) CloseTableWriter() {
+	for line := range strings.SplitSeq(p.render(), "\n") {
 		if strings.TrimSpace(line) != "" {
 			logger.Infoln(line)
 		}
