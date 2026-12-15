@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/cli/common/podman/caddy"
+	"github.com/project-ai-services/ai-services/internal/pkg/cli/templates"
 	"github.com/project-ai-services/ai-services/internal/pkg/constants"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 	"github.com/project-ai-services/ai-services/internal/pkg/proxy"
@@ -143,6 +144,30 @@ func DeleteSecrets(ctx context.Context, rt runtime.Runtime, secrets []string) er
 	return nil
 }
 
+// LoadTemplatePods loads every pod template of the given application template with its default
+// values and returns each one as a pod carrying the template's name and labels.
+// It lets the label based helpers (FetchSecretsToDelete, FetchVolumesToDelete) discover the
+// resources an application declares even when none of its pods exist.
+func LoadTemplatePods(tp templates.Template, appTemplate, appName string) ([]types.Pod, error) {
+	tmpls, err := tp.LoadAllTemplates(appTemplate)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load templates for %s: %w", appTemplate, err)
+	}
+
+	pods := make([]types.Pod, 0, len(tmpls))
+
+	for name := range tmpls {
+		podSpec, err := tp.LoadPodTemplateWithValues(appTemplate, name, appName, nil, nil)
+		if err != nil {
+			return nil, fmt.Errorf("failed to load template %s: %w", name, err)
+		}
+
+		pods = append(pods, types.Pod{Name: podSpec.Name, Labels: podSpec.Labels})
+	}
+
+	return pods, nil
+}
+
 // FetchSecretsToDelete extracts secret names from pod labels and separates them
 // based on the skip-cleanup label.
 // Returns two lists: secrets to delete immediately, and secrets to skip (only
@@ -242,6 +267,28 @@ func CleanupSkippedResources(ctx context.Context, rt runtime.Runtime, secretsToS
 
 	// Delete volumes with skip-cleanup label (only when --skip-cleanup is not set)
 	return DeleteVolumes(ctx, rt, volumesToSkip)
+}
+
+// DeleteSecretsAndVolumes deletes the secrets and volumes referenced by the labels of the given
+// pods. alwaysDeleteSecrets are removed as well, regardless of skipCleanup. Resources marked
+// skip-cleanup are only deleted when skipCleanup is not set.
+func DeleteSecretsAndVolumes(ctx context.Context, rt runtime.Runtime, pods []types.Pod,
+	alwaysDeleteSecrets []string, skipCleanup bool) error {
+	secretsToDelete, secretsToSkip := FetchSecretsToDelete(pods)
+	secretsToDelete = append(secretsToDelete, alwaysDeleteSecrets...)
+	volumesToDelete, volumesToSkip := FetchVolumesToDelete(pods)
+
+	if err := DeleteSecrets(ctx, rt, secretsToDelete); err != nil {
+		return err
+	}
+
+	// Delete volumes (only those without skip-cleanup label)
+	if err := DeleteVolumes(ctx, rt, volumesToDelete); err != nil {
+		return err
+	}
+
+	// Delete skip-cleanup resources (secrets and volumes preserved when --skip-cleanup is set)
+	return CleanupSkippedResources(ctx, rt, secretsToSkip, volumesToSkip, skipCleanup)
 }
 
 // DeletePod force-deletes the named pod.

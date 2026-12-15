@@ -8,10 +8,10 @@ metadata:
     ai-services.io/version: "{{ .Version }}"
     ai-services.io/component: "proxy"
     {{- if and .Values.caddy.sslCertContent .Values.caddy.sslKeyContent }}
-    ai-services.io/secret: "catalog-caddy-cert-secret"
+    ai-services.io/secret: "caddy-cert-secret"
     ai-services.io/secret-skip-cleanup: "true"
     {{- end }}
-    ai-services.io/volume: "caddy-catalog,catalog-caddy-cert-secret"
+    ai-services.io/volume: "caddy-catalog,caddy-cert-secret"
     ai-services.io/volume-skip-cleanup: "true"
   annotations:
     ai-services.io/ports: "127.0.0.1:{{ .Values.caddy.adminPort }}:2019, {{ .Values.caddy.httpsPort }}:443, {{ .Values.caddy.privateIngressPort }}:9443"
@@ -95,5 +95,5 @@ spec:
     {{- if and .Values.caddy.sslCertContent .Values.caddy.sslKeyContent }}
     - name: caddy-certs
       secret:
-        secretName: catalog-caddy-cert-secret
+        secretName: caddy-cert-secret
     {{- end }}
