@@ -717,7 +717,7 @@ async def process_summarization_job(job_id: str, level):
                 
                 total_estimated_summary_tokens += chunk_max_tokens
                 
-                logger.info(
+                logger.debug(
                     f"Chunk {i+1}/{num_chunks} tokens: input={chunk_input_tokens}, "
                     f"available_output={chunk_available_output_tokens}, "
                     f"target_words={chunk_target_words}, "
@@ -730,7 +730,7 @@ async def process_summarization_job(job_id: str, level):
                         f"max_model_len={max_model_len} (available_output={chunk_available_output_tokens})"
                     )
             
-            logger.info(
+            logger.debug(
                 f"Total estimated summary tokens from all chunks: {total_estimated_summary_tokens}"
             )
             logger.debug(f"Chunk token info: {chunk_token_info}")
@@ -762,7 +762,7 @@ async def process_summarization_job(job_id: str, level):
             
             merge_required_tokens = merge_input_estimate + prompt_overhead + merge_max_tokens_estimate
             
-            logger.info(
+            logger.debug(
                 f"Merge pre-check: estimated_input={merge_input_estimate}, "
                 f"estimated_max_tokens={merge_max_tokens_estimate}, "
                 f"total_required={merge_required_tokens}, "
@@ -844,7 +844,7 @@ async def process_summarization_job(job_id: str, level):
                                 current_metadata["completed_chunks"] = current_metadata.get("completed_chunks", 0) + 1
                                 db_repo.update_job(job_id, metadata=current_metadata)
                         
-                        logger.info(f"Completed chunk {chunk_index + 1}/{num_chunks}")
+                        logger.debug(f"Completed chunk {chunk_index + 1}/{num_chunks}")
                         logger.debug(f"Chunk summary: {chunk_summary}")
                         return chunk_summary
 
