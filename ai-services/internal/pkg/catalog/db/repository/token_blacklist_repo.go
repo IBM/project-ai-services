@@ -35,20 +35,11 @@ func NewTokenBlacklistRepository(pool *pgxpool.Pool) TokenBlacklistRepository {
 }
 
 // Add adds a token hash to the blacklist with its expiry time.
-// Uses ON CONFLICT DO NOTHING to handle duplicate entries gracefully.
+// Duplicate entries are ignored; it delegates to AddIfAbsent and discards the result.
 func (r *tokenBlacklistRepo) Add(ctx context.Context, tokenHash string, tokenType models.TokenType, expiresAt time.Time) error {
-	query := `
-		INSERT INTO tokens_blacklist (token_hash, token_type, expires_at)
-		VALUES ($1, $2, $3)
-		ON CONFLICT (token_hash) DO NOTHING
-	`
+	_, err := r.AddIfAbsent(ctx, tokenHash, tokenType, expiresAt)
 
-	_, err := r.pool.Exec(ctx, query, tokenHash, tokenType, expiresAt)
-	if err != nil {
-		return fmt.Errorf("failed to add token to blacklist: %w", err)
-	}
-
-	return nil
+	return err
 }
 
 // AddIfAbsent inserts a token hash and reports whether the row was newly inserted.
