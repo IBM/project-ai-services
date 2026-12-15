@@ -368,6 +368,8 @@
   grid-template-columns: fit-content(40%) minmax(0, 1fr);
   column-gap: $spacing-07;
   row-gap: $spacing-05;
+  // Keep the value column clear of the Edit button in the top-right corner
+  max-inline-size: 75%;
 }
 
 .serviceConfigItem {
@@ -659,6 +661,10 @@
 
   svg {
     fill: $support-success;
+  }
+
+  span {
+    color: $text-secondary;
   }
 }
 

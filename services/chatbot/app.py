@@ -333,7 +333,7 @@ def _stream_error_response(message: str, status_code: int = 200) -> StreamingRes
 @app.post(
     "/v1/chat/completions",
     response_model=ChatCompletionResponse,
-    tags=["chat", "MCP"],
+    tags=["chat"],
     operation_id="chat_completion",
     dependencies=[Depends(require_role("read"))],
     summary="Chat with RAG",
@@ -361,6 +361,7 @@ def _stream_error_response(message: str, status_code: int = 200) -> StreamingRes
 - `X-Request-ID`: Unique request identifier for tracking and metrics
 """,
     openapi_extra={
+        "x-mcp": True,
         "requestBody": {
             "content": {
                 "application/json": {

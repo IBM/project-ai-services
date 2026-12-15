@@ -95,7 +95,7 @@ func (d *DeployContext) CheckStatus(ctx context.Context) (bool, []string, error)
 
 	catalogResourceCount := len(d.templates)
 
-	// Checking if 'catalog-caddy-cert-secret' optional secret is present or not
+	// Checking if 'caddy-cert-secret' optional secret is present or not
 	exists, err := d.Runtime.SecretExists(ctx, catalogconstants.CatalogCertSecretName)
 	if err != nil {
 		return false, nil, err
@@ -103,7 +103,7 @@ func (d *DeployContext) CheckStatus(ctx context.Context) (bool, []string, error)
 	if exists {
 		existingResources = append(existingResources, catalogconstants.CatalogCertSecretName)
 	} else {
-		// When 'catalog-caddy-cert-secret' secret not created, decrement catalogResourceCount by one,
+		// When 'caddy-cert-secret' secret not created, decrement catalogResourceCount by one,
 		// as resource is created based on optional flag (--ssl-cert and --ssl-key)
 		catalogResourceCount--
 	}

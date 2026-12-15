@@ -92,7 +92,6 @@ def _job_to_state(job) -> JobState:
     "",
     dependencies=[Depends(require_role("write"))],
     status_code=status.HTTP_202_ACCEPTED,
-    tags=["MCP"],
     response_model=JobCreatedResponse,
     response_description="Job accepted. Poll the returned job_id for status.",
     summary="Submit a file for async translation",
@@ -109,6 +108,7 @@ def _job_to_state(job) -> JobState:
         500: http_error_responses[500],
     },
     openapi_extra={
+        "x-mcp": True,
         "requestBody": {
             "required": True,
             "content": {
@@ -284,7 +284,7 @@ async def list_jobs(
 @router.get(
     "/{job_id}",
     dependencies=[Depends(require_role("read"))],
-    tags=["MCP"],
+    openapi_extra={"x-mcp": True},
     response_model=JobDetailResponse,
     response_description="Full job status, phase metadata, and timestamps.",
     summary="Get job details",
@@ -312,7 +312,7 @@ async def get_job(job_id: str) -> JobDetailResponse:
 @router.get(
     "/{job_id}/result",
     dependencies=[Depends(require_role("read"))],
-    tags=["MCP"],
+    openapi_extra={"x-mcp": True},
     response_model=JobResultResponse,
     response_description="Translation result with metadata and token usage.",
     summary="Get translation result",
