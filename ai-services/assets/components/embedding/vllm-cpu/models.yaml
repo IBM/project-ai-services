@@ -1,7 +1,7 @@
 - id: ibm-granite/granite-embedding-278m-multilingual
   name: Granite Embedding 278M Multilingual
   default: true
-  description: "A lightweight multilingual embedding model designed for efficient vector generation and dense semantic search across 100+ languages. Developed by IBM Research using contrastive fine-tuning and model distillation, it converts queries and document chunks into 768-dimensional dense vector embeddings with sub-5ms latency, powering similarity search, recommendation, and clustering."
+  description: "A lightweight multilingual embedding model designed for efficient vector generation and dense semantic search across multiple languages. Developed by IBM Research using contrastive fine-tuning and model distillation, it converts queries and document chunks into 768-dimensional dense vector embeddings with sub-5ms latency, powering similarity search, recommendation, and clustering."
   license: Apache-2.0
   certified_by: IBM
   about:
@@ -30,10 +30,9 @@
           values:
             - Sub-5ms embedding speed
             - top MTEB multilingual retrieval benchmarks
-            - 100+ language parity
         - title: "Supported Natural Languages"
           layout: full
-          value: "Multilingual (100+ languages)."
+          value: "English, German, Spanish, French, Japanese, Portuguese, Arabic, Czech, Italian, Korean, Dutch, Chinese."
 
     - title: "Parameters and Limits"
       sections:
