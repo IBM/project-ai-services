@@ -60,7 +60,7 @@ def split_text_into_chunks(
             safety_factor = 0.70
             original_max_words = max_words
             max_words = int(max_words * (actual_ratio / configured_ratio) * safety_factor)
-            logger.debug(
+            logger.info(
                 f"Token density adjustment: actual_ratio={actual_ratio:.4f}, "
                 f"configured_ratio={configured_ratio}, safety_factor={safety_factor}, "
                 f"max_words reduced from {original_max_words} to {max_words}"

@@ -912,7 +912,7 @@ async def process_summarization_job(job_id: str, level):
                 None
             )
             
-            logger.info(
+            logger.debug(
                 f"Merge-level tokens: input={merge_input_tokens}, "
                 f"available_output={merge_available_output_tokens}, "
                 f"max_tokens={merge_max_tokens}, "
