@@ -10,7 +10,6 @@ import (
 
 	bundlemetadata "github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/bundle/validate/metadata"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/validators"
-	"github.com/project-ai-services/ai-services/internal/pkg/utils"
 	k8syaml "sigs.k8s.io/yaml"
 )
 
@@ -170,7 +169,7 @@ func collectMissingPodmanFiles(found *podmanPaths) []string {
 func validatePodmanTemplates(templFiles map[string][]byte) error {
 	for path, content := range templFiles {
 		// 1. Parse the Go template — catches syntax errors.
-		tmpl, err := template.New(path).Funcs(utils.TemplateFuncs()).Option("missingkey=zero").Parse(string(content))
+		tmpl, err := template.New(path).Option("missingkey=zero").Parse(string(content))
 		if err != nil {
 			return &validators.ValidationError{
 				Code:    http.StatusUnprocessableEntity,

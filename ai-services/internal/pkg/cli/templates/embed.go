@@ -179,7 +179,7 @@ func (e *embedTemplateProvider) LoadAllTemplates(app string) (map[string]*templa
 			return nil
 		}
 
-		t, err := template.New(d.Name()).Funcs(utils.TemplateFuncs()).ParseFS(e.fs, path)
+		t, err := template.ParseFS(e.fs, path)
 		if err != nil {
 			return fmt.Errorf("parse %s: %w", path, err)
 		}
@@ -202,7 +202,7 @@ func (e *embedTemplateProvider) loadPodTemplate(app, file string, params any) (*
 	}
 
 	var rendered bytes.Buffer
-	tmpl, err := template.New("podTemplate").Funcs(utils.TemplateFuncs()).Parse(string(data))
+	tmpl, err := template.New("podTemplate").Parse(string(data))
 	if err != nil {
 		return nil, fmt.Errorf("parse template %s: %w", file, err)
 	}
