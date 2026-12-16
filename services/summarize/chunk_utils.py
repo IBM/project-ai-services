@@ -55,11 +55,14 @@ def split_text_into_chunks(
         actual_ratio = document_words / document_tokens
         configured_ratio = settings.common.llm.token_to_word_ratio_en
         if actual_ratio < configured_ratio:
+            # Apply a 30% safety factor (0.70) when scaling max_words to accommodate
+            # local token density variations (e.g. JSON, tables, code) within document sections.
+            safety_factor = 0.70
             original_max_words = max_words
-            max_words = int(max_words * actual_ratio / configured_ratio)
+            max_words = int(max_words * (actual_ratio / configured_ratio) * safety_factor)
             logger.info(
                 f"Token density adjustment: actual_ratio={actual_ratio:.4f}, "
-                f"configured_ratio={configured_ratio}, "
+                f"configured_ratio={configured_ratio}, safety_factor={safety_factor}, "
                 f"max_words reduced from {original_max_words} to {max_words}"
             )
         else:
@@ -95,9 +98,12 @@ def split_text_into_chunks(
                 current_word_count = 0
             
             # Split oversized paragraph into sentences
+            logger.debug(
+                f"Oversized paragraph ({para_word_count} words > max_words {max_words}) split into sentence chunks"
+            )
             sentence_chunks = _split_paragraph_into_chunks(
-                paragraph, 
-                max_words, 
+                paragraph,
+                max_words,
                 overlap_sentences,
                 previous_sentences
             )

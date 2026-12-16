@@ -8,3 +8,4 @@
     maxModelLen: 32768
     maxBatchSize: 32
     maxNumBatchedTokens: 32768
+    summarizeChunkParallelism: 1 # summarize: process one chunk at a time, CPU decode does not scale with parallel long prompts
