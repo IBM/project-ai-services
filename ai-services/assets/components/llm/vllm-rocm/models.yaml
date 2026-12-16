@@ -2,7 +2,7 @@
   name: Granite 4.1 8B
   default: true
   title: granite-4.1-8b
-  description: "The full-precision 8B-parameter model from the Granite 4.1 series, delivering high-fidelity instruction following and complex reasoning on CPU. Trained by IBM Research on curated enterprise domains, it serves as the baseline reference model for high-accuracy text extraction, complex multi-step summarization, and fine-tuning workflows where unquantized 16-bit weight representation is required."
+  description: "The full-precision 8B-parameter model from the Granite 4.1 series, delivering high-fidelity instruction following and complex reasoning. Trained by IBM Research on curated enterprise domains, it serves as the baseline reference model for high-accuracy text extraction, complex multi-step summarization, and fine-tuning workflows where unquantized 16-bit weight representation is required."
   license: Apache-2.0
   certified_by: IBM
   about:
@@ -11,7 +11,7 @@
         - title: "Services"
           layout: full
           values:
-            - "Digital assistant (RAG): Compatible — Primary conversational reasoning engine, with post-OCR structured markdown formatting. Requires a dense embedding model."
+            - "Digital assistant (RAG): Compatible — Primary conversational reasoning engine."
             - "Extract information: Compatible (Default 16-bit) — High-fidelity entity extraction and complex JSON schema population."
             - "Summarize: Compatible (Default 16-bit) — High-precision long-form document condensation."
             - "Translate: Compatible — Accurate multilingual document and paragraph translation."
@@ -87,7 +87,7 @@
         - title: "Services"
           layout: full
           values:
-            - "Digital assistant (RAG): Compatible (Recommended) — Context-aware responses for knowledge base Q&A, with post-OCR text formatting and markdown conversion. Requires a dense embedding model (use Granite Embedding 278M)."
+            - "Digital assistant (RAG): Compatible (Recommended) — Context-aware responses for knowledge base Q&A."
             - "Extract information: Compatible (Recommended) — Parses unstructured text into user-supplied JSON schemas (emails, invoices, contracts)."
             - "Summarize: Compatible (Recommended) — Condenses long-form content into concise, accurate summaries."
             - "Translate: Compatible — Synchronous and asynchronous token-aware multilingual translation."
