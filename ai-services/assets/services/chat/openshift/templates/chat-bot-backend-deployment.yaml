@@ -85,7 +85,7 @@ spec:
             - name: CHATBOT_RERANK
               value: "{{ .Values.chatbot.rerank }}"
             - name: CHATBOT_SYSTEM_PROMPT
-              value: "{{ .Values.backend.systemPrompt }}"
+              value: {{ .Values.backend.systemPrompt | quote }}
             - name: CHATBOT_SIMILARITY_SERVICE_URL
               value: "http://similarity-api:7000"
             # Inbound auth: every route except /health, /ready and /openapi.json needs a catalog token.
