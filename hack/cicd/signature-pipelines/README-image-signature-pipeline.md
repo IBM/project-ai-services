@@ -108,6 +108,24 @@ cosign verify \
 
 A successful check prints details of the signature instead of an error.
 
+## Finding the signature of an image (optional)
+
+To find where the signature of an image is stored in the registry, log in with [cosign](https://docs.sigstore.dev/cosign/installation/) and use `cosign triangulate`:
+
+```bash
+cosign login icr.io -u iamapikey -p <IAM_API_KEY>
+```
+
+```bash
+cosign triangulate icr.io/ai-services-cicd/digitize-service:v0.0.105
+
+Command "triangulate" is deprecated, triangulate will be removed in v4.0.0 (see https://github.com/sigstore/cosign/issues/4696). Instead, please use `oras discover` or `cosign tree` to show referring artifacts
+icr.io/ai-services-cicd/digitize-service:sha256-1c37963ccf0e297369665b0f617ba289add07698b5563bb154866d5f51abaae2.sig
+```
+
+
+The last line is the location of the signature file. It is the image digest with a `.sig` ending, stored in the same repository as the image.
+
 ## Troubleshooting
 
 | Problem | What to do |

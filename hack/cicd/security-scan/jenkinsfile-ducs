@@ -146,7 +146,6 @@ pipeline {
             steps {
                 // DUCS service creds: ducs-api-key
                 // ICR registry creds: icr-iam-creds
-                // Elinar registry creds: elinar-registry-creds
                 withCredentials([
                     usernamePassword(
                         credentialsId: 'ducs-api-key',
@@ -157,11 +156,6 @@ pipeline {
                         credentialsId: 'icr-iam-creds',
                         usernameVariable: 'ICR_USER',
                         passwordVariable: 'ICR_PASSWORD'
-                    ),
-                    usernamePassword(
-                        credentialsId: 'elinar-registry-creds',
-                        usernameVariable: 'ELINAR_USER',
-                        passwordVariable: 'ELINAR_PASSWORD'
                     )
                 ]) {
                     sh '''#!/bin/bash
@@ -169,7 +163,6 @@ pipeline {
 
                         ./ducs -- seed-service-credentials api-key 'n/a' "${DUCS_USER}" "${DUCS_API_KEY}"
                         ./ducs -- seed-registry-credentials 'icr.io' "${ICR_USER}" "${ICR_PASSWORD}"
-                        ./ducs -- seed-registry-credentials 'redact-distrib.elinar.com' "${ELINAR_USER}" "${ELINAR_PASSWORD}"
                     '''
                 }
             }
