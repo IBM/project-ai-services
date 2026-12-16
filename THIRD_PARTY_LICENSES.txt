@@ -52,9 +52,9 @@ github.com/hashicorp/go-retryablehttp v0.7.8
 Source: https://github.com/hashicorp/go-retryablehttp/tree/v0.7.8 
 License text: https://github.com/hashicorp/go-retryablehttp/blob/v0.7.8/LICENSE
 
-certifi 2026.7.22 
-Source: https://github.com/certifi/python-certifi/tree/2026.07.22 
-License text: https://github.com/certifi/python-certifi/blob/2026.07.22/LICENSE
+certifi 2026.11.20 
+Source: https://github.com/certifi/python-certifi/tree/2026.11.20 
+License text: https://github.com/certifi/python-certifi/blob/2026.11.20/LICENSE
 
 The following component is separately licensed under the BSD-3-Clause (https://opensource.org/licenses/BSD-3-Clause) and MPL-2.0 (https://www.mozilla.org/en-US/MPL/2.0/) licenses:
 github.com/cyphar/filepath-securejoin v0.5.1 
