@@ -183,6 +183,8 @@ const renderAboutSection = (
   const isColumnSection = (s: CatalogAboutSection) =>
     Boolean(s.values || s.url || s.links || (s.value && s.layout === "column"));
 
+  const columnSections = gridSections.filter(isColumnSection);
+
   return (
     <CatalogDetailSection key={index} title={aboutSection.title}>
       {gridSections.some((s) => s.value && s.layout !== "column") && (
@@ -195,13 +197,17 @@ const renderAboutSection = (
         </div>
       )}
 
-      {gridSections.some(isColumnSection) && (
+      {columnSections.length > 0 && (
         <div
           className={
-            gridSections.length === 2 ? styles.twoColumns : styles.threeColumns
+            columnSections.length === 1
+              ? styles.oneColumn
+              : columnSections.length === 2
+                ? styles.twoColumns
+                : styles.threeColumns
           }
         >
-          {gridSections.filter(isColumnSection).map((section, idx) => (
+          {columnSections.map((section, idx) => (
             <div key={idx}>{renderSection(section, idx)}</div>
           ))}
         </div>
