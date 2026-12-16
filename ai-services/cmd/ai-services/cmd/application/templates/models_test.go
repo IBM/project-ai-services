@@ -41,3 +41,15 @@ func TestModelComponentLines(t *testing.T) {
 		assert.Equal(t, "    no deployable models", lines[len(lines)-1])
 	})
 }
+
+func TestDisplayDeployOptionsModels_NoModels(t *testing.T) {
+	deployOpts := &catalogTypes.DeployOptionsService{
+		ID: "custom-service",
+		Components: []catalogTypes.DeployOptionsComponent{
+			{Type: "database", Category: "data"},
+		},
+	}
+
+	count := displayDeployOptionsModels(nil, nil, deployOpts, nil)
+	assert.Equal(t, 0, count)
+}
