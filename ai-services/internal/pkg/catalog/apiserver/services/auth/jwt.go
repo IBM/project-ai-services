@@ -26,7 +26,14 @@ type customClaims struct {
 	jwt.RegisteredClaims
 }
 
+// newToken signs a token carrying a unique jti, so two tokens issued for the same user
+// in the same second are never identical.
 func (t *TokenManager) newToken(uid string, ttl time.Duration, tokenType string) (string, time.Time, error) {
+	jti, err := randomHex(jtiBytes)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+
 	now := time.Now()
 	exp := now.Add(ttl)
 	claims := customClaims{
@@ -38,6 +45,7 @@ func (t *TokenManager) newToken(uid string, ttl time.Duration, tokenType string)
 			ExpiresAt: jwt.NewNumericDate(exp),
 			IssuedAt:  jwt.NewNumericDate(now),
 			NotBefore: jwt.NewNumericDate(now),
+			ID:        jti,
 		},
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)

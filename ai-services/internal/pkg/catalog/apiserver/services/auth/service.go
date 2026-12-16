@@ -133,15 +133,20 @@ func (s *service) Logout(ctx context.Context, accessToken, refreshToken string) 
 }
 
 // RefreshTokens validates the provided refresh token and, if valid, generates and returns a new access token
-// and refresh token pair. It also blacklists the old refresh token to prevent reuse.
+// and refresh token pair. A refresh token that was logged out or already used is rejected with
+// ErrInvalidRefreshToken. The old refresh token is retired only after the new pair has been generated, and
+// the retirement is a single atomic add, so of several concurrent requests with the same token only one
+// gets a new pair. If the retirement cannot be recorded the request fails with ErrTokenStoreUnavailable
+// and no new pair is returned.
 func (s *service) RefreshTokens(ctx context.Context, refreshToken string) (string, string, error) {
 	uid, exp, err := s.tokens.ValidateRefreshToken(refreshToken)
 	if err != nil {
 		return "", "", err
 	}
 
-	// Blacklist the old refresh token to prevent reuse
-	s.blacklist.Add(ctx, refreshToken, catalogconstants.TokenTypeRefresh, exp)
+	if s.blacklist.Contains(ctx, refreshToken, catalogconstants.TokenTypeRefresh) {
+		return "", "", ErrInvalidRefreshToken
+	}
 
 	access, _, err := s.tokens.GenerateAccessToken(uid)
 	if err != nil {
@@ -150,6 +155,15 @@ func (s *service) RefreshTokens(ctx context.Context, refreshToken string) (strin
 	newRefresh, _, err := s.tokens.GenerateRefreshToken(uid)
 	if err != nil {
 		return "", "", err
+	}
+
+	// Retire the old refresh token only now, so a failure above leaves it usable.
+	added, err := s.blacklist.AddIfAbsent(ctx, refreshToken, catalogconstants.TokenTypeRefresh, exp)
+	if err != nil {
+		return "", "", fmt.Errorf("%w: %w", ErrTokenStoreUnavailable, err)
+	}
+	if !added {
+		return "", "", ErrInvalidRefreshToken
 	}
 
 	return access, newRefresh, nil

@@ -74,6 +74,7 @@ type refreshReq struct {
 //	@Success		200		{object}	map[string]interface{}	"Returns new access_token, refresh_token, and token_type"
 //	@Failure		400		{object}	map[string]interface{}	"Invalid payload"
 //	@Failure		401		{object}	map[string]interface{}	"Invalid refresh token"
+//	@Failure		503		{object}	map[string]interface{}	"Token store unavailable"
 //	@Router			/auth/refresh [post].
 func (h *AuthHandler) Refresh(c *gin.Context) {
 	var req refreshReq
@@ -84,6 +85,11 @@ func (h *AuthHandler) Refresh(c *gin.Context) {
 	}
 	access, refresh, err := h.svc.RefreshTokens(c.Request.Context(), req.RefreshToken)
 	if err != nil {
+		if errors.Is(err, auth.ErrTokenStoreUnavailable) {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "failed to refresh token"})
+
+			return
+		}
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid refresh token"})
 
 		return
