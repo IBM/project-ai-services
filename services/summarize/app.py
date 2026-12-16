@@ -724,7 +724,10 @@ async def process_summarization_job(job_id: str, level):
                         f"prompt_tokens={settings.summarize.summarization_prompt_token_count}, "
                         f"max_model_len={max_model_len} (available_output={chunk_available_output_tokens})"
                     )
-            
+                    raise JobError(
+                        f"Document is too long to summarize. Chunk {i+1}/{num_chunks} exceeds context limit: input_tokens={chunk_input_tokens}"
+                    )
+
             logger.debug(
                 f"Total estimated summary tokens from all chunks: {total_estimated_summary_tokens}"
             )
@@ -967,7 +970,6 @@ async def process_summarization_job(job_id: str, level):
             result_data["meta"]["chunks_processed"] = num_chunks
         
         # Write result to disk
-        settings.summarize.results_dir.mkdir(parents=True, exist_ok=True)
         with open(result_path, 'w', encoding='utf-8') as f:
             json.dump(result_data, f, indent=2)
         
