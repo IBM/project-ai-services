@@ -661,6 +661,8 @@ async def process_summarization_job(job_id: str, level):
             logger.info(f"Updated job {job_id} type to CHUNKED in database")
             
             # Split into chunks
+
+
             chunks = await asyncio.to_thread(
                 split_text_into_chunks,
                 content_text,
@@ -713,9 +715,19 @@ async def process_summarization_job(job_id: str, level):
                 logger.debug(
                     f"Chunk {i+1}/{num_chunks} tokens: input={chunk_input_tokens}, "
                     f"available_output={chunk_available_output_tokens}, "
+                    f"target_words={chunk_target_words}, "
                     f"max_tokens={chunk_max_tokens}"
                 )
-            
+                if chunk_available_output_tokens <= 0:
+                    logger.error(
+                        f"Chunk {i+1}/{num_chunks} exceeds context limit: input_tokens={chunk_input_tokens}, "
+                        f"prompt_tokens={settings.summarize.summarization_prompt_token_count}, "
+                        f"max_model_len={max_model_len} (available_output={chunk_available_output_tokens})"
+                    )
+                    raise JobError(
+                        f"Document is too long to summarize. Chunk {i+1}/{num_chunks} exceeds context limit: input_tokens={chunk_input_tokens}"
+                    )
+
             logger.debug(
                 f"Total estimated summary tokens from all chunks: {total_estimated_summary_tokens}"
             )
@@ -729,6 +741,15 @@ async def process_summarization_job(job_id: str, level):
                 - settings.summarize.summarization_prompt_token_count
             )
             
+            if merge_available_estimate <= 0:
+                logger.error(
+                    f"Merge pre-check failed: estimated chunk summaries ({merge_input_estimate} tokens) + prompt overhead ({settings.summarize.summarization_prompt_token_count}) "
+                    f"exceeds context window ({max_model_len}) for {num_chunks} chunks"
+                )
+                raise JobError(
+                    f"Document is too long to summarize (estimated {num_chunks} chunk summaries would require {merge_input_estimate + settings.summarize.summarization_prompt_token_count} tokens, exceeding context window of {max_model_len} tokens)"
+                )
+
             # Use compute_target_and_max_tokens to calculate merge max_tokens consistently
             _, _, _, merge_max_tokens_estimate = compute_target_and_max_tokens(
                 merge_input_estimate,
@@ -743,14 +764,16 @@ async def process_summarization_job(job_id: str, level):
                 f"Merge pre-check: estimated_input={merge_input_estimate}, "
                 f"estimated_max_tokens={merge_max_tokens_estimate}, "
                 f"total_required={merge_required_tokens}, "
-                f"context_window={get_llm_max_model_len()}"
+                f"context_window={max_model_len}"
             )
             
-            if merge_required_tokens > get_llm_max_model_len():
+            if merge_required_tokens > max_model_len:
+                logger.error(
+                    f"Merge pre-check failed: required tokens ({merge_required_tokens}) exceeds "
+                    f"context window ({max_model_len}) for {num_chunks} chunks"
+                )
                 raise JobError(
-                    f"FILE_SIZE_OVER_LIMIT: Document too large. "
-                    f"Estimated {num_chunks} chunk summaries would require {merge_required_tokens} tokens, "
-                    f"exceeding context window of {get_llm_max_model_len()} tokens."
+                    f"Document is too long to summarize (estimated {num_chunks} chunk summaries would require {merge_required_tokens} tokens, exceeding context window of {max_model_len} tokens)"
                 )
             
             # Update metadata with chunking info
@@ -890,7 +913,7 @@ async def process_summarization_job(job_id: str, level):
             logger.debug(
                 f"Merge-level tokens: input={merge_input_tokens}, "
                 f"available_output={merge_available_output_tokens}, "
-                f"max_tokens={merge_max_tokens},"
+                f"max_tokens={merge_max_tokens}, "
                 f"target_words={merge_target_words}, "
                 f"min_words={merge_min_words}, "
                 f"max_words={merge_max_words}"

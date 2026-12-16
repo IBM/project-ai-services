@@ -2,7 +2,7 @@
 type: component
 id: vllm-rocm
 version: "1.0.0"
-name: "AI Inference with AMD GPU (ROCm)"
+name: "AI Inference with AMD GPU (ROCm) [Dev Preview]"
 description: "Deploy instruct models on vLLM inference engine with AMD GPU (ROCm) acceleration"
 
 # Component type this provider belongs to

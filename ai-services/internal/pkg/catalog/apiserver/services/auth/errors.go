@@ -9,4 +9,10 @@ var (
 
 	// ErrInvalidCredentials is returned on user login failure.
 	ErrInvalidCredentials = errors.New("invalid credentials")
+
+	// ErrInvalidRefreshToken is returned when a refresh token was logged out or already used.
+	ErrInvalidRefreshToken = errors.New("invalid refresh token")
+
+	// ErrTokenStoreUnavailable is returned when the used refresh token could not be recorded.
+	ErrTokenStoreUnavailable = errors.New("token store unavailable")
 )

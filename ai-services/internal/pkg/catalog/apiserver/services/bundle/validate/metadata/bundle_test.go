@@ -246,6 +246,58 @@ func TestParseRootMetadata_BlankDescription(t *testing.T) {
 }
 
 // -----------------------------------------------------------------------
+// id / version are used as an on-disk directory name: only a single path element is accepted
+// -----------------------------------------------------------------------
+
+func TestParseRootMetadata_IDAndVersionAreSafePathElements(t *testing.T) {
+	const tail = "\nname: n\ndescription: d\nstandalone: true\nabout:\n  - s\n"
+
+	bad := map[string]string{
+		"id with parent dirs":          "id: ../../../../tmp/dir\ntype: service\nversion: 1.0.0" + tail,
+		"id quoted with parent dirs":   "id: \"../../../\"\ntype: service\nversion: 1.0.0" + tail,
+		"id with a slash":              "id: a/b\ntype: service\nversion: 1.0.0" + tail,
+		"id with a backslash":          "id: 'a\\b'\ntype: service\nversion: 1.0.0" + tail,
+		"id is dot-dot":                "id: ..\ntype: service\nversion: 1.0.0" + tail,
+		"id starts with a dot":         "id: .hidden\ntype: service\nversion: 1.0.0" + tail,
+		"id with a space":              "id: 'my svc'\ntype: service\nversion: 1.0.0" + tail,
+		"id with a newline":            "id: \"a\\nb\"\ntype: service\nversion: 1.0.0" + tail,
+		"id too long":                  "id: " + strings.Repeat("a", 65) + "\ntype: service\nversion: 1.0.0" + tail,
+		"version with parent dirs":     "id: ok\ntype: service\nversion: ../../../../tmp/dir" + tail,
+		"version with a slash":         "id: ok\ntype: service\nversion: x/../tmp/target" + tail,
+		"version is dot-dot":           "id: ok\ntype: service\nversion: ..\n" + strings.TrimPrefix(tail, "\n"),
+		"version with a space":         "id: ok\ntype: service\nversion: '1 0'" + tail,
+		"version too long":             "id: ok\ntype: service\nversion: " + strings.Repeat("1", 65) + tail,
+		"component id with parent dir": "id: ../x\ntype: component\ncomponent_type: llm\nversion: 1.0.0\nname: n\ndescription: d\n",
+		"component version with slash": "id: ok\ntype: component\ncomponent_type: llm\nversion: 1/2\nname: n\ndescription: d\n",
+	}
+	for name, doc := range bad {
+		t.Run("rejects "+name, func(t *testing.T) {
+			_, err := bundlemetadata.ParseRootMetadata([]byte(doc))
+			assertValidationError(t, err, http.StatusUnprocessableEntity, "is invalid")
+		})
+	}
+
+	// Ids and versions used by the shipped bundles and documented examples must keep working.
+	good := map[string]string{
+		"hyphenated id":         "id: my-service\ntype: service\nversion: 1.0.0" + tail,
+		"underscore id":         "id: db2_for_i\ntype: service\nversion: 1.0.0" + tail,
+		"double hyphen id":      "id: llm--my-provider\ntype: service\nversion: 2.1.0" + tail,
+		"digits and dots id":    "id: svc.v2\ntype: service\nversion: 1.0.2" + tail,
+		"prerelease version":    "id: ok\ntype: service\nversion: 1.0.0-rc.1" + tail,
+		"build metadata":        "id: ok\ntype: service\nversion: 1.0.0+build.5" + tail,
+		"numeric version":       "id: ok\ntype: service\nversion: 0.0.1" + tail,
+		"id at max length":      "id: " + strings.Repeat("a", 64) + "\ntype: service\nversion: 1.0.0" + tail,
+		"version at max length": "id: ok\ntype: service\nversion: " + strings.Repeat("1", 64) + tail,
+	}
+	for name, doc := range good {
+		t.Run("accepts "+name, func(t *testing.T) {
+			_, err := bundlemetadata.ParseRootMetadata([]byte(doc))
+			require.NoError(t, err)
+		})
+	}
+}
+
+// -----------------------------------------------------------------------
 // Service-specific
 // -----------------------------------------------------------------------
 

@@ -47,10 +47,27 @@ const (
 //
 //	service   my-service      1.0.0  → /data/catalog-bundles/services/my-service-1.0.0
 //	component llm--my-prov    1.0.0  → /data/catalog-bundles/components/llm--my-prov-1.0.0
-func bundleDirPath(catalogType, catalogID, version string) string {
-	subdir := catalogTypeToDir(catalogType)
+//
+// An error is returned unless the result is a direct child of <bundleStorageRoot>/<type-plural>,
+// i.e. when the catalog type, id or version contains path separators or "..". The values come
+// from metadata.yaml or from a stored row, so the check is made here as well as in the
+// metadata validator.
+//
+// Note that this check is on the cleaned path only: an id such as "x/../y" cleans to a
+// direct child and is accepted here. It cannot escape the type directory, and the metadata
+// validator is what enforces that id and version contain no path separators or "..".
+func bundleDirPath(catalogType, catalogID, version string) (string, error) {
+	typeDir := filepath.Join(bundleStorageRoot, catalogTypeToDir(catalogType))
+	p := filepath.Join(typeDir, catalogID+"-"+version)
 
-	return filepath.Join(bundleStorageRoot, subdir, catalogID+"-"+version)
+	if filepath.Dir(typeDir) != bundleStorageRoot || filepath.Dir(p) != typeDir {
+		return "", &validators.ValidationError{
+			Code:    http.StatusUnprocessableEntity,
+			Message: fmt.Sprintf("invalid bundle location for type %q, id %q, version %q", catalogType, catalogID, version),
+		}
+	}
+
+	return p, nil
 }
 
 // catalogTypeToDir returns the plural on-disk subdirectory name for a catalog type.
