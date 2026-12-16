@@ -54,10 +54,6 @@ the default one marked.`,
   ai-services model templates --runtime podman --show-profiles`,
 		Args: cobra.NoArgs,
 		PreRunE: func(cmd *cobra.Command, args []string) error {
-			if opts.runtime == "" {
-				return fmt.Errorf("required flag(s) \"runtime\" not set")
-			}
-
 			return cmdcommon.InitAndValidateRuntime(opts.runtime)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
