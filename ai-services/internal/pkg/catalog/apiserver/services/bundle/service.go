@@ -342,7 +342,10 @@ func (s *bundleService) ProcessBundle(ctx context.Context, file io.Reader, userI
 	}
 
 	// Step 4: extract archive to the permanent bundle directory.
-	destDir := bundleDirPath(catalogType, catalogID, version)
+	destDir, err := bundleDirPath(catalogType, catalogID, version)
+	if err != nil {
+		return nil, err
+	}
 	sizeBytes, err := extractAndMeasure(archiveBytes, destDir)
 	if err != nil {
 		_ = os.RemoveAll(destDir) // best-effort cleanup of any partially-extracted files
@@ -498,8 +501,14 @@ func (s *bundleService) ReplaceBundle(ctx context.Context, existing *BundleRespo
 // replaceBundleFiles performs the file-system and DB operations for ReplaceBundle
 // after the row has been moved to "processing". Called only by ReplaceBundle.
 func (s *bundleService) replaceBundleFiles(ctx context.Context, existingID uuid.UUID, existing *BundleResponse, catalogType, catalogID, version, name string, archiveBytes []byte) (*BundleResponse, error) {
-	oldDir := bundleDirPath(existing.CatalogType, existing.CatalogID, existing.Version)
-	newFinalDir := bundleDirPath(catalogType, catalogID, version)
+	oldDir, err := bundleDirPath(existing.CatalogType, existing.CatalogID, existing.Version)
+	if err != nil {
+		return nil, err
+	}
+	newFinalDir, err := bundleDirPath(catalogType, catalogID, version)
+	if err != nil {
+		return nil, err
+	}
 	stagingDir := newFinalDir + "-new"
 
 	// Step 5: extract to staging directory.
@@ -620,7 +629,10 @@ func (s *bundleService) DeleteBundle(ctx context.Context, existing *BundleRespon
 // deletes the DB row. Called only by DeleteBundle after the row is "deleting".
 func (s *bundleService) deleteBundleFiles(ctx context.Context, existingID uuid.UUID, existing *BundleResponse) error {
 	// Step 3: delete on-disk directory (best-effort — missing dir is not fatal).
-	dirPath := bundleDirPath(existing.CatalogType, existing.CatalogID, existing.Version)
+	dirPath, err := bundleDirPath(existing.CatalogType, existing.CatalogID, existing.Version)
+	if err != nil {
+		return err
+	}
 	if err := os.RemoveAll(dirPath); err != nil {
 		return fmt.Errorf("failed to remove bundle directory %q: %w", dirPath, err)
 	}
