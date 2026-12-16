@@ -36,7 +36,8 @@ import pytest
 
 JOB_ID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 _LLM_MODEL_DICT = {"llm_endpoint": "http://localhost:8002", "llm_model": "test-model"}
-_TOKEN_LIST = list(range(50))  # 50 fake tokens
+_TOKEN_LIST = list(range(50))  # 50 fake tokens for full document
+_CHUNK_TOKEN_LIST = list(range(20))  # 20 fake tokens per chunk
 
 
 def _make_db_job(metadata=None):
@@ -87,7 +88,7 @@ def _make_patches(tmp_path, mock_db_repo, chunks, query_side_effect=None):
     Return an ordered list of patch() objects that fully isolates
     process_summarization_job from all I/O.
 
-    The context window (_CHUNKED_MAX_MODEL_LEN=150) is deliberately smaller
+    The context window (_CHUNKED_MAX_MODEL_LEN=100) is deliberately smaller
     than input_tokens(50) + prompt_tokens(50) + max_output_tokens(100) = 200,
     which forces the CHUNKED strategy so chunk-processing code is exercised.
 
@@ -103,6 +104,11 @@ def _make_patches(tmp_path, mock_db_repo, chunks, query_side_effect=None):
         8  build_merge_messages    (local import → patch at source)
         9  query_vllm_summarize    (top-level import in app.py)
     """
+    def _mock_tokenize(text, *args, **kwargs):
+        if any(c == text for c in chunks):
+            return _CHUNK_TOKEN_LIST
+        return _TOKEN_LIST
+
     return [
         # 0 — results_dir points at tmp_path so open() has a real directory
         patch("summarize.app.settings",
@@ -112,7 +118,7 @@ def _make_patches(tmp_path, mock_db_repo, chunks, query_side_effect=None):
         # 2  — local import inside process_summarization_job
         patch("summarize.db.manager.db_repo", mock_db_repo),
         # 3  — top-level import: from common.llm_utils import tokenize_with_llm
-        patch("summarize.app.tokenize_with_llm", return_value=_TOKEN_LIST),
+        patch("summarize.app.tokenize_with_llm", side_effect=_mock_tokenize),
         # 4  — small context window → forces CHUNKED strategy
         patch("summarize.app.get_llm_max_model_len", return_value=_CHUNKED_MAX_MODEL_LEN),
         # 5  — small max_tokens (10) so merge pre-check passes: N*10+50+10 < 100
@@ -279,7 +285,7 @@ class TestChunkFailureHandling:
                 return len(_TOKEN_LIST)
 
             # (b) direct tokenize_with_llm(chunk, endpoint) call
-            return _TOKEN_LIST
+            return _CHUNK_TOKEN_LIST
 
         import summarize.app as app_module
 
