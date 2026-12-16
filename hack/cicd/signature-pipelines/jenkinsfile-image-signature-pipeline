@@ -16,6 +16,7 @@ import groovy.transform.Field
     'litellm',
     'postgres',
     'tools',
+    'vllm-rocm',
     'ai-services',
     'ai-services-mcp',
     'catalog-ui',
@@ -313,10 +314,9 @@ pipeline {
                 stage('Code Signing Agent') {
                     agent {
                         docker {
-                            reuseNode true
-                            image "${env.AGENT_REGISTRY}/taas-docker-public/jonk/agent-jnlp:latest"
-                            registryCredentialsId 'jfrog'
-                            registryUrl "https://${env.AGENT_REGISTRY}"
+                            label 'shared-x86-centos9'
+                            
+                            image "icr.io/taas-jenkins-public/jonk/agent-jnlp:latest"
                             args """
                             -e VERSION=${params.VERSION} \
                             -e CODE_SIGNING_PFX_FILE=${env.HOME_DIR}/certs/cert.pfx \
