@@ -1,7 +1,7 @@
 include ../hack/image-labels.mk
 REGISTRY ?= icr.io/ai-services-private
 IMAGE = ai-services
-TAG ?= v0.0.619
+TAG ?= v0.0.620
 CONTAINER_BUILDER ?= podman
 CREDS_ARG := $(if $(and $(REGISTRY_USER),$(REGISTRY_PASSWORD)),--creds="$(REGISTRY_USER):$(REGISTRY_PASSWORD)")
 
