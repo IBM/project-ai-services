@@ -31,7 +31,9 @@ def _make_settings(staging_dir, results_dir=None, max_model_len=8192):
     """Mock settings with controllable paths and model length."""
     s = MagicMock()
     s.summarize.staging_dir = staging_dir
-    s.summarize.results_dir = results_dir or Path("/tmp/results")
+    res_dir = results_dir or Path("/tmp/results")
+    res_dir.mkdir(parents=True, exist_ok=True)
+    s.summarize.results_dir = res_dir
     s.summarize.summarization_prompt_token_count = 200
     s.summarize.summarization_temperature = 0.3
     s.summarize.summarization_seed = None
