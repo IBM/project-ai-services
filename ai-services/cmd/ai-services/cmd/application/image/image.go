@@ -26,10 +26,6 @@ var ImageCmd = &cobra.Command{
 	Long:  ``,
 	Args:  cobra.MaximumNArgs(0),
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
-		if runtimeType == "" {
-			return fmt.Errorf("required flag(s) \"runtime\" not set")
-		}
-
 		return cmdcommon.InitAndValidateRuntime(runtimeType)
 	},
 	RunE: func(cmd *cobra.Command, args []string) error {
