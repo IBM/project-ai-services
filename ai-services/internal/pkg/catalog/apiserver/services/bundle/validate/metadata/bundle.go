@@ -5,6 +5,7 @@
 package bundlemetadata
 
 import (
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -17,6 +18,16 @@ import (
 
 // maxCertifiedByLen is the maximum number of characters allowed in certified_by.
 const maxCertifiedByLen = 64
+
+// The bundle id and version become part of an on-disk directory name
+// (<catalog_id>-<version>), so they are restricted to a single safe path element:
+// no path separators, no leading dot and no whitespace.
+var (
+	// idPattern allows letters, digits, '.', '_' and '-' (e.g. "db2_for_i", "llm--my-provider").
+	idPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+	// versionPattern additionally allows '+' for semver build metadata (e.g. "1.0.0+build.5").
+	versionPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$`)
+)
 
 // Catalog type constants shared across the bundle pipeline.
 const (
@@ -224,11 +235,17 @@ func validateCommonFields(id, typ, version, name, description string) error {
 	if id == "" {
 		return validators.Unprocessable("metadata.yaml: 'id' is required")
 	}
+	if !idPattern.MatchString(id) {
+		return validators.Unprocessable("metadata.yaml: 'id' %q is invalid (allowed: 1-64 letters, digits, '.', '_' or '-', starting with a letter or digit)", id)
+	}
 	if typ == "" {
 		return validators.Unprocessable("metadata.yaml: 'type' is required")
 	}
 	if version == "" {
 		return validators.Unprocessable("metadata.yaml: 'version' is required")
+	}
+	if !versionPattern.MatchString(version) {
+		return validators.Unprocessable("metadata.yaml: 'version' %q is invalid (allowed: 1-64 letters, digits, '.', '_', '+' or '-', starting with a letter or digit)", version)
 	}
 	if strings.TrimSpace(name) == "" {
 		return validators.Unprocessable("metadata.yaml: 'name' is required")

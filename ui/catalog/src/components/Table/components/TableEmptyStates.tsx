@@ -1,4 +1,5 @@
 import { NoDataEmptyState } from "@carbon/ibm-products";
+import { Layer } from "@carbon/react";
 
 interface TableEmptyStatesProps {
   /** Non-null means a fetch error occurred — show the error message. */
@@ -16,7 +17,7 @@ interface TableEmptyStatesProps {
   noDataTitle?: string;
   /** Override the default "no data" subtitle. */
   noDataSubtitle?: string;
-  /** Optional CSS class forwarded to the NoDataEmptyState root element. */
+  /** Optional CSS class forwarded to the Layer container wrapping the empty state. */
   className?: string;
 }
 
@@ -31,33 +32,36 @@ const TableEmptyStates = ({
 }: TableEmptyStatesProps) => {
   if (fetchError) {
     return (
-      <NoDataEmptyState
-        title={`Error loading ${entityName}s`}
-        subtitle={fetchError}
-        className={className}
-      />
+      <Layer withBackground className={className}>
+        <NoDataEmptyState
+          title={`Error loading ${entityName}s`}
+          subtitle={fetchError}
+        />
+      </Layer>
     );
   }
 
   if (noData) {
     return (
-      <NoDataEmptyState
-        title={noDataTitle ?? `Start by adding a ${entityName}`}
-        subtitle={
-          noDataSubtitle ?? `To deploy a new ${entityName}, click Deploy.`
-        }
-        className={className}
-      />
+      <Layer withBackground className={className}>
+        <NoDataEmptyState
+          title={noDataTitle ?? `Start by adding a ${entityName}`}
+          subtitle={
+            noDataSubtitle ?? `To deploy a new ${entityName}, click Deploy.`
+          }
+        />
+      </Layer>
     );
   }
 
   if (noSearchResults) {
     return (
-      <NoDataEmptyState
-        title="No data"
-        subtitle="Try adjusting your search or filter."
-        className={className}
-      />
+      <Layer withBackground className={className}>
+        <NoDataEmptyState
+          title="No data"
+          subtitle="Try adjusting your search or filter."
+        />
+      </Layer>
     );
   }
 

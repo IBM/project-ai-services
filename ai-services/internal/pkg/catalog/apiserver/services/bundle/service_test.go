@@ -1142,6 +1142,55 @@ func TestDeleteBundle_HappyPath(t *testing.T) {
 	assert.Equal(t, fixedID, deletedID)
 }
 
+// TestDeleteBundle_InvalidStoredIDKeepsRowAndFiles verifies that a stored row whose
+// catalog_id is not a single path element (e.g. stored before ids were validated) does
+// not remove the directory it resolves to and does not delete the DB row; the row is
+// marked failed instead.
+func TestDeleteBundle_InvalidStoredIDKeepsRowAndFiles(t *testing.T) {
+	fixedID := uuid.MustParse("550e8400-e29b-41d4-a716-446655440000")
+
+	otherDir := t.TempDir()
+
+	// With version "x", the traversal below resolves to <otherDir>-x, so that is the
+	// directory that must survive.
+	victimDir := otherDir + "-x"
+	require.NoError(t, os.MkdirAll(victimDir, 0o750))
+	t.Cleanup(func() { _ = os.RemoveAll(victimDir) })
+	victimFile := filepath.Join(victimDir, "keep.txt")
+	require.NoError(t, os.WriteFile(victimFile, []byte("keep"), 0o600))
+
+	// <bundleStorageRoot>/services/<id>-<version> with enough ".." to resolve to victimDir.
+	invalidID := "../../.." + otherDir
+
+	var deleted, markedFailed bool
+	repo := &mockBundleRepo{
+		update: func(_ context.Context, _ uuid.UUID, upd models.BundleUpdate) error {
+			if upd.Status != nil && *upd.Status == models.BundleStatusFailed {
+				markedFailed = true
+			}
+			return nil
+		},
+		delete: func(_ context.Context, _ uuid.UUID) error {
+			deleted = true
+			return nil
+		},
+	}
+	noSvcRepo, noCompRepo := noRunningInstances()
+	svc := NewBundleService(repo, noSvcRepo, noCompRepo, nil)
+
+	resp := existingBundleResponse()
+	resp.ID = fixedID.String()
+	resp.CatalogID = invalidID
+	resp.Version = "x"
+
+	err := svc.DeleteBundle(context.Background(), resp)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "invalid bundle location")
+	assert.False(t, deleted, "DB row must not be deleted when the on-disk path is rejected")
+	assert.True(t, markedFailed, "row must be marked failed")
+	assert.FileExists(t, victimFile, "directory outside the bundle storage must be left untouched")
+}
+
 // TestDeleteBundle_InvalidExistingID verifies that an unparseable ID returns an error
 // before any repo call is made.
 func TestDeleteBundle_InvalidExistingID(t *testing.T) {
