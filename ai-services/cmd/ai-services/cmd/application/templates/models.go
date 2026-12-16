@@ -30,10 +30,6 @@ Use them with the --model and --params flags of "application create".`,
   # Display models for an architecture
   ai-services application templates models --template rag --runtime podman`,
 		PreRunE: func(cmd *cobra.Command, args []string) error {
-			if runtimeType == "" {
-				return fmt.Errorf("required flag(s) \"runtime\" not set")
-			}
-
 			return cmdcommon.InitAndValidateRuntime(runtimeType)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -80,7 +76,10 @@ func displayServiceModels(ctx context.Context, source catalogClient.CatalogSourc
 
 	logger.Infof("Models for '%s':", serviceID)
 
-	displayDeployOptionsModels(ctx, source, deployOpts, nil)
+	count := displayDeployOptionsModels(ctx, source, deployOpts, nil)
+	if count == 0 {
+		logger.Infoln("  No models required")
+	}
 
 	return nil
 }
@@ -97,6 +96,7 @@ func displayArchitectureModels(ctx context.Context, source catalogClient.Catalog
 	// Track displayed component types to avoid duplicates across services
 	displayedComponents := make(map[string]bool)
 
+	count := 0
 	// Log a warning if a service fails so the user knows output may be incomplete.
 	for _, svcRef := range arch.Services {
 		deployOpts, err := source.GetServiceDeployOptions(ctx, svcRef.ID, currentRuntime())
@@ -105,7 +105,11 @@ func displayArchitectureModels(ctx context.Context, source catalogClient.Catalog
 
 			continue
 		}
-		displayDeployOptionsModels(ctx, source, deployOpts, displayedComponents)
+		count += displayDeployOptionsModels(ctx, source, deployOpts, displayedComponents)
+	}
+
+	if count == 0 {
+		logger.Infoln("  No models required")
 	}
 
 	return nil
@@ -113,12 +117,17 @@ func displayArchitectureModels(ctx context.Context, source catalogClient.Catalog
 
 // displayDeployOptionsModels displays the model section of each model component type of the deploy options.
 // If displayedComponents map is provided, it tracks and skips component types already displayed.
-func displayDeployOptionsModels(ctx context.Context, source catalogClient.CatalogSource, deployOpts *catalogTypes.DeployOptionsService, displayedComponents map[string]bool) {
+func displayDeployOptionsModels(ctx context.Context, source catalogClient.CatalogSource, deployOpts *catalogTypes.DeployOptionsService, displayedComponents map[string]bool) int {
+	count := 0
+
 	for _, comp := range deployOpts.Components {
 		if comp.Category == catalogConstants.ComponentCategoryModels {
 			displayModelComponent(ctx, source, deployOpts.ID, comp, displayedComponents)
+			count++
 		}
 	}
+
+	return count
 }
 
 // displayModelComponent displays a model component type: what the service recommends for each of its

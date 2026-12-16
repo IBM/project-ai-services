@@ -36,10 +36,6 @@ func NewParametersCmd() *cobra.Command {
   # Display parameters for an architecture
   ai-services application templates parameters --template rag --runtime podman`,
 		PreRunE: func(cmd *cobra.Command, args []string) error {
-			if runtimeType == "" {
-				return fmt.Errorf("required flag(s) \"runtime\" not set")
-			}
-
 			return cmdcommon.InitAndValidateRuntime(runtimeType)
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -86,7 +82,10 @@ func displayServiceParameters(ctx context.Context, source catalogClient.CatalogS
 
 	logger.Infof("Supported Parameters for '%s':", serviceID)
 
-	displayDeployOptionsParameters(ctx, source, deployOpts, nil)
+	count := displayDeployOptionsParameters(ctx, source, deployOpts, nil)
+	if count == 0 {
+		logger.Infoln("  No configurable parameters")
+	}
 
 	return nil
 }
@@ -103,6 +102,7 @@ func displayArchitectureParameters(ctx context.Context, source catalogClient.Cat
 	// Track displayed components to avoid duplicates across services
 	displayedComponents := make(map[string]bool)
 
+	count := 0
 	// Display parameters for each service in the architecture.
 	// Log a warning if a service fails so the user knows output may be incomplete.
 	for _, svcRef := range arch.Services {
@@ -112,7 +112,11 @@ func displayArchitectureParameters(ctx context.Context, source catalogClient.Cat
 
 			continue
 		}
-		displayDeployOptionsParameters(ctx, source, deployOpts, displayedComponents)
+		count += displayDeployOptionsParameters(ctx, source, deployOpts, displayedComponents)
+	}
+
+	if count == 0 {
+		logger.Infoln("  No configurable parameters")
 	}
 
 	return nil
@@ -120,11 +124,13 @@ func displayArchitectureParameters(ctx context.Context, source catalogClient.Cat
 
 // displayDeployOptionsParameters displays service and component parameters from deploy options.
 // If displayedComponents map is provided, it tracks and skips duplicate component providers.
-func displayDeployOptionsParameters(ctx context.Context, source catalogClient.CatalogSource, deployOpts *catalogTypes.DeployOptionsService, displayedComponents map[string]bool) {
+func displayDeployOptionsParameters(ctx context.Context, source catalogClient.CatalogSource, deployOpts *catalogTypes.DeployOptionsService, displayedComponents map[string]bool) int {
+	count := 0
+
 	// Display the service's own parameters
 	schema, err := source.GetServiceParams(ctx, deployOpts.ID, currentRuntime())
 	if err == nil && schema != nil {
-		displaySchemaParameters(schema, deployOpts.ID)
+		count += displaySchemaParameters(schema, deployOpts.ID)
 	}
 
 	// Display parameters for each component provider
@@ -142,25 +148,29 @@ func displayDeployOptionsParameters(ctx context.Context, source catalogClient.Ca
 
 			schema, err := source.GetComponentProviderParams(ctx, comp.Type, provider.ID, currentRuntime())
 			if err == nil && schema != nil {
-				displaySchemaParameters(schema, componentKey)
+				count += displaySchemaParameters(schema, componentKey)
 			}
 		}
 	}
+
+	return count
 }
 
 // displaySchemaParameters displays parameters from a schema with the given prefix.
-func displaySchemaParameters(schema map[string]any, prefix string) {
+func displaySchemaParameters(schema map[string]any, prefix string) int {
 	properties, ok := schema["properties"].(map[string]any)
 	if !ok || len(properties) == 0 {
-		return
+		return 0
 	}
 
-	displayPropertiesRecursive(properties, prefix)
+	return displayPropertiesRecursive(properties, prefix)
 }
 
 // displayPropertiesRecursive recursively displays properties, handling nested objects.
 // It skips fields marked with "x-ui-only": true (UI-only fields with no CLI meaning).
-func displayPropertiesRecursive(properties map[string]any, prefix string) {
+func displayPropertiesRecursive(properties map[string]any, prefix string) int {
+	count := 0
+
 	for paramName, propValue := range properties {
 		prop, ok := propValue.(map[string]any)
 		if !ok {
@@ -178,7 +188,7 @@ func displayPropertiesRecursive(properties map[string]any, prefix string) {
 		// If this is an object type with nested properties, recurse into it
 		if propType == "object" {
 			if nestedProps, ok := prop["properties"].(map[string]any); ok {
-				displayPropertiesRecursive(nestedProps, fmt.Sprintf("%s.%s", prefix, paramName))
+				count += displayPropertiesRecursive(nestedProps, fmt.Sprintf("%s.%s", prefix, paramName))
 
 				continue
 			}
@@ -190,7 +200,10 @@ func displayPropertiesRecursive(properties map[string]any, prefix string) {
 		} else {
 			logger.Infof("  %s.%s: %s", prefix, paramName, description)
 		}
+		count++
 	}
+
+	return count
 }
 
 // cleanDescription normalises a JSON schema description for CLI display:
