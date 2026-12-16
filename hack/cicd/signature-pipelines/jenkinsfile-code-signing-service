@@ -13,7 +13,6 @@ pipeline {
         PUBLIC_ARTIFACTS_DIR = "${WORKSPACE}/public-artifacts"
         DOCKER_AGENT_PUBLIC_ARTIFACTS_DIR = '/home/jenkins/public-artifacts'
         PFX_CREDS = credentials('pfx-credentials')
-        REGISTRY = 'docker-na.artifactory.swg-devops.com'
         AI_SERVICES_REPO_URL = 'https://github.com/IBM/project-ai-services.git'
         REPO_DIR = 'project-ai-services'
         GARASIGN_CLIENT = '/opt/Garantir/bin/garasign'
@@ -43,9 +42,7 @@ pipeline {
                 docker {
                     label 'shared-x86-centos9'
 
-                    image "${env.REGISTRY}/taas-docker-public/jonk/agent-jnlp:latest"
-                    registryCredentialsId 'jfrog'
-                    registryUrl "https://${env.REGISTRY}"
+                    image "icr.io/taas-jenkins-public/jonk/agent-jnlp:latest"
                     args """
                     -e VERSION=${params.VERSION} \
                     -e CODE_SIGNING_PFX_FILE=${env.HOME_DIR}/certs/cert.pfx \
@@ -170,20 +167,6 @@ def setupCerts() {
     echo "Credentials prepared successfully"
 }
 
-def loginToRegistry() {
-    echo "Logging in to ${env.REGISTRY}..."
-    
-    withCredentials([usernamePassword(
-        credentialsId: 'jfrog',
-        usernameVariable: 'USERNAME',
-        passwordVariable: 'PASSWORD'
-    )]) {
-        sh 'echo ${PASSWORD} | docker login ${REGISTRY} -u ${USERNAME} --password-stdin'
-    }
-    
-    echo "Registry login successful"
-}
-
 def initializeGaraClient() {
     echo "Initializing Garasign client..."
     
@@ -306,12 +289,12 @@ def uploadArtifacts() {
     
     sh "ls -lrt ${env.PUBLIC_ARTIFACTS_DIR}"
     
-    // Bundle all public artifacts into a single tarball and archive only that file
-    def tarballName = "release-${params.VERSION}-artifacts.tar.gz"
-    sh "tar -czf ${tarballName} -C ${env.PUBLIC_ARTIFACTS_DIR} ."
+    // Bundle all public artifacts into a single zip file and archive only that file
+    def zipName = "release-${params.VERSION}-artifacts.zip"
+    sh "cd ${env.PUBLIC_ARTIFACTS_DIR} && zip -r ${env.WORKSPACE}/${zipName} ."
     
     archiveArtifacts(
-        artifacts: tarballName,
+        artifacts: zipName,
         fingerprint: true,
         allowEmptyArchive: false
     )
