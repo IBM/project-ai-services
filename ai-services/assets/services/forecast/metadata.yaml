@@ -80,11 +80,11 @@ about:
       - title: "per deployment"
         values:
           - title: "Compute"
-            value: "to be provided by DEV"
+            value: "24 CPU cores"
           - title: "Memory"
-            value: "to be provided by DEV"
+            value: "18.00 GB"
           - title: "Storage"
-            value: "to be provided by DEV"
+            value: "18.00 GB"
 
   - title: "Assets"
     sections:
