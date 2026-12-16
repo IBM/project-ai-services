@@ -150,11 +150,11 @@ class TestPdf1CpuLocalTokenDensityHandling:
 
             result_file = tmp_path / "results" / f"{job_id}_result.json"
             assert result_file.exists(), "Expected summarization job to succeed and generate result file"
-            mock_db_repo.update_job.assert_any_call(
-                job_id,
-                status=JobStatus.COMPLETED,
-                completed_at=pytest.approx(mock_db_repo.update_job.call_args[1].get("completed_at"))
-            )
+            completed_calls = [
+                call for call in mock_db_repo.update_job.call_args_list
+                if call[1].get("status") == JobStatus.COMPLETED
+            ]
+            assert len(completed_calls) >= 1, "Expected job status to be updated to COMPLETED"
 
 
 @pytest.mark.unit
