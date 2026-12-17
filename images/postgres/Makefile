@@ -2,7 +2,7 @@ include ../../hack/image-labels.mk
 CONTAINERFILE = Dockerfile
 REGISTRY?=icr.io/ai-services-private
 IMAGE=postgres
-TAG?=18-9
+TAG?=18-10
 CREDS_ARG := $(if $(and $(REGISTRY_USER),$(REGISTRY_PASSWORD)),--creds="$(REGISTRY_USER):$(REGISTRY_PASSWORD)")
 
 # Image references
