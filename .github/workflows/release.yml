@@ -29,7 +29,8 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v7
         with:
-          go-version: '1.26'
+          go-version-file: '${{ matrix.service }}/go.mod'
+          check-latest: false
 
       - run: go version
 
