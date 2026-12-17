@@ -18,17 +18,17 @@ redact:
 
 # Images, from Elinar's registry: ppc64le, no login needed, each signed by Elinar.
 images:
-  postgres: "redact-distrib.elinar.com/byos/postgres:18.7-2@sha256:6bd4c331205178cfcda866fec3eeee1efa7ba827c8efb94ec2d69e78a9a66d5b"
-  keycloak: "redact-distrib.elinar.com/byos/keycloak:26.8-3-1@sha256:e4abb83626e2abb062feaccf2136047385c8c52c770a10c32e2a7bfed05f4410"
-  nginx: "redact-distrib.elinar.com/byos/nginx:1.30.8-1@sha256:7343cd255e881cde351cc8c75948c074898e731f5127f8f0a3cef4dcd902cae4"
-  redact: "redact-distrib.elinar.com/byos/redact_app:1.10-043-2@sha256:b50b02769aaa8e8fb059a1de850012b3407f4779fb8c843d97b919806e0d26f6"
-  authService: "redact-distrib.elinar.com/byos/auth-service:1.2-003-1@sha256:6a1a2d92794584b9ac2695a7ea5236c878bbe4d8c051311344baa1e6c8cbd60c"
-  ocr: "redact-distrib.elinar.com/byos/ocrservice:1.1-027@sha256:fc133cff53ae05a0a07f8f79b4adc55785a05ed58cb2469d6843d43a83fb98d9"
-  layoutcreator: "redact-distrib.elinar.com/byos/layoutcreator:1.2-026@sha256:909b992b5260ff2a959ed81a92c27c8eb17aa1721ca6a4835309fe59b69f7a1a"
-  gotenberg: "redact-distrib.elinar.com/byos/gotenberg:9.12.0@sha256:50e1d0ed8b2180cba1b62ddf4e9c6e39021384fb9d99f984e5b69571725ef539"
-  miner: "redact-distrib.elinar.com/byos/privacy-miner:2.1-475-1@sha256:8b6a42089ff69e2dd9b56424a4d016e5a09aaa7a7f76595b7703ebaae858fe59"
-  minerConfig: "redact-distrib.elinar.com/byos/miner-redact-config:1.1-001@sha256:bc98a74b3926b600b7f3602b287263a51d6647e33a02d00e9ffdd307a243cc71"
-  extractPrivacy: "redact-distrib.elinar.com/byos/extract-ai-privacy:1.1-000-1@sha256:f29b4b06e2bb53c669109d76c67d473725cfe95ce98bf94560767c5902d61804"
+  postgres: "redact-distrib.elinar.com/byos/postgres:18.7-4@sha256:090af866c724078ae688a22434f04c2cac7e413369eeb96564e8ab292ef202b3"
+  keycloak: "redact-distrib.elinar.com/byos/keycloak:26.8.3-1@sha256:595c269fe5f4e17a8397f961f419e99a32017d4e10481eba65842ac9675ff79b"
+  nginx: "redact-distrib.elinar.com/byos/nginx:1.30.9-1@sha256:17c6695a3575e752db7db2452af67700a25a1b179d5b4e7a7a7a963a6f46f522"
+  redact: "redact-distrib.elinar.com/byos/redact_app:1.10-043-4@sha256:b9bffd2a43bde92af47dfb50de8ac4d8b436dfc22fa8c8852209039489915365"
+  authService: "redact-distrib.elinar.com/byos/auth-service:1.2-003-3@sha256:c160ebd410492102ff54dab80eb5727a5570785b2a0d69aeabd262095e008df8"
+  ocr: "redact-distrib.elinar.com/byos/ocrservice:1.1-027-1@sha256:b0b8ab264c018128ba7ac5437ec1a1d66de0700a76c987436d10e00185ca18c0"
+  layoutcreator: "redact-distrib.elinar.com/byos/layoutcreator:1.2-027@sha256:1053b6f2f50f73da156d3da90c5a9e9bb5730f29885769911390ff7c2d52258b"
+  gotenberg: "redact-distrib.elinar.com/byos/gotenberg:9.15.0-2@sha256:70e0d5add8485126af373ac210b8a36c9dd62ec7f5f86214ebdfe201727bd79c"
+  miner: "redact-distrib.elinar.com/byos/privacy-miner:2.1-475-2@sha256:5ec0ecb6dec6b11cf93e56b5e6a3c36f6fa8eb0e7d8c9c8bb3c7bc569dbaf98e"
+  minerConfig: "redact-distrib.elinar.com/byos/miner-redact-config:1.1-003@sha256:c8a4275621baa0413ba039d7f53e0103bd6bdb42930d46163a34538e5db7f520"
+  extractPrivacy: "redact-distrib.elinar.com/byos/extract-ai-privacy:1.1-000-3@sha256:53a788e10955952c87bfb08b5bb12fc1999cb947ce2940fe8ef22b0874ffa5ac"
 
 postgres:
   appUser: "gdprai"
