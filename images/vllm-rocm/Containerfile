@@ -31,15 +31,21 @@ RUN rpm -ivh https://dl.fedoraproject.org/pub/epel/epel-release-latest-10.noarch
         libomp \
         libatomic \
     && microdnf clean all \
-    && rpm -e epel-release
+    && rpm -e epel-release \
+    && rpm -e --nodeps python3-setuptools python3-wheel 2>/dev/null || true
 
 # Prepend venv so bare `python`/`pip` resolve to the venv.
 ENV VIRTUAL_ENV=/opt/vllm \
     PATH="/opt/vllm/bin:$PATH" \
     PYTHONUNBUFFERED=1
 
+# Upgrade seed packages in the same layer as venv creation so no intermediate
+# layer contains the vulnerable versions.
 RUN python${PYTHON_VERSION} -m venv ${VIRTUAL_ENV} \
-    && pip install --no-cache-dir --upgrade pip
+    && pip install --no-cache-dir --upgrade pip \
+        "setuptools>=84.1.0" \
+        "wheel>=0.46.2" \
+        "jaraco.context>=6.1.0"
 
 # --- rocm-installer: ROCm from IBM Power Tools repo ------------------
 # The repo file is removed after install.
@@ -57,19 +63,40 @@ RUN rpm --import "${ROCM_GPG_URL}" \
         rocm-complete \
         gcc-toolset-15 \
     && microdnf clean all \
-    && rm -f /etc/yum.repos.d/rocm-ppc64le.repo
+    && rm -f /etc/yum.repos.d/rocm-ppc64le.repo \
+    && rpm -e --nodeps python3-pip-wheel python3-setuptools python3-wheel 2>/dev/null || true
 
 # --- wheel-installer: vLLM + Triton wheels ---------------------------
 FROM rocm-installer AS wheel-installer
+
+# gcc-toolset-15 is installed by rocm-installer but not on PATH by default.
+# Expose it so that any pip dependency built from source (e.g. xgrammar) can
+# find g++ via the CXX / CC environment variables that CMake checks.
+ENV PATH="/opt/rh/gcc-toolset-15/root/usr/bin:$PATH" \
+    CC=/opt/rh/gcc-toolset-15/root/usr/bin/gcc \
+    CXX=/opt/rh/gcc-toolset-15/root/usr/bin/g++
 
 ARG PYTHON_VERSION
 ARG VLLM_VERSION
 ARG ROCM_VERSION
 ARG TRITON_VERSION
+ARG TILELANG_VERSION
+
+# Pre-install tilelang from the IBM index so pip uses the pre-built ppc64le
+# wheel and never tries to build it from source (the source build stamps the
+# version as '0.1.10+cuda.git...' which then fails vLLM's ==0.1.10 pin).
+RUN pip install --no-cache-dir \
+        "tilelang==${TILELANG_VERSION}" \
+        --prefer-binary \
+        --extra-index-url https://wheels.developerfirst.ibm.com/ppc64le/rocm/+simple/ \
+        --extra-index-url https://wheels.developerfirst.ibm.com/ppc64le/linux/+simple/ \
+        --verbose
 
 RUN pip install --no-cache-dir \
         "vllm==${VLLM_VERSION}+rocm${ROCM_VERSION}" \
         "triton==${TRITON_VERSION}" \
+        "msgpack>=1.2.3" \
+        "jaraco.context>=6.1.0" \
         --prefer-binary \
         --extra-index-url https://wheels.developerfirst.ibm.com/ppc64le/rocm/+simple/ \
         --extra-index-url https://wheels.developerfirst.ibm.com/ppc64le/linux/+simple/ \

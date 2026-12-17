@@ -194,7 +194,12 @@
     "gettext": "GPL-3.0-or-later AND LGPL-2.0-or-later AND GFDL-1.3-or-later",
     "glibc-langpack-en": "LGPL-2.0-or-later AND LGPL-2.0-or-later WITH exceptions AND GPL-2.0-or-later AND GPL-2.0-or-later WITH exceptions AND BSD-3-Clause AND Inner-Net AND ISC AND Public-Domain AND GFDL-1.3-or-later",
     "glibc-locale-source": "LGPL-2.0-or-later AND LGPL-2.0-or-later WITH exceptions AND GPL-2.0-or-later AND GPL-2.0-or-later WITH exceptions AND BSD-3-Clause AND Inner-Net AND ISC AND Public-Domain AND GFDL-1.3-or-later",
-    "groff-base": "GPL-3.0-or-later AND GFDL-1.3-or-later AND BSD-3-Clause AND MIT",
+    "groff-base": [
+      "GPL-3.0-or-later AND GFDL-1.3-or-later AND BSD-3-Clause AND MIT",
+      "GPL-3.0-or-later AND GFDL-1.3-or-later AND BSD-4-Clause-UC AND MIT AND X11 AND LicenseRef-Fedora-Public-Domain"
+    ],
+    "redhat-mono-vf-fonts": "OFL-1.1-RFN AND CC-BY-SA-4.0",
+    "redhat-text-vf-fonts": "OFL-1.1-RFN AND CC-BY-SA-4.0",
     "hostname": "GPL-2.0-or-later",
     "jbigkit-libs": "GPL-2.0-or-later",
     "less": "GPL-3.0-or-later OR BSD-3-Clause",

@@ -25,3 +25,9 @@ CVE-2026-33997
 # CVE-2026-41568 - Docker CP Mountpoint Race (HIGH)
 # Vulnerable: docker cp mountpoint creation | We don't use docker cp command
 CVE-2026-41568
+
+# False positive from pip's bundled SBOM (pip/_vendor/bom.cdx.json lists
+# setuptools@70.3.0). Runtime has setuptools 84.2.1, jaraco.context 6.1.0,
+# and wheel 0.46.3, and layer diff has no 70.3.0 metadata.
+# Revisit by moving to .trivyignore.yaml with an expiry date.
+CVE-2025-47273
