@@ -46,6 +46,10 @@ func ValidatePort(port int, name string) error {
 // that only read catalog/template data and can run on any platform
 // (e.g. application model, image, templates).
 func InitAndValidateRuntime(runtimeType string) error {
+	if runtimeType == "" {
+		return fmt.Errorf("required flag(s) \"runtime\" not set")
+	}
+
 	rt := types.RuntimeType(runtimeType)
 	if !rt.Valid() {
 		return fmt.Errorf("invalid runtime type: %s (must be 'podman' or 'openshift'). Please specify runtime using --runtime flag", runtimeType)
