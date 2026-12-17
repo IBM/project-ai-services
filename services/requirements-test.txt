@@ -49,7 +49,7 @@ cryptography>=42.0.0
 
 # Db2 for i data loader (required by forecast)
 mapepire-python==2.0.0
-pyarrow>=14.0.0
+pyarrow>=26.0.1
 
 # Training worker (required by forecast). Keep in step with forecast/requirements.txt, except for
 # CatBoost: the ppc64le wheels (1.2.6 and 1.2.7) need numpy<2.0, and this file pins numpy 2.x for
@@ -59,7 +59,7 @@ pandas>=2.0.0
 scipy>=1.11.0
 scikit-learn>=1.3.0
 lightgbm>=4.0.0
-autogluon.tabular[lightgbm]>=1.1.0
+autogluon.tabular[lightgbm]>=1.6.4
 onnx>=1.16.0
 onnxmltools>=1.12.0
 onnxruntime>=1.18.0
