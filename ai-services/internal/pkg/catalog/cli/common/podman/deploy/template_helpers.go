@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/cli/common/podman/caddy"
 	catalogconstants "github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
@@ -40,19 +41,32 @@ func processPodTemplates(tp templates.Template, argParams map[string]string,
 	return nil
 }
 
-// collectSecretNames collects all secret names from templates.
-func collectSecretNames(tp templates.Template, argParams map[string]string) ([]string, error) {
-	var secretNames []string
+// collectResourceNames collects the names of all resources (pods and secrets) rendered by the
+// templates, and separately the secret names to look up. Optional templates that render empty
+// (e.g. the cert secret without SSL content) have no name and are not part of the expected resources.
+// The optional cert secret is still added to the secret names, so it is reported when it exists.
+func collectResourceNames(tp templates.Template, argParams map[string]string) (secretNames, allNames []string, err error) {
+	err = processPodTemplates(tp, argParams, func(podSpec *models.PodSpec) error {
+		if podSpec.Name == "" {
+			return nil
+		}
 
-	err := processPodTemplates(tp, argParams, func(podSpec *models.PodSpec) error {
+		allNames = append(allNames, podSpec.Name)
 		if podSpec.Kind == kindSecret {
 			secretNames = append(secretNames, podSpec.Name)
 		}
 
 		return nil
 	})
+	if err != nil {
+		return nil, nil, err
+	}
 
-	return secretNames, err
+	if !slices.Contains(secretNames, catalogconstants.CatalogCertSecretName) {
+		secretNames = append(secretNames, catalogconstants.CatalogCertSecretName)
+	}
+
+	return secretNames, allNames, nil
 }
 
 // extractAllRoutesFromTemplates extracts routes annotations from all templates that have them.
