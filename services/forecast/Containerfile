@@ -7,18 +7,20 @@
 # to wheels.developerfirst.ibm.com, then drop this stage.
 FROM registry.access.redhat.com/ubi9/ubi:9.9 AS catboost-builder
 
-# Clang 16 is the compiler in CatBoost 1.2.8's own build environment (build/docker/ubuntu_22.04.dockerfile).
-# UBI 9.9 defaults to clang 22, which Conan 2.4.1 (pinned by CatBoost) does not know and which needs more
-# patches. clang, llvm and lld must be pinned together, otherwise yum cannot resolve the libLLVM versions.
-RUN yum install -y --setopt=tsflags=nodocs gcc gcc-c++ clang-16.0.6 llvm-16.0.6 lld-16.0.6 make git perl-core python3.12-devel python3.12-pip && \
+# Only the UBI repositories are used, as they are the only ones available without a subscription (in CI). They
+# ship clang 22 in UBI 9.9; older versions, such as the clang 16 that CatBoost's own build environment uses,
+# are only in the RHEL repositories.
+RUN yum install -y --disablerepo='*' --enablerepo='ubi-9-*' --setopt=tsflags=nodocs gcc gcc-c++ clang lld make git perl-core python3.12-devel python3.12-pip && \
     yum clean all && rm -rf /var/cache/yum
 
 # CatBoost's setup.py needs these at build time (cmake, ninja and conan drive the native build).
+# Conan is 2.27.0: the CatBoost 1.2.8 build instructions ask for Conan 2.4.1 or newer, and 2.27 is the first
+# release whose settings know the clang 22 that UBI 9.9 ships (2.4.1 only knows clang up to 18).
 # setuptools is held below 81: setup.py reads Distribution.dry_run, which setuptools 81 removed.
 # CMake must be below 4.0 (CatBoost's build environment requirement is >= 3.24, < 4.0); CMake 4 also rejects
 # the cmake_minimum_required < 3.5 of the older Conan Center recipes (bzip2, ...) built from source here.
 RUN python3.12 -m pip install --upgrade pip "setuptools<81" wheel && \
-    python3.12 -m pip install "cmake>=3.24,<4" ninja "conan~=2.4.1" "cython~=3.0.10" numpy==2.4.4 \
+    python3.12 -m pip install "cmake>=3.24,<4" ninja "conan==2.27.0" "cython~=3.0.10" numpy==2.4.4 \
         --extra-index-url https://wheels.developerfirst.ibm.com/ppc64le/linux \
         --prefer-binary
 
@@ -59,7 +61,7 @@ RUN CATBOOST_VERSION="$(sed -n 's/^catboost==\([0-9][0-9.]*\).*/\1/p' /tmp/requi
     PYTAG="$(python3.12 -c 'import sys; print(f"{sys.version_info.major}{sys.version_info.minor}")')" && \
     mkdir -p "build/temp.linux-$(uname -m)-cpython-${PYTAG}/bin" && \
     ln -s /usr/local/bin/ragel "build/temp.linux-$(uname -m)-cpython-${PYTAG}/bin/ragel" && \
-    # Conan needs a default profile; it detects clang 16 from CC/CXX.
+    # Conan needs a default profile.
     conan profile detect --force && \
     python3.12 setup.py bdist_wheel --no-widget --dist-dir /wheels
 
