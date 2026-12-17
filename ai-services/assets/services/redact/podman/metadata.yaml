@@ -1,6 +1,6 @@
 # Podman runtime metadata. The version must equal the root metadata.yaml's.
 name: elinar-redact
-version: "1.0.2"
+version: "1.0.3"
 
 # Layers run in order, and the deployer waits for each container's liveness probe before the next
 # template. List every template: without this list the order is random.

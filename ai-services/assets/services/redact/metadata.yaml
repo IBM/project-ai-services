@@ -1,6 +1,6 @@
 # Catalog entry of Redact in IBM AI services. The version must equal podman/metadata.yaml's.
 id: elinar-redact
-version: "1.0.2"
+version: "1.0.3"
 name: "Elinar Redact"
 description: "Finds personal and sensitive data in documents with AI and lets reviewers check and redact it. Runs entirely on your own IBM Power servers, so documents never leave your environment."
 type: service
@@ -17,7 +17,7 @@ about:
   - title: "Service details"
     sections:
       - title: "Version"
-        value: "1.0.2"
+        value: "1.0.3"
       - title: "Redact"
         value: "1.10-043"
       - title: "AI model"
@@ -56,7 +56,7 @@ about:
           - "The first deploy downloads about 7 GB of images, which take about 11 GB on disk. The platform stops any single image pull after 10 minutes, so on a slow link pull the images on the host beforehand."
       - title: "Usage metering"
         values:
-          - "Redact reports usage to Elinar every 5 minutes: page and word counts per action, with internal ids, times and the user group's e-mail domain (for example example.com) and the deployment's address. No document content, file names, names or e-mail addresses are sent."
+          - "Redact reports usage to Elinar every 5 minutes, as the terms and conditions describe: page and word counts per action, with internal ids, times and the user group's e-mail domain (for example example.com) and the deployment's address. No document content, file names, names or e-mail addresses are sent."
           - "Allow outbound HTTPS from the host to mothership.elinar.com, directly or through a proxy given in the form. The host clock must be correct to within 5 minutes."
           - "Redact keeps working if the report cannot be sent, and sends what it kept once it can."
           - "Reporting of the license counts (pages processed, users, servers and CPUs) cannot be disabled, and tampering with usage reporting lets Elinar terminate the license (terms 6.4 and 16.2: https://redact-distrib.elinar.com/terms/elinar-redact-terms-and-conditions.pdf)."
