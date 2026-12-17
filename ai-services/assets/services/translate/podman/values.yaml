@@ -5,13 +5,13 @@ translate:
   database: "translate_metadata"
 
 postgres:
-  image: icr.io/ai-services-cicd/postgres:18-9
+  image: icr.io/ai-services-cicd/postgres:18-10
   username: "postgres"
   # @generate:password
   password: ""
 
 mcp:
-  image: icr.io/ai-services-cicd/ai-services-mcp:v0.0.12
+  image: icr.io/ai-services-cicd/ai-services-mcp:v0.0.13
   port: "9001"
 
 # The catalog addresses come from the shared "catalog-auth" secret created at deploy time.

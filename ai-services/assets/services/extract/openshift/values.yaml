@@ -11,14 +11,14 @@ extract:
       memory: "1Gi"
 
 postgres:
-  image: icr.io/ai-services-cicd/postgres:18-9
+  image: icr.io/ai-services-cicd/postgres:18-10
   storage: 5Gi
   # @generate:password
   password: ""
 
 mcp:
   enabled: true
-  image: icr.io/ai-services-cicd/ai-services-mcp:v0.0.12
+  image: icr.io/ai-services-cicd/ai-services-mcp:v0.0.13
   port: 9501
   routeTimeout: 5m
   resources:

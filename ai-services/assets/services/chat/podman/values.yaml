@@ -11,7 +11,7 @@ backend:
     numChunksPostReranker: 3
     rerank: true
 mcp:
-  image: icr.io/ai-services-cicd/ai-services-mcp:v0.0.12
+  image: icr.io/ai-services-cicd/ai-services-mcp:v0.0.13
   port: "5001"
 
 # Inbound auth: chat verifies catalog tokens whose audience is authAudience. The catalog addresses
