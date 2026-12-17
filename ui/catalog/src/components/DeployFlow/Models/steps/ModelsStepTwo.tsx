@@ -38,8 +38,8 @@ import type { ModelConfig } from "../types";
 import sharedStyles from "../../Shared/DeployFlow.shared.module.scss";
 import styles from "../ModelsDeployFlow.module.scss";
 
-// TODO: Replace with the real sizing reference URL once it is available
-const SIZING_REFERENCE_URL = "https://example.com/sizing-reference";
+const SIZING_REFERENCE_URL =
+  "https://www.ibm.com/docs/en/aiservices/2026.12.0?topic=launchpad-model-management";
 
 interface ModelsStepTwoProps {
   title: string;
