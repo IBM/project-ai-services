@@ -83,7 +83,7 @@ func (d *DeployContext) PrepareValues(argParams map[string]string) error {
 
 // CheckStatus checks if the catalog is already deployed.
 func (d *DeployContext) CheckStatus(ctx context.Context) (bool, []string, error) {
-	catalogSecrets, err := collectSecretNames(d.TemplateProvider, d.argParams)
+	catalogSecrets, expectedResources, err := collectResourceNames(d.TemplateProvider, d.argParams)
 	if err != nil {
 		return false, nil, err
 	}
@@ -93,22 +93,16 @@ func (d *DeployContext) CheckStatus(ctx context.Context) (bool, []string, error)
 		return false, nil, err
 	}
 
-	catalogResourceCount := len(d.templates)
-
-	// Checking if 'caddy-cert-secret' optional secret is present or not
-	exists, err := d.Runtime.SecretExists(ctx, catalogconstants.CatalogCertSecretName)
-	if err != nil {
-		return false, nil, err
-	}
-	if exists {
-		existingResources = append(existingResources, catalogconstants.CatalogCertSecretName)
-	} else {
-		// When 'caddy-cert-secret' secret not created, decrement catalogResourceCount by one,
-		// as resource is created based on optional flag (--ssl-cert and --ssl-key)
-		catalogResourceCount--
+	// Deployed only when every expected resource exists by name. Comparing counts is unsafe:
+	// other pods sharing the application label (e.g. the local worker) would mask a missing
+	// catalog pod such as caddy.
+	for _, name := range expectedResources {
+		if !slices.Contains(existingResources, name) {
+			return false, existingResources, nil
+		}
 	}
 
-	return len(existingResources) == catalogResourceCount, existingResources, nil
+	return true, existingResources, nil
 }
 
 // GetCaddyPodName extracts the Caddy pod name from templates.
