@@ -143,7 +143,8 @@ async def create_job(
         if operation == models.OperationType.DIGITIZATION and len(files) > 1:
             APIError.raise_error(
                 ErrorCode.INVALID_REQUEST,
-                "Only 1 file allowed for digitization.",
+                f"Digitization accepts a maximum of 1 file per job, but {len(files)} files were submitted. "
+                "Submit one file at a time, or use ingestion to process multiple files.",
             )
 
         # 3. Per-operation queue quota gate — atomic advisory-lock check.
