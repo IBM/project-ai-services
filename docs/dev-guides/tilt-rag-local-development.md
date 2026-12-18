@@ -79,7 +79,7 @@ Pass any option after `--`, for example `tilt up -f Tiltfile.rag -- --rag_ui_por
 | `watsonx_model` | `$WATSONX_MODEL`, else `ibm/granite-4-h-small` |
 | `model_server_port` | `8100` |
 | `rag_chatbot_port` / `rag_similarity_port` / `rag_ui_port` | `5050` / `7070` / `3000` |
-| `opensearch_image` / `opensearch_port` / `opensearch_password` | `opensearchproject/opensearch:3.2.0` / `9200` / `AiServices@12345` |
+| `opensearch_image` / `opensearch_port` / `opensearch_password` | `opensearchproject/opensearch:3.10.1` / `9200` / `AiServices@12345` |
 | `digitize_port` / `digitize_ui_port` | `4000` / `4001` |
 | `digitize_db_image` / `digitize_db_port` / `digitize_db_password` | `postgres:16-alpine` / `5433` / `Aiservicesdb@1234` |
 | `rag_docs_dir` | `hack/tilt/sample-docs` |
