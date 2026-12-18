@@ -17,7 +17,14 @@ IBM Power AI Launchpad, part of the [IBM Open-Source AI Foundation for Power](ht
 
 ### 🆕 What's New in v0.5.0
 
+https://github.com/user-attachments/assets/38f79f91-ce0b-4981-80e7-8c1c4d8330b9
+
+<details>
+<summary>Previous release: What's New in v0.4.0</summary>
+
 https://github.com/user-attachments/assets/870b2189-fc77-48e6-848c-55bb05565121
+
+</details>
 
 ## Quick Start
 
