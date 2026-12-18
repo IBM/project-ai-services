@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -421,28 +422,74 @@ func matchPublicPrivateKeys(publicKey, privateKey interface{}) error {
 // loadCertificatesIntoCaddy updates the live Caddy config to load mounted certificate files.
 func loadCertificatesIntoCaddy(certPath, keyPath, adminURL string) error {
 	payload := map[string]any{
-		"certificates": map[string]any{
-			"load_files": []map[string]string{
-				{
-					"certificate": filepath.ToSlash(certPath),
-					"key":         filepath.ToSlash(keyPath),
-				},
+		"load_files": []map[string]string{
+			{
+				"certificate": filepath.ToSlash(certPath),
+				"key":         filepath.ToSlash(keyPath),
 			},
 		},
 	}
 
 	client := resty.New().SetTimeout(caddyAPITimeout)
+	// Target /config/apps/tls/certificates specifically so that we do not overwrite
+	// apps.tls.automation (which contains get_certificate for encrypted_file).
+	endpoint := adminURL + "/config/apps/tls/certificates"
 	resp, err := client.R().
 		SetHeader("Content-Type", "application/json").
 		SetBody(payload).
-		Patch(adminURL + "/config/apps/tls")
-
+		Patch(endpoint)
 	if err != nil {
 		return fmt.Errorf("failed to load certificates: %w", err)
 	}
 
 	if resp.IsError() {
-		return fmt.Errorf("caddy returned error (status %d): %s", resp.StatusCode(), resp.String())
+		// If PATCH was not accepted on an uninitialized certificates key, try PUT/POST
+		putResp, putErr := client.R().
+			SetHeader("Content-Type", "application/json").
+			SetBody(payload).
+			Put(endpoint)
+		if putErr != nil {
+			return fmt.Errorf("failed to load certificates: %w", putErr)
+		}
+		if putResp.IsError() {
+			return fmt.Errorf("caddy returned error (status %d): %s", putResp.StatusCode(), putResp.String())
+		}
+	}
+
+	return restrictPrivateIngressCert(adminURL)
+}
+
+// restrictPrivateIngressCert stops loaded certificates (such as a custom
+// wildcard) from being served on the private mTLS listener. No loaded
+// certificate has this tag, so Caddy falls back to the encrypted_file module.
+func restrictPrivateIngressCert(adminURL string) error {
+	client := resty.New().SetTimeout(caddyAPITimeout)
+	body := map[string]any{
+		"any_tag": []string{"internal_gateway"},
+	}
+
+	endpoint := adminURL + "/config/apps/http/servers/private_mtls_ingress/tls_connection_policies/0/certificate_selection"
+
+	resp, err := client.R().
+		SetHeader("Content-Type", "application/json").
+		SetBody(body).
+		Put(endpoint)
+	if err != nil {
+		return fmt.Errorf("failed to restrict private ingress certificate: %w", err)
+	}
+
+	if resp.IsError() {
+		// If PUT was not accepted on an uninitialized key, try POST
+		postResp, postErr := client.R().
+			SetHeader("Content-Type", "application/json").
+			SetBody(body).
+			Post(endpoint)
+		if postErr != nil {
+			return fmt.Errorf("failed to restrict private ingress certificate: %w", postErr)
+		}
+		if postResp.IsError() && postResp.StatusCode() != http.StatusConflict {
+			return fmt.Errorf("caddy returned error configuring certificate selection (status %d): %s", postResp.StatusCode(), postResp.String())
+		}
 	}
 
 	return nil
