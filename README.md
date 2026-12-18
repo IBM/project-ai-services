@@ -15,7 +15,7 @@ IBM Power AI Launchpad, part of the [IBM Open-Source AI Foundation for Power](ht
   Your browser does not support the video tag.
 </video>
 
-### 🆕 What's New in v0.4.0
+### 🆕 What's New in v0.5.0
 
 https://github.com/user-attachments/assets/870b2189-fc77-48e6-848c-55bb05565121
 
@@ -77,9 +77,13 @@ project-ai-services/
 │   ├── postgres/      # PostgreSQL image
 │   ├── litellm/       # LiteLLM proxy
 │   ├── caddy/         # Caddy proxy
+│   ├── vllm-rocm/     # vLLM with ROCm for ppc64le
 │   └── tools/         # Utility tools
 ├── mcp/               # MCP server
-└── ai-services/       # CLI tool
+├── ai-services/       # CLI tool
+├── docs/              # Installation, release, API, and developer guides
+├── hack/              # CI/CD pipelines, Tilt setup, and image scripts
+└── test/              # Golden datasets and synthetic data generation
 ```
 
 ### Service Architecture
