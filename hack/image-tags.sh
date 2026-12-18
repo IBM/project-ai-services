@@ -16,8 +16,10 @@
 #   hack/image-tags.sh --hash --image NAME  # print only H (no branch prefix)
 #
 # Options:
-#   --branch NAME   Branch used as tag prefix. Default: $GITHUB_HEAD_REF, else
-#                   $GITHUB_REF_NAME, else the current git branch.
+#   --branch NAME   Branch used as tag prefix. Default: $IMAGE_BRANCH, else
+#                   $GITHUB_HEAD_REF, else $GITHUB_REF_NAME, else the current
+#                   git branch. Set IMAGE_BRANCH for detached checkouts such as
+#                   a release tag (for example IMAGE_BRANCH=release-0.5).
 #   --manifest FILE Manifest to read. Default: hack/images.yaml.
 #
 # A component with uncommitted changes gets "-dirty" appended to its tag. Such
@@ -80,7 +82,7 @@ sanitize_branch() {
 }
 
 if [[ -z "$BRANCH" ]]; then
-    BRANCH="${GITHUB_HEAD_REF:-}"
+    BRANCH="${IMAGE_BRANCH:-${GITHUB_HEAD_REF:-}}"
     [[ -n "$BRANCH" ]] || BRANCH="${GITHUB_REF_NAME:-}"
     [[ -n "$BRANCH" ]] || BRANCH="$(git branch --show-current 2>/dev/null || true)"
 fi
@@ -179,12 +181,15 @@ fi
 REGISTRY="$(mf '.registry')"
 out="{}"
 while IFS= read -r name; do
+    compute_hash "$name"   # in this shell, so H_/D_ are visible to get_var below
     tag="$(tag_for "$name")"
     if [[ "$FORMAT" == "text" ]]; then
         echo "$name $tag"
     else
-        out="$(jq --arg n "$name" --arg t "$tag" --arg r "$REGISTRY" \
-            '. + {($n): {tag: $t, ref: ($r + "/" + $n + ":" + $t)}}' <<<"$out")"
+        h="$(get_var H "$name")"; d="$(get_var D "$name")"
+        out="$(jq --arg n "$name" --arg t "$tag" --arg r "$REGISTRY" --arg h "$h" \
+            --arg b "$BRANCH" --argjson d "$d" \
+            '. + {($n): {tag: $t, hash: $h, branch: $b, dirty: $d, ref: ($r + "/" + $n + ":" + $t)}}' <<<"$out")"
     fi
 done < <(printf '%s\n' "${IMAGE_NAMES[@]}")
 
