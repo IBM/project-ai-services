@@ -85,8 +85,11 @@ check "--fallback main uses the moving tag" \
     test "$("$RES" --image caddy --candidates main --fallback main --print-ref --quiet)" = "icr.io/ai-services-cicd/caddy:main"
 check "--fallback plan names the tag CI will build" \
     bash -c "'$RES' --image caddy --candidates feat-x,main --fallback plan --print-ref --quiet | grep -qE ':feat-x-[0-9a-f]{12}\$'"
-check "--assume skips the registry lookup" \
-    bash -c "'$RES' --image ai-services --candidates feat-x --assume ai-services --print-ref --quiet | grep -qE ':feat-x-[0-9a-f]{12}\$'"
+check "--allow-missing plans the tag when the image is not pushed yet" \
+    bash -c "'$RES' --image ai-services --candidates feat-x --allow-missing ai-services --print-ref --quiet | grep -qE ':feat-x-[0-9a-f]{12}\$'"
+CADDY_H="$(hash_of caddy)"; echo "caddy:main-$CADDY_H" >>"$FAKE_REGISTRY"
+check "--allow-missing still prefers an image that exists" \
+    test "$("$RES" --image caddy --candidates feat-x,main --allow-missing caddy --print-ref --quiet)" = "icr.io/ai-services-cicd/caddy:main-$CADDY_H"
 
 echo "make-overlay.sh"
 "$RES" --candidates feat-x --fallback plan --quiet --output "$TMP/resolved.json"
@@ -94,6 +97,8 @@ ASSETS="$REPO/ai-services/assets"
 BEFORE="$(git -C "$REPO" status --porcelain -- ai-services/assets)"
 ( cd "$REPO/ai-services" && "$HACK/make-overlay.sh" --resolved "$TMP/resolved.json" --out "$TMP/ovl" >/dev/null 2>&1 )
 check "overlay.json is written" test -s "$TMP/ovl/overlay.json"
+check "--resolved may live inside --out" \
+    bash -c "mkdir -p '$TMP/inside' && cp '$TMP/resolved.json' '$TMP/inside/resolved.json' && cd '$REPO/ai-services' && '$HACK/make-overlay.sh' --resolved '$TMP/inside/resolved.json' --out '$TMP/inside' && test -s '$TMP/inside/resolved.json'"
 check "the source assets are not modified" \
     test "$(git -C "$REPO" status --porcelain -- ai-services/assets)" = "$BEFORE"
 check "owned images get the resolved tag" \

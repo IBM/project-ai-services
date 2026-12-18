@@ -21,9 +21,10 @@
 #                         main  use the moving <registry>/<name>:main tag
 #                         plan  use the tag <first candidate>-<H> that does not exist
 #                               yet (source "missing"), for CI to build and push
-#   --assume NAME       Do not check the registry for NAME; use the first
-#                       candidate's tag. For the image that is being built right
-#                       now and is therefore not pushed yet (repeatable).
+#   --allow-missing NAME  Look NAME up like any image, but when it is not found use
+#                       the tag <first candidate>-<H> instead of failing. For the
+#                       image that is being built right now and is therefore not
+#                       pushed yet (repeatable).
 #   --output FILE       Write the resolved JSON here (default: stdout).
 #   --print-ref         Print only the resolved ref (needs exactly one --image).
 #   --check             Like --print-ref, but exit 3 (and print nothing) when the
@@ -46,7 +47,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SKOPEO="${SKOPEO:-skopeo}"
 
 IMAGES=()
-ASSUME=()
+ALLOW_MISSING=()
 CANDIDATES=""
 ANY_BRANCH=false
 FALLBACK=none
@@ -62,7 +63,7 @@ while [[ $# -gt 0 ]]; do
         --candidates) CANDIDATES="${2:?--candidates needs a value}"; shift 2 ;;
         --any-branch) ANY_BRANCH=true; shift ;;
         --fallback)   FALLBACK="${2:?--fallback needs a value}"; shift 2 ;;
-        --assume)     ASSUME+=("${2:?--assume needs a value}"); shift 2 ;;
+        --allow-missing) ALLOW_MISSING+=("${2:?--allow-missing needs a value}"); shift 2 ;;
         --output)     OUTPUT="${2:?--output needs a value}"; shift 2 ;;
         --print-ref)  MODE=ref; shift ;;
         --check)      MODE=check; shift ;;
@@ -147,9 +148,7 @@ resolve_one() {
     dirty="$(jq -r --arg n "$name" '.[$n].dirty // empty' <<<"$TAGS_JSON")"
     [[ -n "$h" ]] || { echo "unknown image: $name" >"$WORK/$name.err"; echo 2 >"$WORK/$name.rc"; return; }
 
-    if [[ " ${ASSUME[*]-} " == *" $name "* ]]; then
-        tag="${CAND[0]}-$h"; source=assumed
-    elif [[ "$dirty" == "true" ]]; then
+    if [[ "$dirty" == "true" ]]; then
         source=dirty
     else
         local c
@@ -163,6 +162,10 @@ resolve_one() {
             [[ $rc -eq 0 || $rc -eq 3 ]] || { echo "$rc" >"$WORK/$name.rc"; return; }
             [[ -z "$tag" ]] || source=any-branch
         fi
+    fi
+
+    if [[ -z "$tag" && " ${ALLOW_MISSING[*]-} " == *" $name "* ]]; then
+        tag="${CAND[0]}-$h"; source=planned
     fi
 
     if [[ -z "$tag" ]]; then

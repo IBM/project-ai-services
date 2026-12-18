@@ -8,12 +8,11 @@
 # from hack/images.yaml. Nobody bumps it by hand. Override it on the command line
 # (make build TAG=dev) for a one-off local image.
 #
-# This is evaluated once, only when TAG is not already set, because computing it
-# takes a few seconds.
+# TAG is computed lazily and only once: targets that never use it (make swagger,
+# make test, ...) do not pay the few seconds it takes.
 IMAGE_TAG_MK_DIR := $(dir $(lastword $(MAKEFILE_LIST)))
 IMAGE_TAGS_SH    := $(IMAGE_TAG_MK_DIR)image-tags.sh
-RESOLVE_IMAGES_SH := $(IMAGE_TAG_MK_DIR)resolve-images.sh
 
 ifeq ($(origin TAG),undefined)
-TAG := $(shell $(IMAGE_TAGS_SH) --image $(IMAGE))
+TAG = $(eval TAG := $$(shell $(IMAGE_TAGS_SH) --image $(IMAGE)))$(TAG)
 endif

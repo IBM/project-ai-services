@@ -44,7 +44,8 @@ REGISTRY="$(jq -r '.registry' "$RESOLVED")"
 [[ -n "$REGISTRY" && "$REGISTRY" != null ]] || die "$RESOLVED has no registry"
 REGISTRY_RE="${REGISTRY//./\\.}"
 
-rm -rf "$OUT"
+# Only remove what this script generates: --resolved may live inside --out.
+rm -rf "$OUT/files" "$OUT/overlay.json" "$OUT/tool-image" "$OUT/rewrite.sed"
 mkdir -p "$OUT/files"
 
 # sed script: one expression per resolved image. The reference may be untagged or
