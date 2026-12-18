@@ -107,10 +107,10 @@ func StartModelDownloadContainer(ctx context.Context, model, targetDir string) (
 	// (air-gapped hosts keep working), and any other failure, for example a full disk, must fail
 	// the download instead of being retried offline.
 	s.Command = []string{"hf", "download", model, "--local-dir", "/models/" + model}
-	// The Xet transfer backend buffers large chunks in memory, which gets the container OOM killed
-	// (exit 137) on multi-GB models. Disable it unless the user opted in, so the plain HTTP path
-	// streams to disk instead.
-	if !vars.EnableXet {
+	// The Xet transfer backend buffers large chunks in memory, which can get the container OOM
+	// killed (exit 137) on multi-GB models. When the user opts out, the plain HTTP path streams
+	// to disk instead.
+	if vars.DisableXet {
 		s.Env = map[string]string{"HF_HUB_DISABLE_XET": "1"}
 	}
 	// Not auto-removed: the completion check must read the exit code first, then removes
@@ -196,6 +196,16 @@ func FindDownloadableModel(entries []types.ModelCatalogEntry, modelID string) (*
 	}
 
 	return nil, fmt.Errorf("model '%s' not found in the catalog", modelID)
+}
+
+// WithXetHint adds a hint to err when the download container was OOM killed, telling the user to
+// retry with --disable-xet. Other errors are returned unchanged.
+func WithXetHint(err error) error {
+	if err == nil || !strings.Contains(err.Error(), "OOM killed") {
+		return err
+	}
+
+	return fmt.Errorf("%w\nHint: the download ran out of memory; retry with --disable-xet to use a lower-memory download", err)
 }
 
 // DownloadModelContainer is a convenience wrapper that starts the download
