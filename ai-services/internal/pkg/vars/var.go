@@ -16,6 +16,9 @@ var (
 	// SpyreCardAnnotationRegex -> ai-services.io/<containerName>--spyre-cards.
 	SpyreCardAnnotationRegex = regexp.MustCompile(`^ai-services\.io\/([A-Za-z0-9][-A-Za-z0-9_.]*)--spyre-cards$`)
 	ToolImage                = "icr.io/ai-services-cicd/tools:0.18"
+	// EnableXet lets the model download use the Xet transfer backend, which is faster but buffers
+	// large chunks in memory. It is off by default so downloads on small hosts are not OOM killed.
+	EnableXet = false
 	// AMDGPUAnnotationRegex -> ai-services.io/<containerName>--amd-gpus.
 	AMDGPUAnnotationRegex = regexp.MustCompile(`^ai-services\.io\/([A-Za-z0-9][-A-Za-z0-9_.]*)--amd-gpus$`)
 )

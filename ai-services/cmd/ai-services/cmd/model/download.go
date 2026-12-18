@@ -42,6 +42,7 @@ Note:
 	}
 
 	cmd.Flags().StringVar(&modelDir, "dir", utils.GetModelsPath(), "Directory to download the model files")
+	cmd.Flags().BoolVar(&vars.EnableXet, "enable-xet", vars.EnableXet, "Use the faster Xet download backend. It needs a lot of free memory; leave it off on small hosts to avoid out-of-memory kills")
 	cmd.Flags().StringVar(&vars.ToolImage, "tool-image", vars.ToolImage, "Tool container image used for downloading the model (for development purposes only)")
 	_ = cmd.Flags().MarkHidden("tool-image")
 

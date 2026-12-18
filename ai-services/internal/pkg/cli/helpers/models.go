@@ -107,6 +107,12 @@ func StartModelDownloadContainer(ctx context.Context, model, targetDir string) (
 	// (air-gapped hosts keep working), and any other failure, for example a full disk, must fail
 	// the download instead of being retried offline.
 	s.Command = []string{"hf", "download", model, "--local-dir", "/models/" + model}
+	// The Xet transfer backend buffers large chunks in memory, which gets the container OOM killed
+	// (exit 137) on multi-GB models. Disable it unless the user opted in, so the plain HTTP path
+	// streams to disk instead.
+	if !vars.EnableXet {
+		s.Env = map[string]string{"HF_HUB_DISABLE_XET": "1"}
+	}
 	// Not auto-removed: the completion check must read the exit code first, then removes
 	// the container itself. With Remove=true the container vanishes on exit and a failed
 	// download would be indistinguishable from a successful one.

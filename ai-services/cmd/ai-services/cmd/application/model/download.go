@@ -46,6 +46,7 @@ func init() {
 	downloadCmd.Flags().StringVar(&vars.ToolImage, "tool-image", vars.ToolImage, "Tool container image used for downloading the model (for development purposes only)")
 	_ = downloadCmd.Flags().MarkHidden("tool-image")
 	downloadCmd.Flags().StringVar(&modelDirectory, "dir", utils.GetModelsPath(), "Directory to download the model files")
+	downloadCmd.Flags().BoolVar(&vars.EnableXet, "enable-xet", vars.EnableXet, "Use the faster Xet download backend. It needs a lot of free memory; leave it off on small hosts to avoid out-of-memory kills")
 }
 
 func download(cmd *cobra.Command) error {
