@@ -62,11 +62,8 @@ RUN rpm --import "${ROCM_GPG_URL}" \
 FROM rocm-installer AS wheel-installer
 
 # gcc-toolset-15 is installed by rocm-installer but not on PATH by default.
-# Expose it so that any pip dependency built from source (e.g. xgrammar) can
-# find g++ via the CXX / CC environment variables that CMake checks.
-ENV PATH="/opt/rh/gcc-toolset-15/root/usr/bin:$PATH" \
-    CC=/opt/rh/gcc-toolset-15/root/usr/bin/gcc \
-    CXX=/opt/rh/gcc-toolset-15/root/usr/bin/g++
+# Expose it so Triton's runtime native-code build can find the compiler.
+ENV PATH="/opt/rh/gcc-toolset-15/root/usr/bin:$PATH"
 
 ARG PYTHON_VERSION
 ARG VLLM_VERSION
@@ -75,8 +72,8 @@ ARG TRITON_VERSION
 ARG TILELANG_VERSION
 
 # Pre-install tilelang from the IBM index so pip uses the pre-built ppc64le
-# wheel and never tries to build it from source (the source build stamps the
-# version as '0.1.10+cuda.git...' which then fails vLLM's ==0.1.10 pin).
+# wheel. The source build stamps the version as '0.1.10+cuda.git...' which
+# breaks vLLM's ==0.1.10 pin.
 RUN pip install --no-cache-dir \
         "tilelang==${TILELANG_VERSION}" \
         --prefer-binary \
