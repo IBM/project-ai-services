@@ -26,24 +26,8 @@ expect_rc() { # expect_rc <rc> <description> <command...>
 }
 
 # --- fake skopeo -------------------------------------------------------------
-# FAKE_REGISTRY: file with one "<name>:<tag>" per line. FAKE_SKOPEO_ERROR=1 makes
-# every call fail with an auth error.
-cat >"$TMP/skopeo" <<'EOF'
-#!/usr/bin/env bash
-[[ -z "${FAKE_SKOPEO_ERROR:-}" ]] || { echo "unauthorized: authentication required" >&2; exit 1; }
-cmd="$1"; shift
-ref=""; for a in "$@"; do case "$a" in docker://*) ref="${a#docker://}" ;; esac; done
-repo="${ref%:*}"; name="${repo##*/}"
-case "$cmd" in
-    inspect) tag="${ref##*:}"
-        if grep -qxF "$name:$tag" "$FAKE_REGISTRY"; then echo '{}'; exit 0; fi
-        echo "reading manifest $tag in $repo: manifest unknown" >&2; exit 1 ;;
-    list-tags) tags="$(grep "^$name:" "$FAKE_REGISTRY" | cut -d: -f2- | jq -R . | jq -s .)"
-        echo "{\"Repository\":\"$repo\",\"Tags\":$tags}" ;;
-esac
-EOF
-chmod +x "$TMP/skopeo"
-export SKOPEO="$TMP/skopeo" FAKE_REGISTRY="$TMP/registry"
+# See hack/tests/fake-skopeo. FAKE_SKOPEO_ERROR=1 makes every call fail with an auth error.
+export SKOPEO="$HERE/fake-skopeo" FAKE_REGISTRY="$TMP/registry"
 : >"$FAKE_REGISTRY"
 RES="$HACK/resolve-images.sh"
 

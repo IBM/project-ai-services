@@ -12,6 +12,9 @@
 #                  folded into this image's hash so a base change rebuilds this image.
 #   embeds         When true, the image embeds references to every other image in
 #                  this file (the ai-services binary), so their hashes are folded in.
+#   platforms      CI only. List of {arch, runner} the image is built on, one job each.
+#                  Default: one build on the ppc64le runner. A multi-arch image gets a
+#                  manifest list under its plain tag (make manifest).
 
 registry: icr.io/ai-services-cicd
 
@@ -36,6 +39,10 @@ images:
 
   tools:
     dir: images/tools
+    platforms:
+      - {arch: ppc64le, runner: ubuntu-24.04-ppc64le-p10}
+      - {arch: amd64, runner: ubuntu-24.04}
+      - {arch: arm64, runner: ubuntu-24.04-arm}
 
   vllm-rocm:
     dir: images/vllm-rocm
