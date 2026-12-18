@@ -5,6 +5,9 @@
 # installed into the final image.
 # TODO: move this into images/service-base/prebuilder at the next service-base rebuild, or publish the wheel
 # to wheels.developerfirst.ibm.com, then drop this stage.
+# Set by the Makefile to the content-addressed service-base image; the default is for plain builds.
+ARG BASE_IMAGE=icr.io/ai-services-cicd/service-base:main
+
 FROM registry.access.redhat.com/ubi9/ubi:9.9 AS catboost-builder
 
 # Only the UBI repositories are used, as they are the only ones available without a subscription (in CI). They
@@ -65,7 +68,7 @@ RUN CATBOOST_VERSION="$(sed -n 's/^catboost==\([0-9][0-9.]*\).*/\1/p' /tmp/requi
     conan profile detect --force && \
     python3.12 setup.py bdist_wheel --no-widget --dist-dir /wheels
 
-FROM icr.io/ai-services-cicd/service-base:v0.0.53
+FROM ${BASE_IMAGE}
 
 WORKDIR /opt/services/forecast
 

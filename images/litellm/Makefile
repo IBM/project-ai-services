@@ -8,7 +8,6 @@ IMAGE=litellm
 # 4. Run update-checksums to regenerate the checksums
 LITELLM_VERSION?=1.108.26
 LITELLM_SHA256?=2e40436dbe341f751b150de2f1456b53ac2c411a9550057002ef2f98c058ad75
-IMAGE_REVISION?=0
 # To build from a custom branch/tag/commit instead of the upstream release, set
 # LITELLM_REF (and optionally LITELLM_REPO), e.g.:
 #   make build LITELLM_REPO=myuser/litellm LITELLM_REF=my-branch LITELLM_VERSION=<version in that ref's pyproject.toml>
@@ -25,7 +24,7 @@ RUST_VERSION?=1.94.1
 # PROTOC_SHA256 is the sha256 of protoc-$(PROTOC_VERSION)-linux-ppcle_64.zip
 PROTOC_VERSION?=34.1
 PROTOC_SHA256?=9160f1336e266dd0b389a29c4ffabded6cc9b80ab29f2da423106d6fe75b2ce2
-TAG?=v$(LITELLM_VERSION)-$(IMAGE_REVISION)
+include ../../hack/image-tag.mk
 CREDS_ARG := $(if $(and $(REGISTRY_USER),$(REGISTRY_PASSWORD)),--creds="$(REGISTRY_USER):$(REGISTRY_PASSWORD)")
 
 CONTAINER_BUILDER?=podman

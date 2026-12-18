@@ -7,8 +7,7 @@ TRITON_VERSION?=3.6.0
 TILELANG_VERSION?=0.1.10
 ROCM_GPG_URL?=https://public.dhe.ibm.com/software/server/POWER/Linux/AMD/RPM-GPG-KEY-PAMD
 ROCM_REPO_URL?=https://public.dhe.ibm.com/software/server/POWER/Linux/AMD/ROCm/RHEL/10/ppc64le/
-IMAGE_REVISION?=2
-TAG?=$(VLLM_VERSION)-rocm$(ROCM_VERSION)-$(IMAGE_REVISION)
+include ../../hack/image-tag.mk
 CREDS_ARG := $(if $(and $(REGISTRY_USER),$(REGISTRY_PASSWORD)),--creds="$(REGISTRY_USER):$(REGISTRY_PASSWORD)")
 
 # Image references
