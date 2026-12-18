@@ -42,6 +42,7 @@ Note:
 	}
 
 	cmd.Flags().StringVar(&modelDir, "dir", utils.GetModelsPath(), "Directory to download the model files")
+	cmd.Flags().BoolVar(&vars.DisableXet, "disable-xet", vars.DisableXet, "Disable the Xet download backend, which is faster but needs a lot of free memory. Use it if the download is killed for running out of memory")
 	cmd.Flags().StringVar(&vars.ToolImage, "tool-image", vars.ToolImage, "Tool container image used for downloading the model (for development purposes only)")
 	_ = cmd.Flags().MarkHidden("tool-image")
 
@@ -67,7 +68,7 @@ func runDownload(ctx context.Context, modelID, dir string) error {
 	}
 
 	if err := helpers.DownloadModelContainer(ctx, entry.ID, dir); err != nil {
-		return fmt.Errorf("failed to download model %s: %w", entry.ID, err)
+		return fmt.Errorf("failed to download model %s: %w", entry.ID, helpers.WithXetHint(err))
 	}
 
 	logger.Infof("Successfully downloaded model '%s' to '%s'\n", entry.ID, dir)

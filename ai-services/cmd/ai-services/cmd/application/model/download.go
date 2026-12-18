@@ -46,6 +46,7 @@ func init() {
 	downloadCmd.Flags().StringVar(&vars.ToolImage, "tool-image", vars.ToolImage, "Tool container image used for downloading the model (for development purposes only)")
 	_ = downloadCmd.Flags().MarkHidden("tool-image")
 	downloadCmd.Flags().StringVar(&modelDirectory, "dir", utils.GetModelsPath(), "Directory to download the model files")
+	downloadCmd.Flags().BoolVar(&vars.DisableXet, "disable-xet", vars.DisableXet, "Disable the Xet download backend, which is faster but needs a lot of free memory. Use it if the download is killed for running out of memory")
 }
 
 func download(cmd *cobra.Command) error {
@@ -80,7 +81,7 @@ func downloadCatalogModels(ctx context.Context, templateID string) error {
 		logger.Infof("Downloading model: %s\n", model)
 
 		if err := helpers.DownloadModelContainer(ctx, model, modelDirectory); err != nil {
-			return fmt.Errorf("failed to download model %s: %w", model, err)
+			return fmt.Errorf("failed to download model %s: %w", model, helpers.WithXetHint(err))
 		}
 	}
 

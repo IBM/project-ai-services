@@ -1,6 +1,7 @@
 package helpers
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -36,5 +37,20 @@ func TestFindDownloadableModel(t *testing.T) {
 	t.Run("unknown model", func(t *testing.T) {
 		_, err := FindDownloadableModel(entries, "nope")
 		assert.ErrorContains(t, err, "not found in the catalog")
+	})
+}
+
+func TestWithXetHint(t *testing.T) {
+	assert.NoError(t, WithXetHint(nil))
+
+	t.Run("OOM killed adds hint", func(t *testing.T) {
+		err := WithXetHint(errors.New("container abc exited with code 137 (OOM killed)"))
+		assert.ErrorContains(t, err, "OOM killed")
+		assert.ErrorContains(t, err, "--disable-xet")
+	})
+
+	t.Run("other errors unchanged", func(t *testing.T) {
+		orig := errors.New("No space left on device")
+		assert.Equal(t, orig, WithXetHint(orig))
 	})
 }
