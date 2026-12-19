@@ -77,16 +77,14 @@ async def import_metadata(payload: models.ImportRequest):
                     f"Active jobs: {', '.join(active_job_ids)}",
                 )
 
-            result = db_ops.import_metadata(payload)
-            s = result.summary
-            logger.info(
-                f"Import completed in {result.duration_seconds}s: "
-                f"jobs {s.jobs.imported}/{s.jobs.skipped}/{s.jobs.failed}, "
-                f"documents {s.documents.imported}/{s.documents.skipped}/{s.documents.failed}, "
-                f"checksums {s.document_checksums.imported}/{s.document_checksums.skipped}/"
-                f"{s.document_checksums.failed} (imported/skipped/failed)"
-            )
-            return result
+            import_result = db_ops.import_metadata(payload)
+            if not payload.validate_only:
+                try:
+                    from digitize.utils.recovery import reconcile_opensearch_orphans
+                    reconcile_opensearch_orphans(dry_run=False)
+                except Exception as rec_err:
+                    logger.warning(f"Post-import OpenSearch orphan reconciliation failed: {rec_err}")
+            return import_result
         finally:
             await db_ops.release_import_export_lock()
 
