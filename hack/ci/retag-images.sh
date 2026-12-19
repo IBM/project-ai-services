@@ -55,7 +55,7 @@ copy_tag() { # copy_tag <src> <dst>
 }
 
 failures=0
-while IFS=$'\t' read -r name src dst moving; do
+while IFS='|' read -r name src dst moving; do
     [[ -n "$moving" ]] || continue
     if ! exists "$src"; then
         echo "retag-images: ERROR $name: source $src does not exist" >&2
@@ -72,6 +72,6 @@ while IFS=$'\t' read -r name src dst moving; do
         continue
     fi
     copy_tag "$src" "$moving" || failures=$((failures + 1))
-done < <(jq -r '.copy[] | [.name, .src, .dst, .moving] | @tsv' "$PLAN")
+done < <(jq -r '.copy[] | [.name, .src, .dst, .moving] | join("|")' "$PLAN")
 
 [[ $failures -eq 0 ]] || die "$failures tag operation(s) failed"

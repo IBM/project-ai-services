@@ -98,6 +98,66 @@ check "tool image reference is written" \
 check "an owned image missing from the resolved set is an error" \
     bash -c "cd '$REPO/ai-services' && jq 'del(.images.caddy)' '$TMP/resolved.json' > '$TMP/partial.json' && ! '$HACK/make-overlay.sh' --resolved '$TMP/partial.json' --out '$TMP/ovl2'"
 
+# --- plan-images.sh and retag-images.sh ---------------------------------------
+PLAN="$HACK/ci/plan-images.sh"; RETAG="$HACK/ci/retag-images.sh"
+seed() { # seed <branch>: put every image of the current tree into the fake registry under <branch>
+    "$HACK/image-tags.sh" --branch "$1" | jq -r 'to_entries[] | .key + ":" + .value.tag' >"$FAKE_REGISTRY"
+}
+count() { jq -r "$1" "$TMP/plan.json"; }
+
+echo "plan-images.sh"
+: >"$FAKE_REGISTRY"
+IMAGE_CANDIDATES=feat-x,main "$PLAN" --event pull_request --branch feat-x --output "$TMP/plan.json" 2>/dev/null
+check "empty registry: service-base and ai-services are built in their own stages" \
+    test "$(count '[.base[].name, .final[].name] | join(",")')" = "service-base,ai-services"
+check "empty registry: every other image is in the build matrix (tools once per arch)" \
+    test "$(count '[.build[].name] | unique | length')" = 16 -a "$(count '[.build[] | select(.name == "tools")] | length')" = 3
+check "pull request: no moving tag work" test "$(count '.copy | length')" = 0
+
+seed main
+IMAGE_CANDIDATES=feat-x,main "$PLAN" --event pull_request --branch feat-x --output "$TMP/plan.json" 2>/dev/null
+check "pull request with every image on main: nothing to build" \
+    test "$(count '[.base[], .build[], .final[]] | length')" = 0
+IMAGE_CANDIDATES=feat-x,main "$PLAN" --event pull_request --branch feat-x --push false --output "$TMP/plan.json" 2>/dev/null
+check "fork pull request: nothing is pushed" test "$(count '.push')" = false
+
+sed -i.bak '/^chatbot-ui:/d' "$FAKE_REGISTRY"; rm -f "$FAKE_REGISTRY.bak"
+IMAGE_CANDIDATES=feat-x,main "$PLAN" --event pull_request --branch feat-x --output "$TMP/plan.json" 2>/dev/null
+check "one changed image: only that image is built" \
+    test "$(count '[.base[], .build[], .final[]] | map(.name) | join(",")')" = "chatbot-ui"
+
+seed feat-x
+"$PLAN" --event push --branch main --output "$TMP/plan.json" 2>/dev/null
+check "push to main after the PR built the images: nothing is rebuilt" \
+    test "$(count '[.base[], .build[], .final[]] | length')" = 0
+check "push to main: the PR images are copied to main-<hash>" \
+    test "$(count '[.copy[] | select(.dst != "")] | length')" = 18
+check "push to main: the moving tag is main" test "$(count '.moving_tag')" = main
+"$PLAN" --event push --branch feat-x --output "$TMP/plan.json" 2>/dev/null
+check "push to a feature branch: no moving tag" test "$(count '.copy | length')" = 0
+
+echo "retag-images.sh"
+"$PLAN" --event push --branch main --output "$TMP/plan.json" 2>/dev/null
+"$RETAG" --plan "$TMP/plan.json" --phase copy >/dev/null 2>&1
+check "copy phase creates main-<hash> from the PR tag" \
+    bash -c "grep -qE '^chatbot-ui:main-$CHAT_H ' '$FAKE_REGISTRY'"
+check "copy phase keeps the digest of the source" \
+    test "$(grep -E "^chatbot-ui:main-$CHAT_H " "$FAKE_REGISTRY" | cut -d' ' -f2)" = "feat-x-$CHAT_H"
+check "the moving tag is not touched by the copy phase" \
+    bash -c "! grep -qE '^chatbot-ui:main( |\$)' '$FAKE_REGISTRY'"
+"$PLAN" --event push --branch main --output "$TMP/plan.json" 2>/dev/null
+check "after the copy phase the next plan has nothing to copy" \
+    test "$(count '[.copy[] | select(.dst != "")] | length')" = 0
+"$RETAG" --plan "$TMP/plan.json" --phase moving >/dev/null 2>&1
+check "moving phase points main at the content" \
+    bash -c "grep -qE '^chatbot-ui:main feat-x-$CHAT_H\$' '$FAKE_REGISTRY'"
+check "moving phase is idempotent" \
+    bash -c "'$RETAG' --plan '$TMP/plan.json' --phase moving 2>&1 | grep -q 'up to date'"
+check "--dry-run changes nothing" \
+    bash -c "before=\$(cat '$FAKE_REGISTRY'); sed -i.bak '/^chatbot-ui:main /d' '$FAKE_REGISTRY'; rm -f '$FAKE_REGISTRY.bak'; b=\$(cat '$FAKE_REGISTRY'); '$RETAG' --plan '$TMP/plan.json' --phase moving --dry-run >/dev/null 2>&1; [ \"\$b\" = \"\$(cat '$FAKE_REGISTRY')\" ]"
+sed -i.bak "/^chatbot-ui:/d" "$FAKE_REGISTRY"; rm -f "$FAKE_REGISTRY.bak"
+expect_rc 2 "a missing source image fails the run" "$RETAG" --plan "$TMP/plan.json" --phase moving
+
 echo
 echo "passed: $pass, failed: $fail"
 [[ $fail -eq 0 ]]

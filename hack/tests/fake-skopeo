@@ -13,11 +13,11 @@ parse() { # parse <ref>: sets repo, name, tag
     repo="${1%:*}"; name="${repo##*/}"; tag="${1##*:}"
 }
 digest_of() { # digest_of <name> <tag>: prints the digest, returns 1 when the tag is missing
-    local line
+    local line n="$1" t="$2"
     line="$(grep -E "^$1:$2( |\$)" "$FAKE_REGISTRY" | head -1)" || return 1
     [[ -n "$line" ]] || return 1
     set -- $line
-    echo "${2:-$tag}"
+    echo "${2:-$t}"
 }
 
 case "$cmd" in
