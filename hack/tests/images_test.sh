@@ -128,10 +128,12 @@ check "one changed image: only that image is built" \
 
 seed feat-x
 "$PLAN" --event push --branch main --output "$TMP/plan.json" 2>/dev/null
-check "push to main after the PR built the images: nothing is rebuilt" \
-    test "$(count '[.base[], .build[], .final[]] | length')" = 0
-check "push to main: the PR images are copied to main-<hash>" \
-    test "$(count '[.copy[] | select(.dst != "")] | length')" = 18
+check "push to main after the PR built the images: only ai-services is rebuilt" \
+    test "$(count '[.base[], .build[], .final[]] | map(.name) | join(",")')" = "ai-services"
+check "push to main: the PR images are copied to main-<hash>, ai-services is not" \
+    test "$(count '[.copy[] | select(.dst != "")] | length')" = 17
+check "push to main: the moving tag of ai-services follows its own build" \
+    test "$(count '.copy[] | select(.name == "ai-services") | .src')" = "icr.io/ai-services-cicd/ai-services:main-$(hash_of ai-services)"
 check "push to main: the moving tag is main" test "$(count '.moving_tag')" = main
 "$PLAN" --event push --branch feat-x --output "$TMP/plan.json" 2>/dev/null
 check "push to a feature branch: no moving tag" test "$(count '.copy | length')" = 0

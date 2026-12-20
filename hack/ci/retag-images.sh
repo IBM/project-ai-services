@@ -57,6 +57,8 @@ copy_tag() { # copy_tag <src> <dst>
 failures=0
 while IFS='|' read -r name src dst moving; do
     [[ -n "$moving" ]] || continue
+    # Nothing to do before the build for images that are not copied from another branch.
+    [[ "$PHASE" == moving || -n "$dst" ]] || continue
     if ! exists "$src"; then
         echo "retag-images: ERROR $name: source $src does not exist" >&2
         failures=$((failures + 1)); continue

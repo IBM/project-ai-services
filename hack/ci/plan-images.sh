@@ -8,6 +8,8 @@
 #          pull request, the PR target or main). Nothing to build.
 #   copy   push to main / release-*: no <branch>-<H> tag yet, but the same content was
 #          built on another branch (typically the PR). Copy that tag instead of rebuilding.
+#          Not for ai-services: it embeds its siblings' tags, so it is rebuilt on the branch
+#          and then refers to <branch>-<H> tags, which outlive the pull request's tags.
 #   build  the content was never built. Build it, and push it when pushing is enabled.
 #
 # On pushes to main / release-*, the moving <branch> tag is also pointed at every image
@@ -96,7 +98,8 @@ jq -n \
     | {key, value, res: $res[.key]}
     | . + {action:
         (if .res.source == "missing" then "build"
-         elif .res.source == "any-branch" and $event == "push" then "copy"
+         elif .res.source == "any-branch" and $event == "push" then
+           (if .value.embeds then "build" else "copy" end)
          else "reuse" end)} ] as $plan
   | {
       branch: $branch,
@@ -107,7 +110,8 @@ jq -n \
       build: [ $plan[] | select(.action == "build" and .key != "service-base" and .key != "ai-services") | entries ],
       copy:  [ $plan[]
                | select($moving != "")
-               | {name: .key, src: .res.ref,
+               | {name: .key,
+                  src: (if .action == "build" then ($registry + "/" + .key + ":" + $branch + "-" + .res.hash) else .res.ref end),
                   dst: (if .action == "copy" then ($registry + "/" + .key + ":" + $branch + "-" + .res.hash) else "" end),
                   moving: ($registry + "/" + .key + ":" + $moving)} ],
       scan:  [ $plan[] | select(.action == "build")
