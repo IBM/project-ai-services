@@ -3,6 +3,11 @@ name: Build and Publish Image
 # Builds one image (one architecture) with the content-addressed tag computed by hack/image-tags.sh
 # and pushes it. Callers only invoke this for images the plan (hack/ci/plan-images.sh) found missing
 # from the registry, so there is no tag to bump and nothing is rebuilt when the content is unchanged.
+#
+# Without push (a pull request from a fork has no registry access) the image is only built, to test
+# the change, and saved as an artifact for the scan. Images built on service-base take it from the
+# artifact of the service-base job instead of from the registry, and ai-services does not resolve
+# the other images (IMAGE_RESOLVE=false).
 
 on:
   workflow_call:
@@ -27,6 +32,22 @@ on:
        required: false
        type: boolean
        default: true
+      # Name of the image in hack/images.yaml. Only needed without push, to find it again.
+      image:
+       required: false
+       type: string
+       default: ''
+      # Without push: name of the artifact the built image is saved to, for the scan and for the
+      # images built on it.
+      artifact:
+       required: false
+       type: string
+       default: ''
+      # Without push: the image this one is built on (service-base), loaded from its artifact.
+      base:
+       required: false
+       type: string
+       default: ''
 
 env:
   ICR_REGISTRY: icr.io
@@ -46,23 +67,39 @@ jobs:
       - name: Install tools
         run: hack/ci/setup-tools.sh
 
+      - name: Load the base image
+        if: ${{ !inputs.push && inputs.base != '' }}
+        uses: actions/download-artifact@v8
+        with:
+          name: image-${{ inputs.base }}
+          path: base-image
+
       - name: Build Image
         working-directory: ${{ inputs.working-directory }}
         env:
           IMAGE_BRANCH: ${{ inputs.branch }}
-          # Images built here look up their siblings (service-base, and for ai-services every other
-          # image) in the registry. A run that pushes finds them there. A run that cannot push
-          # (fork pull request) only checks that the build works, with the tags CI would have built.
-          IMAGE_FALLBACK: ${{ inputs.push && 'none' || 'plan' }}
-          BASE_FALLBACK: ${{ inputs.push && 'none' || 'main' }}
+          PUSH: ${{ inputs.push }}
+          BASE: ${{ inputs.base }}
         run: |
-          # TAG comes from hack/image-tag.mk. Services also resolve their service-base image,
-          # which an earlier job in this run has already pushed.
+          args=()
+          if [[ "$PUSH" != "true" ]]; then
+            # No registry access: the base image comes from its artifact, and ai-services does not
+            # embed resolved tags (it gets the :main default). When pushing, the base image and the
+            # images ai-services embeds are looked up in the registry, where an earlier job of this
+            # run has pushed the ones that were missing.
+            args+=(IMAGE_RESOLVE=false)
+            if [[ -n "$BASE" ]]; then
+              podman load -i "$GITHUB_WORKSPACE"/base-image/image.tar
+              args+=("BASE_IMAGE=${ICR_REGISTRY}/${ICR_NAMESPACE}/${BASE}:$(../hack/image-tags.sh --image "$BASE")")
+            fi
+          fi
+          # TAG comes from hack/image-tag.mk.
           make build \
             SERVICE=${{ inputs.service }} \
             REGISTRY=${{ env.ICR_REGISTRY }}/${{ env.ICR_NAMESPACE }} \
             REGISTRY_USER=${{ secrets.ICR_USERNAME }} \
-            REGISTRY_PASSWORD=${{ secrets.ICR_APIKEY }}
+            REGISTRY_PASSWORD=${{ secrets.ICR_APIKEY }} \
+            "${args[@]}"
 
       - name: Publish image
         if: ${{ inputs.push }}
@@ -75,3 +112,22 @@ jobs:
             REGISTRY=${{ env.ICR_REGISTRY }}/${{ env.ICR_NAMESPACE }} \
             REGISTRY_USER=${{ secrets.ICR_USERNAME }} \
             REGISTRY_PASSWORD=${{ secrets.ICR_APIKEY }}
+
+      - name: Save the image
+        if: ${{ !inputs.push && inputs.artifact != '' }}
+        env:
+          IMAGE: ${{ inputs.image }}
+        run: |
+          mkdir -p image
+          ref="$(podman images --format '{{.Repository}}:{{.Tag}}' | grep "^${ICR_REGISTRY}/${ICR_NAMESPACE}/${IMAGE}:" | head -n 1)"
+          [[ -n "$ref" ]] || { echo "::error::built image ${IMAGE} not found"; exit 1; }
+          podman save -o image/image.tar "$ref"
+
+      - name: Upload the image
+        if: ${{ !inputs.push && inputs.artifact != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.artifact }}
+          path: image/image.tar
+          retention-days: 1
+          compression-level: 0

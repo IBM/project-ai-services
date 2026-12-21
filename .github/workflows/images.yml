@@ -14,7 +14,9 @@ name: Images
 # - final:   ai-services, built last because it embeds the tags of all the other images.
 # - moving:  point the moving tag (main, release-N) at the images of this run.
 #
-# Pull requests from forks have no secrets and the registry is private, so the run is a no-op for them.
+# Pull requests from forks have no secrets and the registry is private, so nothing can be looked up or
+# pushed. They still test the change: the images whose folders changed are built (service-base first,
+# for the images built on it), saved as artifacts and scanned, with no comparison against the registry.
 # See docs/proposals/content-addressed-image-tags.md.
 
 on:
@@ -88,6 +90,9 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+        with:
+          # The pull request's base commit is needed to see what changed (fork pull requests).
+          fetch-depth: 0
 
       - name: Install tools
         run: hack/ci/setup-tools.sh
@@ -97,29 +102,24 @@ jobs:
         env:
           REGISTRY_USER: ${{ secrets.ICR_USERNAME }}
           REGISTRY_PASSWORD: ${{ secrets.ICR_APIKEY }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           # icr.io/ai-services-cicd is private, so without secrets (a pull request from a fork) the
-          # registry cannot be read: there is nothing to plan, build or push. The images are built
-          # when the change lands on main or a release branch, or when the branch is pushed here.
+          # registry cannot be read. Select the images by the files the pull request changes instead.
+          offline=()
           if [[ "$PUSH" != "true" ]]; then
-            echo "::notice::No registry credentials (pull request from a fork): images are not planned or built"
-            {
-              echo "push=false"; echo "branch=$BRANCH"; echo "moving_tag="; echo "tools_manifest=false"
-              for k in base build final scan; do echo "$k=[]"; echo "has_$k=false"; done
-              echo "has_copy=false"
-            } >>"$GITHUB_OUTPUT"
-            exit 0
+            offline=(--offline --base-ref "$BASE_SHA")
           fi
           hack/ci/plan-images.sh \
             --event "${{ github.event_name }}" \
             --push "$PUSH" \
             --branch "$BRANCH" \
             --output plan.json \
-            --github-output "$GITHUB_OUTPUT"
+            --github-output "$GITHUB_OUTPUT" \
+            "${offline[@]}"
           jq . plan.json
 
       - name: Upload plan
-        if: ${{ steps.plan.outputs.push == 'true' }}
         uses: actions/upload-artifact@v7
         with:
           name: image-plan
@@ -164,6 +164,9 @@ jobs:
       runner: ${{ matrix.runner }}
       branch: ${{ needs.plan.outputs.branch }}
       push: ${{ needs.plan.outputs.push == 'true' }}
+      image: ${{ matrix.name }}
+      artifact: ${{ matrix.artifact }}
+      base: ${{ matrix.base }}
     secrets: inherit
 
   build:
@@ -181,6 +184,9 @@ jobs:
       runner: ${{ matrix.runner }}
       branch: ${{ needs.plan.outputs.branch }}
       push: ${{ needs.plan.outputs.push == 'true' }}
+      image: ${{ matrix.name }}
+      artifact: ${{ matrix.artifact }}
+      base: ${{ matrix.base }}
     secrets: inherit
 
   # The multi-arch tools image: one manifest list over the per-architecture tags.
@@ -220,6 +226,8 @@ jobs:
       runner: ${{ matrix.runner }}
       branch: ${{ needs.plan.outputs.branch }}
       push: ${{ needs.plan.outputs.push == 'true' }}
+      image: ${{ matrix.name }}
+      artifact: ${{ matrix.artifact }}
     secrets: inherit
 
   # Point the moving tag (main, release-N) at the images of this run.
@@ -246,12 +254,13 @@ jobs:
           REGISTRY_PASSWORD: ${{ secrets.ICR_APIKEY }}
         run: hack/ci/retag-images.sh --plan plan.json --phase moving
 
-  # Scan the images this run built. Images that were reused were scanned when they were built, and
-  # the scheduled scan (image-scanner.yml) covers what is on main.
+  # Scan the images this run built (from the registry, or from the artifact when nothing is pushed).
+  # Images that were reused were scanned when they were built, and the scheduled scan
+  # (image-scanner.yml) covers what is on main.
   scan:
     name: Scan ${{ matrix.name }}
     needs: [plan, base, build, tools-manifest, ai-services]
-    if: ${{ !cancelled() && !failure() && needs.plan.outputs.push == 'true' && needs.plan.outputs.has_scan == 'true' }}
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.has_scan == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -260,4 +269,5 @@ jobs:
     with:
       image: ${{ matrix.name }}
       image-ref: ${{ matrix.ref }}
+      artifact: ${{ matrix.artifact }}
     secrets: inherit

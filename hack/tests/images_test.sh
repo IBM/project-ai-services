@@ -193,6 +193,38 @@ sed -i.bak '/^chatbot-ui:/d' "$FAKE_REGISTRY"; rm -f "$FAKE_REGISTRY.bak"
 expect_rc 2 "a release with a missing image is refused" "$PROMOTE" --version v0.5.1
 unset PROMOTE_IMAGES REGISTRY_PASSWORD
 
+echo "plan-images.sh --offline (no registry access)"
+offline() { # offline <changed path>...: plan names for a change touching these paths
+    printf '%s\n' "$@" >"$TMP/changed"
+    "$PLAN" --event pull_request --branch feat-x --offline --changed-files "$TMP/changed" --output "$TMP/plan.json" 2>/dev/null
+}
+names() { jq -r '[.base[], .build[], .final[]] | map(.name) | join(",")' "$TMP/plan.json"; }
+: >"$FAKE_REGISTRY"
+offline ui/chatbot/src/app.tsx docs/x.md
+check "a changed UI builds only that UI" test "$(names)" = chatbot-ui
+check "offline never pushes" test "$(count '.push')" = false
+check "offline never looks at the registry (an unreadable one does not matter)" \
+    env SKOPEO=/nonexistent "$PLAN" --event pull_request --branch feat-x --offline --changed-files "$TMP/changed" --output "$TMP/plan.json"
+offline README.md docs/proposals/x.md
+check "a change outside every image builds nothing" test -z "$(names)"
+offline services/chatbot/app.py
+check "a changed service builds the service and its base image" test "$(names)" = "service-base,chatbot-service"
+offline services/common/util.py
+check "a change to shared service code builds the services and the base" \
+    test "$(count '[.build[] | select(.name | endswith("-service"))] | length')" = 7 -a "$(count '.base | length')" = 1
+offline images/service-base/Containerfile
+check "a changed base image builds the services built on it" \
+    test "$(count '[.build[] | select(.base == "service-base")] | length')" = 7
+check "the base is handed to the services as an artifact" test "$(count '.base[0].artifact')" = image-service-base
+check "every selected image is scanned from its artifact" \
+    test "$(count '[.scan[] | select(.ref == "" and .artifact != "")] | length')" = "$(count '[.base[], .build[], .final[]] | length')"
+offline images/tools/Containerfile
+check "a multi-arch image is built once, on its first platform" \
+    test "$(count '[.build[] | select(.name == "tools")] | length')" = 1 -a "$(count '.tools_manifest')" = false
+offline ai-services/cmd/main.go
+check "a changed ai-services builds ai-services" test "$(names)" = ai-services
+expect_rc 2 "offline needs a base ref or a list of changed files" "$PLAN" --event pull_request --branch feat-x --offline
+
 echo
 echo "passed: $pass, failed: $fail"
 [[ $fail -eq 0 ]]
