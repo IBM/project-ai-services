@@ -78,6 +78,9 @@ func (g *openshiftGatherer) gather(ctx context.Context, opts gatherOptions) (str
 		appNamespaces = g.collectWorkerOnly(ctx, catalogCl, outDir, opts.applicationName)
 	}
 
+	// The shared models are collected into models/.
+	g.collectModelsArtifacts(ctx, outDir)
+
 	// System info is collected from the cluster.
 	g.collectSystemInfo(ctx, catalogCl, outDir)
 
@@ -135,6 +138,40 @@ func (g *openshiftGatherer) collectAppNamespaceArtifacts(ctx context.Context, ou
 		g.collectVolumeInfo(ctx, appCl, "pvcs.json", appNSDir)
 		g.collectInferenceServiceInfo(ctx, appCl, appNSDir)
 	}
+}
+
+// collectModelsArtifacts collects pods (inspect + logs), events, secrets, network, PVCs and
+// InferenceServices from the shared models namespace into models/.
+func (g *openshiftGatherer) collectModelsArtifacts(ctx context.Context, outDir string) {
+	ns := catalogConstants.CatalogModelsNamespace
+	logger.InfofCtx(ctx, "Collecting models namespace artifacts (%s)…\n", ns)
+
+	rt, err := openshiftRuntime.NewOpenshiftClientWithNamespace(ns)
+	if err != nil {
+		logger.WarningfCtx(ctx, "Failed to create client for models namespace %q: %v\n", ns, err)
+
+		return
+	}
+
+	pods, err := rt.ListPods(ctx, nil)
+	if err != nil {
+		logger.WarningfCtx(ctx, "Failed to list pods in models namespace %q: %v\n", ns, err)
+
+		return
+	}
+
+	modelsDir := filepath.Join(outDir, "models")
+	// collectPod creates the pod directory (and parents) itself.
+	podsDir := filepath.Join(modelsDir, "pods")
+	for _, pod := range pods {
+		g.collectPod(ctx, podsDir, pod.Name, ns)
+	}
+
+	g.collectEventInfo(ctx, rt, "events.json", modelsDir)
+	g.collectSecretInfo(ctx, rt, "secrets.json", modelsDir)
+	g.collectNetworkInfo(ctx, rt, "services.json", "routes.json", modelsDir)
+	g.collectVolumeInfo(ctx, rt, "pvcs.json", modelsDir)
+	g.collectInferenceServiceInfo(ctx, rt, modelsDir)
 }
 
 // ── catalog artifact collection ───────────────────────────────────────────────

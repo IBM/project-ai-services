@@ -234,6 +234,25 @@ must-gather.local.<timestamp>/
 │   │   └── secrets.json              # K8s Secrets from worker ns (metadata only)
 │   └── volumes/
 │       └── pvcs.json                 # PVCs from worker ns
+├── models/                               # shared ai-services-models namespace (not an application)
+│   ├── pods/
+│   │   └── <model-pod-name>/
+│   │       ├── inspect.json
+│   │       ├── inspect/
+│   │       │   └── <container>.json
+│   │       └── logs/
+│   │           └── <container>.log
+│   ├── events/
+│   │   └── events.json
+│   ├── inference-services/
+│   │   └── ai-services-models-inference-services.json
+│   ├── network/
+│   │   ├── services.json
+│   │   └── routes.json
+│   ├── secrets/
+│   │   └── secrets.json                  # metadata only
+│   └── volumes/
+│       └── pvcs.json
 ├── applications/
 │   └── <app-namespace>/              # one directory per app namespace
 │       ├── pods/
