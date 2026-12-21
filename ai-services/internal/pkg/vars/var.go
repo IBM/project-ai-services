@@ -15,7 +15,7 @@ var (
 var (
 	// SpyreCardAnnotationRegex -> ai-services.io/<containerName>--spyre-cards.
 	SpyreCardAnnotationRegex = regexp.MustCompile(`^ai-services\.io\/([A-Za-z0-9][-A-Za-z0-9_.]*)--spyre-cards$`)
-	ToolImage                = "icr.io/ai-services/tools:0.18"
+	ToolImage                = "icr.io/ai-services-cicd/tools:0.18"
 	// DisableXet turns off the Xet transfer backend in the model download. Xet is faster but buffers
 	// large chunks in memory, so hosts with little free memory can have the download OOM killed.
 	DisableXet = false
