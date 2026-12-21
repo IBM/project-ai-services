@@ -234,7 +234,7 @@ sequenceDiagram
 
 - `.github/workflows/images.yml` is the orchestrator. Its `plan` job runs `hack/ci/plan-images.sh`, which resolves every image against the registry and emits the actions and job matrices. The later jobs run only what the plan lists.
 - `build-and-publish-image.yml` is the reusable build job. It takes `branch` and `push`, installs the tools (`hack/ci/setup-tools.sh`), runs `make build` and `make push` with `IMAGE_BRANCH`, and pushes `<branch>-<H>`.
-- Pull requests from forks have no secrets: they plan and build what changed, but push nothing (`push: false`).
+- Pull requests from forks have no secrets, and `icr.io/ai-services-cicd` is private (it answers 401 to anonymous reads), so the registry cannot be read: the plan job reports a notice and every later job is skipped. Their images are built after merge, or when the branch is pushed to this repository.
 - The old semver tag push is gone. The moving tag (`main`, `release-N`) is updated by the `moving-tags` job, from the plan, only after every image of the run exists.
 - `scanner.yml` pulls the image the run pushed (or `:main` for the scheduled scan) instead of building it again.
 - `ui-checks.yml` keeps the UI `format` and `lint` jobs that lived in the per-component UI workflows. `image-lint.yml` runs `hack/lint-images.sh --strict` and `hack/tests/images_test.sh`.
