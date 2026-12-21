@@ -42,6 +42,10 @@ COMPONENTS = {
         ("ai-services/assets/services/translate/podman/values.yaml", "translate"),
         ("ai-services/assets/services/translate/openshift/values.yaml", "translate"),
     ],
+    "services/forecast/Makefile": [
+        ("ai-services/assets/services/forecast/podman/values.yaml", "forecast"),
+        ("ai-services/assets/services/forecast/openshift/values.yaml", "forecast"),
+    ],
     "ui/chatbot/Makefile": [
         ("ai-services/assets/services/chat/podman/values.yaml", "ui"),
         ("ai-services/assets/services/chat/openshift/values.yaml", "ui"),
@@ -70,7 +74,9 @@ COMPONENTS = {
         ("ai-services/assets/services/extract/podman/values.yaml", "postgres"),
         ("ai-services/assets/services/extract/openshift/values.yaml", "postgres"),
         ("ai-services/assets/services/translate/podman/values.yaml", "postgres"),
-        ("ai-services/assets/services/translate/openshift/values.yaml", "postgres")
+        ("ai-services/assets/services/translate/openshift/values.yaml", "postgres"),
+        ("ai-services/assets/services/forecast/podman/values.yaml", "postgres"),
+        ("ai-services/assets/services/forecast/openshift/values.yaml", "postgres"),
     ],
     "images/litellm/Makefile": [
         ("ai-services/assets/catalog/podman/values.yaml", "litellm"),
