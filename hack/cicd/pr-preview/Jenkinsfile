@@ -157,25 +157,18 @@ pipeline {
             }
         }
         
-        stage('Build Images') {
-            steps {
-                script {
-                    // Build container images locally if source code is modified
-                    if (env.DEPLOY_APP == env.RAG_APP_NAME) {
-                        buildApplicationImages(env.RAG_APP_NAME)
-                    } else {
-                        println 'Skipping image rebuild - no changes detected.'
-                    }
-                }
-            }
-        }
-
         stage('Build AI Services Binary') {
             steps {
                 script {
-                    // Compile AI services binary from source
+                    // Compile AI services binary from source. It embeds the images built from this
+                    // commit: they are found in the registry by content (hash of each image's
+                    // folder), pushed by the images workflow when the PR was opened or updated.
+                    // The branch name is not known from a PR number or SHA, so any branch's image
+                    // with the same content is accepted. A missing image fails the build, so wait
+                    // for the images workflow of the PR to finish.
                     dir("${PROJECT_NAME}/${AI_SERVICES_DIR}") {
-                        sh 'make binaries PLATFORMS=linux/ppc64le'
+                        sh '../hack/ci/setup-tools.sh'
+                        sh 'make binaries PLATFORMS=linux/ppc64le IMAGE_ANY_BRANCH=true'
                         sh "${AI_SERVICES_BINARY} --version"
                     }
                 }
@@ -424,28 +417,6 @@ def isPathModified(String filePath) {
     return isModified
 }
 
-def buildContainerImage(String imageName, String containerFilePath) {
-    String localRegistry = 'localhost'
-    String fullImagePath = ''
-    
-    dir(env.PROJECT_NAME) {
-        dir(containerFilePath) {
-            // Build the image
-            sh "make build REGISTRY=${localRegistry}"
-
-            // Get the image tag
-            def imageTag = sh(
-                script: "make image-tag REGISTRY=${localRegistry}",
-                returnStdout: true
-            ).trim()
-            
-            fullImagePath = "${localRegistry}/${imageName}:${imageTag}"
-            println "Successfully built ${fullImagePath} on the machine"
-        }
-    }
-    return fullImagePath
-}
-
 def detectModifiedApp() {
     // List of supported applications and their file paths
     def supportedApps = [
@@ -462,51 +433,6 @@ def detectModifiedApp() {
         }
     }
     return modifiedAppName
-}
-
-def buildApplicationImages(String appName) {
-    if (appName == env.RAG_APP_NAME) {
-        // Define image components and their paths
-        def imageComponents = [
-            [imageName: 'rag-ui', filePath: 'spyre-rag/ui', yamlPath: '.ui.image'],
-            [imageName: 'rag', filePath: 'spyre-rag/src', yamlPath: '.backend.image']
-        ]
-
-        for (imageComponent in imageComponents) {
-            def hasChanges = isPathModified(imageComponent.filePath).toBoolean()
-            if (hasChanges) {
-                println "Rebuilding ${imageComponent.imageName} image for deployment"
-                String builtImagePath = buildContainerImage(
-                    imageComponent.imageName,
-                    imageComponent.filePath
-                )
-                updateApplicationYamlFile(
-                    env.RAG_APP_NAME,
-                    builtImagePath,
-                    imageComponent.yamlPath
-                )
-            } else {
-                println "No changes detected in ${imageComponent.imageName} image"
-            }
-        }
-    } else {
-        error("Application ${appName} is not supported for image building.")
-    }
-}
-
-def updateApplicationYamlFile(String appName, String imageValue, String yamlPath) {
-    dir(env.PROJECT_NAME) {
-        String valuesFilePath = "ai-services/assets/applications/${appName}/podman/values.yaml"
-
-        if (!fileExists(valuesFilePath)) {
-            error("values.yaml file not found for ${appName}")
-            return
-        }
-        
-        // Update the YAML file using yq
-        sh "yq e '${yamlPath} = \"${imageValue}\"' -i ${valuesFilePath}"
-        println "Updated values.yaml for ${appName}: ${yamlPath} = ${imageValue}"
-    }
 }
 
 // Helper function to resolve the Commit SHA based on PR number or commit hash

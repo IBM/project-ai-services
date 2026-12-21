@@ -30,12 +30,12 @@ pipeline {
     parameters {
         string(
             name: 'VERSION',
-            description: 'Version used to get the image tags to generate signatures for (e.g., v0.4.0)'
+            description: 'Release version (e.g., v0.4.0). The images signed are the ones its release binaries embed: resolved by content from release-<major>.<minor>, then main. Nothing is rebuilt.'
         )
         text(
             name: 'EXCLUDED_IMAGES',
             defaultValue: '',
-            description: """List of images to exclude from building and signing (separated by spaces or new lines). Available image names:
+            description: """List of images to exclude from signing (separated by spaces or new lines). Available image names:
   ${IMAGE_NAMES.join('\n  ')}"""
         )
     }
@@ -61,223 +61,13 @@ pipeline {
     }
 
     stages {
-        stage('Checkout') {
+        stage('Validate') {
             steps {
                 script {
-                    // Fail fast on invalid EXCLUDED_IMAGES before doing any work
+                    // Fail fast on invalid EXCLUDED_IMAGES and VERSION before doing any work
                     validateExcludedImages()
-                    deleteDir()
-                    checkoutRepository()
-                }
-            }
-        }
-
-        // Resolve the opensearch image once, while the repo is checked out, so later stages don't need another checkout
-        stage('Opensearch Image Lookup') {
-            steps {
-                script {
-                    env.ICR_OPENSEARCH_IMAGE = getOpensearchImage()
-                }
-            }
-        }
-
-        stage('Build Base Images') {
-            parallel {
-                stage('Build service-base') {
-                    when { expression { !isImageSkipped('service-base') } }
-                    steps {
-                        script {
-                            env.ICR_SERVICE_BASE_IMAGE = buildAndPublishImage('images/service-base/', 'service-base')
-                        }
-                    }
-                }
-
-                stage('Build Caddy') {
-                    when { expression { !isImageSkipped('caddy') } }
-                    steps {
-                        script {
-                            env.ICR_CADDY_IMAGE = buildAndPublishImage('images/caddy/', 'caddy')
-                        }
-                    }
-                }
-
-                stage('Build litellm') {
-                    when { expression { !isImageSkipped('litellm') } }
-                    steps {
-                        script {
-                            env.ICR_LITELLM_IMAGE = buildAndPublishImage('images/litellm/', 'litellm')
-                        }
-                    }
-                }
-
-                stage('Build vllm-rocm') {
-                    when { expression { !isImageSkipped('vllm-rocm') } }
-                    steps {
-                        script {
-                            env.ICR_VLLM_ROCM_IMAGE = buildAndPublishImage('images/vllm-rocm/', 'vllm-rocm')
-                        }
-                    }
-                }
-
-                stage('Build postgres') {
-                    when { expression { !isImageSkipped('postgres') } }
-                    steps {
-                        script {
-                            env.ICR_POSTGRES_IMAGE = buildAndPublishImage('images/postgres/', 'postgres')
-                        }
-                    }
-                }
-
-                stage('Build AI Services') {
-                    when { expression { !isImageSkipped('ai-services') } }
-                    steps {
-                        script {
-                            env.ICR_AI_SERVICES_IMAGE = buildAndPublishImage('ai-services', 'ai-services')
-                        }
-                    }
-                }
-
-                stage('Build AI Services MCP') {
-                    when { expression { !isImageSkipped('ai-services-mcp') } }
-                    steps {
-                        script {
-                            env.ICR_AI_SERVICES_MCP_IMAGE = buildAndPublishImage('mcp/', 'ai-services-mcp')
-                        }
-                    }
-                }
-
-                stage('Build UI Catalog') {
-                    when { expression { !isImageSkipped('catalog-ui') } }
-                    steps {
-                        script {
-                            env.ICR_UI_CATALOG_IMAGE = buildAndPublishImage('ui/catalog', 'catalog-ui')
-                        }
-                    }
-                }
-
-                stage('Build UI Digitize') {
-                    when { expression { !isImageSkipped('digitize-ui') } }
-                    steps {
-                        script {
-                            env.ICR_UI_DIGITIZE_IMAGE = buildAndPublishImage('ui/digitize', 'digitize-ui')
-                        }
-                    }
-                }
-
-                stage('Build UI Chatbot') {
-                    when { expression { !isImageSkipped('chatbot-ui') } }
-                    steps {
-                        script {
-                            env.ICR_UI_CHATBOT_IMAGE = buildAndPublishImage('ui/chatbot', 'chatbot-ui')
-                        }
-                    }
-                }
-            }
-        }
-
-        stage('Build Services') {
-            parallel {
-                stage('Build chatbot service') {
-                    when { expression { !isImageSkipped('chatbot-service') } }
-                    steps {
-                        script {
-                            env.ICR_SERVICES_CHATBOT_IMAGE = buildAndPublishImage('services/chatbot/', 'chatbot-service')
-                        }
-                    }
-                }
-
-                stage('Build digitize service') {
-                    when { expression { !isImageSkipped('digitize-service') } }
-                    steps {
-                        script {
-                            env.ICR_SERVICES_DIGITIZE_IMAGE = buildAndPublishImage('services/digitize/', 'digitize-service')
-                        }
-                    }
-                }
-
-                stage('Build summarize service') {
-                    when { expression { !isImageSkipped('summarize-service') } }
-                    steps {
-                        script {
-                            env.ICR_SERVICES_SUMMARIZE_IMAGE = buildAndPublishImage('services/summarize/', 'summarize-service')
-                        }
-                    }
-                }
-
-                stage('Build similarity service') {
-                    when { expression { !isImageSkipped('similarity-service') } }
-                    steps {
-                        script {
-                            env.ICR_SERVICES_SIMILARITY_IMAGE = buildAndPublishImage('services/similarity/', 'similarity-service')
-                        }
-                    }
-                }
-
-                stage('Build extract service') {
-                    when { expression { !isImageSkipped('extract-service') } }
-                    steps {
-                        script {
-                            env.ICR_SERVICES_EXTRACT_IMAGE = buildAndPublishImage('services/extract/', 'extract-service')
-                        }
-                    }
-                }
-
-                stage('Build translate service') {
-                    when { expression { !isImageSkipped('translate-service') } }
-                    steps {
-                        script {
-                            env.ICR_SERVICES_TRANSLATE_IMAGE = buildAndPublishImage('services/translate/', 'translate-service')
-                        }
-                    }
-                }
-
-                stage('Build forecast service') {
-                    when { expression { !isImageSkipped('forecast-service') } }
-                    steps {
-                        script {
-                            env.ICR_SERVICES_FORECAST_IMAGE = buildAndPublishImage('services/forecast/', 'forecast-service')
-                        }
-                    }
-                }
-            }
-        }
-
-        stage('Build Tools AMD64') {
-            when { expression { !isImageSkipped('tools') } }
-            agent { label 'shared-x86-centos9' }
-            steps {
-                script {
-                    checkoutRepository()
-                    env.ICR_TOOL_IMAGE_AMD = buildAndPublishImage('images/tools/', 'tools')
-                }
-            }
-        }
-
-        stage('Build Tools ARM64') {
-            when { expression { !isImageSkipped('tools') } }
-            agent { label 'shared-x86-centos9' }
-            steps {
-                script {
-                    env.ICR_TOOL_IMAGE_ARM = buildToolArmImage('images/tools/', 'tools')
-                }
-            }
-        }
-
-        stage('Build Tools PPC64LE') {
-            when { expression { !isImageSkipped('tools') } }
-            steps {
-                script {
-                    env.ICR_TOOL_IMAGE_PPC64LE = buildAndPublishImage('images/tools/', 'tools')
-                }
-            }
-        }
-
-        stage('Create Tools Manifest') {
-            when { expression { !isImageSkipped('tools') } }
-            agent { label 'shared-x86-centos9' }
-            steps {
-                script {
-                    env.ICR_TOOL_IMAGE = createToolsManifest()
+                    env.RELEASE_BRANCH = releaseBranch()
+                    echo "Images are resolved from ${env.RELEASE_BRANCH}, then main"
                 }
             }
         }
@@ -306,6 +96,7 @@ pipeline {
                 stage('Generate Image List') {
                     steps {
                         script {
+                            checkoutRepository()
                             generateImageList()
                         }
                     }
@@ -417,6 +208,18 @@ def isImageSkipped(String imageName) {
         .contains(imageName)
 }
 
+/**
+ * Returns the release branch of params.VERSION, e.g. v0.5.0 gives release-0.5. Images are tagged
+ * <branch>-<content hash>, so this is the prefix to look the release's images up under.
+ */
+def releaseBranch() {
+    def m = (params.VERSION ?: '') =~ /^v?(\d+)\.(\d+)\.\d+([-+].*)?$/
+    if (!m.matches()) {
+        error "VERSION '${params.VERSION}' is not a version like v0.5.0 or v0.5.0-rc.4"
+    }
+    return "release-${m.group(1)}.${m.group(2)}"
+}
+
 def checkoutRepository() {
     echo "Checking out repository at version ${params.VERSION}..."
 
@@ -478,145 +281,6 @@ def withIcrCredentials(Closure body) {
     }
 }
 
-/**
- * Returns the path of the per-service Makefile, e.g. project-ai-services/services/forecast/Makefile.
- *
- * Service images are built through the shared services/Makefile, which delegates to
- * services/<service>/Makefile. The shared Makefile always exists, so the per-service one
- * must be checked separately to detect services that have no Makefile of their own.
- */
-def getServiceMakefilePath(String serviceName) {
-    return "${REPO_DIR}/services/${serviceName}/Makefile"
-}
-
-def buildAndPublishImage(String imagePath, String imageName) {
-    def isService = imagePath.startsWith('services/')
-
-    // For services (e.g. services/forecast/) the service name is the second path segment;
-    // it is passed to the shared Makefile as SERVICE=<name>. Other images have no service name.
-    def serviceName = isService ? imagePath.split('/')[1] : ''
-
-    // Services are built from the shared services/ directory; other images from their own directory
-    def makeFilePath = isService ? "${REPO_DIR}/services" : "${REPO_DIR}/${imagePath}"
-
-    echo "Makefile path: ${makeFilePath}"
-
-    // Makefile that must exist for this image: the per-service Makefile for services
-    // (the shared services/Makefile always exists), the image's own Makefile otherwise
-    def requiredMakefile = isService ? getServiceMakefilePath(serviceName) : "${makeFilePath}/Makefile"
-    if (!fileExists(requiredMakefile)) {
-        echo "Makefile not found at ${requiredMakefile}, skipping build and publish for ${imageName}"
-        return null
-    }
-
-    try {
-        def tag = sh(script: "make --no-print-directory -C ${makeFilePath} image-tag SERVICE=${serviceName}", returnStdout: true).trim()
-        def icrImage = "${env.ICR_REGISTRY}/${imageName}:${tag}"
-
-        echo "Image path: ${icrImage}"
-
-        // Run the Makefile build and push targets to publish the image to ICR
-        withIcrCredentials {
-            sh """
-                make --no-print-directory -C ${makeFilePath} build SERVICE=${serviceName} REGISTRY=${env.ICR_REGISTRY} \\
-                    REGISTRY_USER=\$ICR_USERNAME \\
-                    REGISTRY_PASSWORD=\$ICR_PASSWORD
-                make --no-print-directory -C ${makeFilePath} push SERVICE=${serviceName} REGISTRY=${env.ICR_REGISTRY} \\
-                    REGISTRY_USER=\$ICR_USERNAME \\
-                    REGISTRY_PASSWORD=\$ICR_PASSWORD
-            """
-        }
-
-        echo "✓ Successfully built and pushed: ${icrImage}"
-        return icrImage
-    } catch (err) {
-        // Do not fail the stage; mark the build UNSTABLE and let the pipeline proceed.
-        // A null return value is filtered out of the image list in generateImageList().
-        echo "✗ Failed to build and publish ${imageName}: ${err}"
-        unstable("Build/publish failed for ${imageName}")
-        return null
-    }
-}
-
-def buildToolArmImage(String imagePath, String imageName) {
-    def icrImage = ''
-    dir("${REPO_DIR}/${imagePath}") {
-        echo "Building ARM64 ${imageName} image..."
-
-        def toolVersion = sh(
-            script: "awk -F '=' '/TAG\\?/{print \$2}' Makefile",
-            returnStdout: true
-        ).trim()
-        def tag = "${toolVersion}-arm64"
-        icrImage = "${env.ICR_REGISTRY}/${imageName}:${tag}"
-
-        withIcrCredentials {
-            // Setup buildx for multi-arch builds
-            sh """
-                docker run --privileged --rm docker.io/tonistiigi/binfmt --install all
-                docker buildx rm multiarch || true
-                docker buildx create --name multiarch --driver docker-container --use
-                docker buildx inspect --bootstrap
-            """
-
-            // Create Docker config for authentication
-            sh '''
-                AUTH=$(printf "%s" "$ICR_USERNAME:$ICR_PASSWORD" | base64)
-                cat > ${WORKSPACE}/config.json <<EOF
-{"auths":{"icr.io":{"auth":"$AUTH"}}}
-EOF
-            '''
-
-            // Build and push ARM64 image
-            sh """
-                DOCKER_CONFIG=${WORKSPACE} docker buildx build \
-                    --platform linux/arm64 \
-                    --rm \
-                    -t ${env.ICR_REGISTRY}/${imageName}:${tag} \
-                    --provenance=false \
-                    --label org.opencontainers.image.source=https://github.com/ibm/project-ai-services \
-                    --label org.opencontainers.image.revision=\$(git rev-parse HEAD) \
-                    --label org.opencontainers.image.created=\$(date -u +%Y-%m-%dT%H:%M:%SZ) \
-                    --label org.opencontainers.image.vendor=IBM \
-                    --label org.opencontainers.image.licenses=Apache-2.0 \
-                    --label com.github.project-ai-services.containerfile=${imagePath}Containerfile \
-                    --label com.github.project-ai-services.containerfile.url=https://github.com/ibm/project-ai-services/blob/\$(git rev-parse HEAD)/${imagePath}Containerfile \
-                    -f Containerfile \
-                    . \
-                    --push
-            """
-        }
-
-        echo "✓ Successfully built and pushed ARM64: ${icrImage}"
-    }
-    return icrImage
-}
-
-def createToolsManifest() {
-    def manifestImage = ''
-    dir("${REPO_DIR}/images/tools/") {
-        echo 'Creating multi-arch manifest for tools image...'
-
-        withIcrCredentials {
-            sh """
-                make manifest \
-                    REGISTRY=${env.ICR_REGISTRY} \
-                    REGISTRY_USER=\$ICR_USERNAME \
-                    REGISTRY_PASSWORD=\$ICR_PASSWORD
-            """
-
-            def tag = sh(
-                script: "awk -F '=' '/TAG\\?/{print \$2}' Makefile",
-                returnStdout: true
-            ).trim()
-            manifestImage = "${env.ICR_REGISTRY}/tools:${tag}"
-
-            echo "✓ Created manifest: ${manifestImage}"
-        }
-    }
-    return manifestImage
-}
-
 def setupCerts() {
     echo 'Setting up certificate directory...'
 
@@ -638,29 +302,33 @@ def setupCerts() {
 }
 
 def generateImageList() {
-    echo 'Generating image list for signing...'
+    echo 'Resolving the images of the release...'
 
-    def images = [
-        env.ICR_SERVICE_BASE_IMAGE,
-        env.ICR_SERVICES_CHATBOT_IMAGE,
-        env.ICR_SERVICES_DIGITIZE_IMAGE,
-        env.ICR_SERVICES_EXTRACT_IMAGE,
-        env.ICR_SERVICES_SUMMARIZE_IMAGE,
-        env.ICR_SERVICES_SIMILARITY_IMAGE,
-        env.ICR_SERVICES_TRANSLATE_IMAGE,
-        env.ICR_SERVICES_FORECAST_IMAGE,
-        env.ICR_UI_CATALOG_IMAGE,
-        env.ICR_UI_DIGITIZE_IMAGE,
-        env.ICR_UI_CHATBOT_IMAGE,
-        env.ICR_CADDY_IMAGE,
-        env.ICR_LITELLM_IMAGE,
-        env.ICR_POSTGRES_IMAGE,
-        env.ICR_TOOL_IMAGE,
-        env.ICR_VLLM_ROCM_IMAGE,
-        env.ICR_AI_SERVICES_IMAGE,
-        env.ICR_AI_SERVICES_MCP_IMAGE,
-        env.ICR_OPENSEARCH_IMAGE
-    ].findAll { it && it != 'null' }
+    // Every owned image of hack/images.yaml, by content: release-<N>-<hash>, then main-<hash>.
+    // This is the set the release binaries embed, and the same set promote-release.sh promotes.
+    // A missing image fails the build, so a release is never signed partially.
+    def resolved = ''
+    withIcrCredentials {
+        resolved = sh(returnStdout: true, script: """#!/bin/bash
+            set -euo pipefail
+            cd ${env.REPO_DIR}
+            hack/ci/setup-tools.sh >&2
+            IMAGE_BRANCH=${env.RELEASE_BRANCH} hack/resolve-images.sh --candidates ${env.RELEASE_BRANCH},main --quiet \
+                | jq -r '.images | to_entries[] | [.key, .value.ref] | join(" ")'
+        """).trim()
+    }
+
+    def images = resolved.readLines()
+        .collect { it.tokenize() }
+        .findAll { !isImageSkipped(it[0]) }
+        .collect { it[1] }
+
+    // The opensearch image is not built from this repository: it is signed from the pinned
+    // reference in the values.yaml files.
+    env.ICR_OPENSEARCH_IMAGE = getOpensearchImage()
+    if (env.ICR_OPENSEARCH_IMAGE) {
+        images << env.ICR_OPENSEARCH_IMAGE
+    }
 
     def imageList = images.join('\n') + '\n'
 

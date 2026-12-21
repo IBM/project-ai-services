@@ -38,11 +38,14 @@ PLATFORMS := \
 #                           (local builds of unpushed changes).
 #   IMAGE_BRANCH=<branch>   branch prefix for detached checkouts, e.g. a release tag.
 #   IMAGE_CANDIDATES=a,b    branch prefixes to try in order (default: current branch, PR base, main).
+#   IMAGE_ANY_BRANCH=true   accept an image of the right content under any branch prefix (the PR preview
+#                           knows a commit, not a branch name).
 #   IMAGE_ALLOW_MISSING=    set empty (releases) to fail when ai-services itself is not in the registry.
 #                           By default it may be missing: it is the image being built right now.
 IMAGE_RESOLVE ?= true
 IMAGE_FALLBACK ?= none
 IMAGE_ALLOW_MISSING ?= ai-services
+IMAGE_ANY_BRANCH ?= false
 OVERLAY_DIR := .overlay
 IMAGE_RESOLVED ?= $(OVERLAY_DIR)/resolved.json
 ifeq ($(IMAGE_RESOLVE),true)
@@ -99,7 +102,7 @@ ifeq ($(IMAGE_RESOLVE),true)
 	@mkdir -p $(OVERLAY_DIR)
 	@IMAGE_BRANCH="$(IMAGE_BRANCH)" ../hack/resolve-images.sh \
 		$(if $(IMAGE_CANDIDATES),--candidates $(IMAGE_CANDIDATES),) \
-		--fallback $(IMAGE_FALLBACK) \
+		--fallback $(IMAGE_FALLBACK) $(if $(filter true,$(IMAGE_ANY_BRANCH)),--any-branch) \
 		$(if $(IMAGE_ALLOW_MISSING),--allow-missing $(IMAGE_ALLOW_MISSING),) \
 		--output $(IMAGE_RESOLVED)
 	@../hack/make-overlay.sh --resolved $(IMAGE_RESOLVED) --assets assets --out $(OVERLAY_DIR)
