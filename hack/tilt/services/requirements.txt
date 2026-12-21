@@ -17,6 +17,7 @@ transformers
 pydantic
 pydantic-settings
 requests
+PyJWT[crypto]
 httpx
 psutil
 python-multipart

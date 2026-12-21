@@ -98,7 +98,7 @@ model_server_port = int(cfg.get("model_server_port", 8100))
 rag_chatbot_port = int(cfg.get("rag_chatbot_port", 5050))
 rag_similarity_port = int(cfg.get("rag_similarity_port", 7070))
 rag_ui_port = int(cfg.get("rag_ui_port", 3000))
-opensearch_img = str(cfg.get("opensearch_image", "docker.io/opensearchproject/opensearch:3.2.0"))
+opensearch_img = str(cfg.get("opensearch_image", "docker.io/opensearchproject/opensearch:3.10.1"))
 opensearch_port = int(cfg.get("opensearch_port", 9200))
 # Local development default only (matches assets/components/vector_db/opensearch/podman/values.yaml).
 opensearch_pass = str(cfg.get("opensearch_password", "AiServices@12345"))
@@ -278,7 +278,7 @@ local_resource(
         {env}
         export PORT="{port}"
         cd services
-        exec ../{venv}/bin/python -m uvicorn similarity.app:app \
+        DEV_APP=similarity.app:app exec ../{venv}/bin/python -m uvicorn --app-dir ../hack/tilt dev_app:app \
             --host 0.0.0.0 --port {port} --reload \
             --reload-dir similarity --reload-dir common
     """.format(env=rag_env + rag_emb_env + rag_reranker_env, port=rag_similarity_port, venv=rag_venv),
@@ -302,7 +302,7 @@ local_resource(
         {env}
         export PORT="{port}"
         cd services
-        exec ../{venv}/bin/python -m uvicorn chatbot.app:app \
+        DEV_APP=chatbot.app:app exec ../{venv}/bin/python -m uvicorn --app-dir ../hack/tilt dev_app:app \
             --host 0.0.0.0 --port {port} --reload \
             --reload-dir chatbot --reload-dir common
     """.format(env=rag_env + rag_search_env, port=rag_chatbot_port, venv=rag_venv),
@@ -404,7 +404,7 @@ local_resource(
         {env}
         export PORT="{port}"
         cd services
-        exec ../{venv}/bin/python -m uvicorn digitize.app:app \
+        DEV_APP=digitize.app:app exec ../{venv}/bin/python -m uvicorn --app-dir ../hack/tilt dev_app:app \
             --host 0.0.0.0 --port {port} --reload \
             --reload-dir digitize --reload-dir common
     """.format(env=digitize_env, port=digitize_port, venv=rag_venv),
@@ -430,7 +430,7 @@ local_resource(
         fi
         export VITE_PORT="{ui}"
         export VITE_API_TARGET="http://localhost:{api}"
-        exec npx vite --host 0.0.0.0 --port {ui}
+        exec npx vite --config vite.tilt.config.ts --host 0.0.0.0 --port {ui}
     """.format(ui=digitize_ui_port, api=digitize_port),
     resource_deps=["rag-digitize"],
     labels=["digitize", "frontend"],
