@@ -83,6 +83,10 @@ jobs:
       - name: Build Go binary
         if: ${{ !cancelled() }}
         working-directory: ${{ inputs.working-directory }}
+        env:
+          # No registry credentials here. The embedded images are resolved by the images and
+          # release workflows, this only checks that the code builds.
+          IMAGE_RESOLVE: 'false'
         run: |
           GOOS=linux GOARCH=ppc64le make binary
 

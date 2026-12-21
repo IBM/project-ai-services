@@ -1,0 +1,250 @@
+name: Images
+
+# Builds and publishes every container image of this repository, in one run.
+#
+# Images are tagged <branch>-<content hash> (hack/image-tags.sh), so nothing is bumped by hand and
+# nothing is rebuilt when its content is already in the registry. The plan job asks the registry
+# what exists (hack/ci/plan-images.sh) and the later jobs only build what is missing:
+#
+#   plan -> copy -> base -> build -> ai-services -> tools manifest -> moving tags -> scan
+#
+# - copy:    on main / release-*, tag the pull request's images as main-<hash> (no rebuild).
+# - base:    service-base, which the service images are built FROM.
+# - build:   every other missing image, in parallel.
+# - final:   ai-services, built last because it embeds the tags of all the other images.
+# - moving:  point the moving tag (main, release-N) at the images of this run.
+#
+# Pull requests from forks have no secrets: they plan, and build what changed, but push nothing.
+# See docs/proposals/content-addressed-image-tags.md.
+
+on:
+  push:
+    branches:
+      - main
+      - 'release-*'
+    paths:
+      - 'ai-services/**'
+      - 'images/**'
+      - 'mcp/**'
+      - 'services/**'
+      - 'ui/**'
+      - 'hack/images.yaml'
+      - 'hack/image-tag*'
+      - 'hack/image-labels.mk'
+      - 'hack/resolve-images.sh'
+      - 'hack/make-overlay.sh'
+      - 'hack/ci/**'
+      - '.github/workflows/images.yml'
+      - '.github/workflows/build-and-publish-image.yml'
+  pull_request:
+    branches:
+      - main
+      - 'release-*'
+    paths:
+      - 'ai-services/**'
+      - 'images/**'
+      - 'mcp/**'
+      - 'services/**'
+      - 'ui/**'
+      - 'hack/images.yaml'
+      - 'hack/image-tag*'
+      - 'hack/image-labels.mk'
+      - 'hack/resolve-images.sh'
+      - 'hack/make-overlay.sh'
+      - 'hack/ci/**'
+      - '.github/workflows/images.yml'
+      - '.github/workflows/build-and-publish-image.yml'
+
+concurrency:
+  group: "${{ github.workflow }}-${{ github.ref }}"
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  BRANCH: ${{ github.head_ref || github.ref_name }}
+  # Pull requests from forks get no secrets, so they cannot push.
+  PUSH: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository }}
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    outputs:
+      base: ${{ steps.plan.outputs.base }}
+      build: ${{ steps.plan.outputs.build }}
+      final: ${{ steps.plan.outputs.final }}
+      scan: ${{ steps.plan.outputs.scan }}
+      has_base: ${{ steps.plan.outputs.has_base }}
+      has_build: ${{ steps.plan.outputs.has_build }}
+      has_final: ${{ steps.plan.outputs.has_final }}
+      has_copy: ${{ steps.plan.outputs.has_copy }}
+      has_scan: ${{ steps.plan.outputs.has_scan }}
+      tools_manifest: ${{ steps.plan.outputs.tools_manifest }}
+      moving_tag: ${{ steps.plan.outputs.moving_tag }}
+      branch: ${{ steps.plan.outputs.branch }}
+      push: ${{ steps.plan.outputs.push }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Install tools
+        run: hack/ci/setup-tools.sh
+
+      - name: Plan
+        id: plan
+        env:
+          REGISTRY_USER: ${{ secrets.ICR_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.ICR_APIKEY }}
+        run: |
+          hack/ci/plan-images.sh \
+            --event "${{ github.event_name }}" \
+            --push "$PUSH" \
+            --branch "$BRANCH" \
+            --output plan.json \
+            --github-output "$GITHUB_OUTPUT"
+          jq . plan.json
+
+      - name: Upload plan
+        uses: actions/upload-artifact@v7
+        with:
+          name: image-plan
+          path: plan.json
+
+  # Tag the images a pull request built as <branch>-<hash>, before ai-services looks them up.
+  copy:
+    name: Copy pull request images
+    needs: plan
+    if: ${{ needs.plan.outputs.push == 'true' && needs.plan.outputs.moving_tag != '' && needs.plan.outputs.has_copy == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Install tools
+        run: hack/ci/setup-tools.sh
+
+      - name: Download plan
+        uses: actions/download-artifact@v8
+        with:
+          name: image-plan
+
+      - name: Copy tags
+        env:
+          REGISTRY_USER: ${{ secrets.ICR_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.ICR_APIKEY }}
+        run: hack/ci/retag-images.sh --plan plan.json --phase copy
+
+  base:
+    name: Build ${{ matrix.name }}
+    needs: [plan, copy]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.has_base == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.base) }}
+    uses: ./.github/workflows/build-and-publish-image.yml
+    with:
+      service: ${{ matrix.service }}
+      working-directory: ${{ matrix.working_directory }}
+      runner: ${{ matrix.runner }}
+      branch: ${{ needs.plan.outputs.branch }}
+      push: ${{ needs.plan.outputs.push == 'true' }}
+    secrets: inherit
+
+  build:
+    name: Build ${{ matrix.name }} (${{ matrix.arch }})
+    needs: [plan, copy, base]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.has_build == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.build) }}
+    uses: ./.github/workflows/build-and-publish-image.yml
+    with:
+      service: ${{ matrix.service }}
+      working-directory: ${{ matrix.working_directory }}
+      runner: ${{ matrix.runner }}
+      branch: ${{ needs.plan.outputs.branch }}
+      push: ${{ needs.plan.outputs.push == 'true' }}
+    secrets: inherit
+
+  # The multi-arch tools image: one manifest list over the per-architecture tags.
+  tools-manifest:
+    name: Create tools manifest
+    needs: [plan, build]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.push == 'true' && needs.plan.outputs.tools_manifest == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Install tools
+        run: hack/ci/setup-tools.sh
+
+      - name: Create and push manifest
+        working-directory: images/tools
+        env:
+          IMAGE_BRANCH: ${{ needs.plan.outputs.branch }}
+        run: |
+          make manifest \
+            REGISTRY=icr.io/ai-services-cicd \
+            REGISTRY_USER=${{ secrets.ICR_USERNAME }} \
+            REGISTRY_PASSWORD=${{ secrets.ICR_APIKEY }}
+
+  # ai-services embeds the tags of every other image, so it is built once they exist.
+  ai-services:
+    name: Build ai-services
+    needs: [plan, copy, base, build, tools-manifest]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.has_final == 'true' }}
+    strategy:
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.final) }}
+    uses: ./.github/workflows/build-and-publish-image.yml
+    with:
+      working-directory: ${{ matrix.working_directory }}
+      runner: ${{ matrix.runner }}
+      branch: ${{ needs.plan.outputs.branch }}
+      push: ${{ needs.plan.outputs.push == 'true' }}
+    secrets: inherit
+
+  # Point the moving tag (main, release-N) at the images of this run.
+  moving-tags:
+    name: Update moving tags
+    needs: [plan, base, build, tools-manifest, ai-services]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.push == 'true' && needs.plan.outputs.moving_tag != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Install tools
+        run: hack/ci/setup-tools.sh
+
+      - name: Download plan
+        uses: actions/download-artifact@v8
+        with:
+          name: image-plan
+
+      - name: Update ${{ needs.plan.outputs.moving_tag }} tags
+        env:
+          REGISTRY_USER: ${{ secrets.ICR_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.ICR_APIKEY }}
+        run: hack/ci/retag-images.sh --plan plan.json --phase moving
+
+  # Scan the images this run built. Images that were reused were scanned when they were built, and
+  # the scheduled scan (image-scanner.yml) covers what is on main.
+  scan:
+    name: Scan ${{ matrix.name }}
+    needs: [plan, base, build, tools-manifest, ai-services]
+    if: ${{ !cancelled() && !failure() && needs.plan.outputs.push == 'true' && needs.plan.outputs.has_scan == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.scan) }}
+    uses: ./.github/workflows/scanner.yml
+    with:
+      image: ${{ matrix.name }}
+      image-ref: ${{ matrix.ref }}
+    secrets: inherit

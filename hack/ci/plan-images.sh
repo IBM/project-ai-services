@@ -33,7 +33,8 @@
 # Plan JSON: {"branch", "moving_tag", "base", "build", "final", "copy", "scan", "tools_manifest"}.
 # "base" is service-base, "final" is the ai-services image (built last, it embeds the others),
 # and "build" is everything else. Matrix entries have the fields
-# name, working_directory, service, runner, arch.
+# name, working_directory, service, runner, arch. "scan" entries are {name, ref}: the images
+# this run built, which the scanner pulls from the registry.
 
 set -euo pipefail
 
@@ -111,11 +112,11 @@ jq -n \
       copy:  [ $plan[]
                | select($moving != "")
                | {name: .key,
-                  src: (if .action == "build" then ($registry + "/" + .key + ":" + $branch + "-" + .res.hash) else .res.ref end),
-                  dst: (if .action == "copy" then ($registry + "/" + .key + ":" + $branch + "-" + .res.hash) else "" end),
+                  src: (if .action == "build" then ($registry + "/" + .key + ":" + $moving + "-" + .res.hash) else .res.ref end),
+                  dst: (if .action == "copy" then ($registry + "/" + .key + ":" + $moving + "-" + .res.hash) else "" end),
                   moving: ($registry + "/" + .key + ":" + $moving)} ],
       scan:  [ $plan[] | select(.action == "build")
-               | {name: .key, working_directory: (. | wd), service: (. | svc), runner: "ubuntu-24.04-ppc64le-p10"} ],
+               | {name: .key, ref: .res.ref} ],
       tools_manifest: ([ $plan[] | select(.key == "tools" and .action == "build") ] | length > 0)
     }' >"$WORK/plan.json"
 
@@ -129,6 +130,7 @@ if [[ -n "$GH_OUTPUT" ]]; then
         done
         echo "tools_manifest=$(jq -r '.tools_manifest' "$WORK/plan.json")"
         echo "moving_tag=$(jq -r '.moving_tag' "$WORK/plan.json")"
+        echo "branch=$BRANCH"
         echo "push=$(jq -r '.push' "$WORK/plan.json")"
     } >>"$GH_OUTPUT"
 fi

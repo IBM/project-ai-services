@@ -1,18 +1,20 @@
-name: Digitize UI
+name: UI Checks
+
 on:
   push:
-    paths:
-      - 'ui/digitize/**'
     branches:
       - main
       - 'release-*'
+    paths:
+      - 'ui/**'
+      - '.github/workflows/ui-checks.yml'
   pull_request:
-    paths:
-      - 'ui/digitize/**'
-      - .github/workflows/digitize-ui-image.yml
     branches:
       - main
       - 'release-*'
+    paths:
+      - 'ui/**'
+      - '.github/workflows/ui-checks.yml'
 
 concurrency:
   group: "${{ github.workflow }}-${{ github.ref }}"
@@ -23,9 +25,12 @@ permissions:
 
 jobs:
   format:
-    name: format
+    name: format (${{ matrix.ui }})
     runs-on: ubuntu-latest
-
+    strategy:
+      fail-fast: false
+      matrix:
+        ui: [catalog, chatbot, digitize]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -35,20 +40,23 @@ jobs:
         with:
           node-version: 22
           cache: 'npm'
-          cache-dependency-path: ui/digitize/package-lock.json
+          cache-dependency-path: ui/${{ matrix.ui }}/package-lock.json
 
       - name: Install dependencies
-        working-directory: ui/digitize
+        working-directory: ui/${{ matrix.ui }}
         run: npm ci
 
       - name: Run Prettier check
-        working-directory: ui/digitize
+        working-directory: ui/${{ matrix.ui }}
         run: npm run format:check
 
   lint:
-    name: Lint
+    name: Lint (${{ matrix.ui }})
     runs-on: ubuntu-latest
-
+    strategy:
+      fail-fast: false
+      matrix:
+        ui: [catalog, chatbot, digitize]
     steps:
       - name: Checkout repo
         uses: actions/checkout@v7
@@ -58,28 +66,12 @@ jobs:
         with:
           node-version: 22
           cache: 'npm'
-          cache-dependency-path: ui/digitize/package-lock.json
+          cache-dependency-path: ui/${{ matrix.ui }}/package-lock.json
 
       - name: Install dependencies
-        working-directory: ui/digitize
+        working-directory: ui/${{ matrix.ui }}
         run: npm ci
 
       - name: Run linter
-        working-directory: ui/digitize
+        working-directory: ui/${{ matrix.ui }}
         run: npm run lint
-
-  build-publish-image:
-    name: Build and Publish Image
-    needs: [format, lint]
-    uses: ./.github/workflows/build-and-publish-image.yml
-    with:
-      working-directory: 'ui/digitize'
-    secrets: inherit
-
-  scan:
-    uses: ./.github/workflows/scanner.yml
-    with:
-      path: 'ui/digitize'
-      image: 'digitize-ui'
-
-# Made with Bob

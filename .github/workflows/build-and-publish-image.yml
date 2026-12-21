@@ -1,5 +1,9 @@
 name: Build and Publish Image
 
+# Builds one image (one architecture) with the content-addressed tag computed by hack/image-tags.sh
+# and pushes it. Callers only invoke this for images the plan (hack/ci/plan-images.sh) found missing
+# from the registry, so there is no tag to bump and nothing is rebuilt when the content is unchanged.
+
 on:
   workflow_call:
     inputs:
@@ -14,6 +18,15 @@ on:
        required: false
        type: string
        default: 'ubuntu-24.04-ppc64le-p10'
+      # Branch the images are tagged with (<branch>-<hash>).
+      branch:
+       required: true
+       type: string
+      # Whether the image is pushed. False for pull requests from forks (no secrets).
+      push:
+       required: false
+       type: boolean
+       default: true
 
 env:
   ICR_REGISTRY: icr.io
@@ -29,24 +42,36 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
-      
+
+      - name: Install tools
+        run: hack/ci/setup-tools.sh
+
       - name: Build Image
         working-directory: ${{ inputs.working-directory }}
+        env:
+          IMAGE_BRANCH: ${{ inputs.branch }}
+          # Images built here look up their siblings (service-base, and for ai-services every other
+          # image) in the registry. A run that pushes finds them there. A run that cannot push
+          # (fork pull request) only checks that the build works, with the tags CI would have built.
+          IMAGE_FALLBACK: ${{ inputs.push && 'none' || 'plan' }}
+          BASE_FALLBACK: ${{ inputs.push && 'none' || 'main' }}
         run: |
+          # TAG comes from hack/image-tag.mk. Services also resolve their service-base image,
+          # which an earlier job in this run has already pushed.
           make build \
             SERVICE=${{ inputs.service }} \
             REGISTRY=${{ env.ICR_REGISTRY }}/${{ env.ICR_NAMESPACE }} \
             REGISTRY_USER=${{ secrets.ICR_USERNAME }} \
             REGISTRY_PASSWORD=${{ secrets.ICR_APIKEY }}
-      
+
       - name: Publish image
+        if: ${{ inputs.push }}
         working-directory: ${{ inputs.working-directory }}
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release-'))
+        env:
+          IMAGE_BRANCH: ${{ inputs.branch }}
         run: |
-          # Also publish the image tagged with the branch name (e.g. main, release-1.0)
           make push \
             SERVICE=${{ inputs.service }} \
-            BRANCH_TAG=${GITHUB_REF_NAME//\//-} \
             REGISTRY=${{ env.ICR_REGISTRY }}/${{ env.ICR_NAMESPACE }} \
             REGISTRY_USER=${{ secrets.ICR_USERNAME }} \
             REGISTRY_PASSWORD=${{ secrets.ICR_APIKEY }}

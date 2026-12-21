@@ -3,26 +3,16 @@ name: Scan Image
 on:
   workflow_call:
     inputs:
-      # Path to the directory containing the Makefile used to build/tag the image (e.g. 'images/caddy', 'services').
-      path:
-        required: false
-        type: string
-      # Service name passed to the Makefile targets (e.g. 'chatbot', 'digitize'). Only needed when multiple
-      # services share the same path (i.e. the 'services' directory).
-      service:
-        required: false
-        type: string
-      # When true, skips the image build step and pulls the latest image directly from the registry.
-      # When false (default), the image is built locally from source before scanning.
-      skip-image-build:
-        required: false
-        type: boolean
-        default: false
-      # Name of the image in the registry (e.g. 'caddy', 'chatbot-service'). Used to construct the full
-      # image reference when pulling from the registry (skip-image-build: true).
+      # Name of the image in the registry (e.g. 'caddy', 'chatbot-service').
       image:
+        required: true
+        type: string
+      # Full reference to scan. Defaults to the moving :main tag of the image, which the scheduled
+      # scan uses. The images workflow passes the content-addressed tag it has just pushed.
+      image-ref:
         required: false
         type: string
+        default: ''
       # When true (default), Trivy only reports vulnerabilities that have a known fix available.
       # Set to false to also report unfixed/unpatched CVEs.
       ignore-unfixed:
@@ -47,23 +37,10 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
-      - name: Build image
-        if: ${{ !inputs.skip-image-build }}
-        working-directory: ${{ inputs.path }}
-        run: |
-          make build \
-            SERVICE=${{ inputs.service }} \
-            REGISTRY=${{ env.ICR_REGISTRY }} \
-            REGISTRY_USER=${{ secrets.ICR_USERNAME }} \
-            REGISTRY_PASSWORD=${{ secrets.ICR_APIKEY }}
-
-      - name: Pull latest image tag
-        if: ${{ inputs.skip-image-build }}
-        working-directory: ${{ inputs.path }}
-        run: |
-          TAG_VALUE=$(make image-tag SERVICE=${{ inputs.service }})
-          IMAGE_NAME=${{ env.ICR_REGISTRY }}/${{ inputs.image }}:${TAG_VALUE}
-          podman pull --creds ${{ secrets.ICR_USERNAME }}:${{ secrets.ICR_APIKEY }} $IMAGE_NAME
+      - name: Pull image
+        env:
+          IMAGE_REF: ${{ inputs.image-ref != '' && inputs.image-ref || format('{0}/{1}:main', env.ICR_REGISTRY, inputs.image) }}
+        run: podman pull --creds ${{ secrets.ICR_USERNAME }}:${{ secrets.ICR_APIKEY }} "$IMAGE_REF"
 
       - name: Save image in file
         run: |

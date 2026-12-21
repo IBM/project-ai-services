@@ -1,0 +1,42 @@
+name: Image Lint
+
+# Checks the image manifest (hack/images.yaml) and the tag tooling. There is no version to bump by
+# hand any more: image tags are derived from content, so this replaces the old "check version bump".
+
+on:
+  pull_request:
+    branches:
+      - main
+      - 'release-*'
+    paths:
+      - 'services/**'
+      - 'images/**'
+      - 'ui/**'
+      - 'ai-services/**'
+      - 'mcp/**'
+      - 'hack/**'
+      - '.github/workflows/**'
+
+concurrency:
+  group: "${{ github.workflow }}-${{ github.ref }}"
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint image manifest
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Install tools
+        run: hack/ci/setup-tools.sh
+
+      - name: Check the manifest, Makefiles, Containerfiles and values.yaml files
+        run: hack/lint-images.sh --strict
+
+      - name: Test the tag, resolve and plan scripts
+        run: hack/tests/images_test.sh
