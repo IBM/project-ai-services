@@ -160,6 +160,39 @@ check "--dry-run changes nothing" \
 sed -i.bak "/^chatbot-ui:/d" "$FAKE_REGISTRY"; rm -f "$FAKE_REGISTRY.bak"
 expect_rc 2 "a missing source image fails the run" "$RETAG" --plan "$TMP/plan.json" --phase moving
 
+echo "release-branch.sh and promote-release.sh"
+RB="$HACK/ci/release-branch.sh"
+check "release tag maps to its release branch" test "$("$RB" v0.5.0)" = release-0.5
+check "a release candidate maps to the same branch" test "$("$RB" v0.5.0-rc.4)" = release-0.5
+expect_rc 2 "a non-version is rejected" "$RB" main
+
+# A fake promote-images.sh: copies the image like the real one, minus cosign.
+cat >"$TMP/fake-promote" <<'EOS'
+#!/usr/bin/env bash
+while [[ $# -gt 0 ]]; do case "$1" in -s) s="$2"; shift 2 ;; -d) d="$2"; shift 2 ;; *) shift ;; esac; done
+"$SKOPEO" copy --all "docker://$s" "docker://$d"
+EOS
+chmod +x "$TMP/fake-promote"
+PROMOTE="$HACK/promote-release.sh"
+export PROMOTE_IMAGES="$TMP/fake-promote" REGISTRY_PASSWORD=x
+seed release-0.5
+sed -i.bak '/^chatbot-ui:/d' "$FAKE_REGISTRY"; rm -f "$FAKE_REGISTRY.bak"
+echo "chatbot-ui:main-$CHAT_H" >>"$FAKE_REGISTRY"
+check "an image only on main is found for a release" "$PROMOTE" --version v0.5.0 --dry-run
+"$PROMOTE" --version v0.5.0 >/dev/null 2>&1
+check "the content tag is promoted with the digest of its source" \
+    bash -c "grep -qE '^prod-chatbot-ui:main-$CHAT_H main-$CHAT_H\$' '$FAKE_REGISTRY'"
+check "the release alias points at the same digest" \
+    bash -c "grep -qE '^prod-chatbot-ui:v0.5.0 main-$CHAT_H\$' '$FAKE_REGISTRY'"
+check "every image is promoted" test "$(grep -c '^prod-.*:v0.5.0 ' "$FAKE_REGISTRY")" = 18
+check "promoting again is a no-op" "$PROMOTE" --version v0.5.0
+echo "prod-caddy:v0.5.0 deadbeef" >>"$FAKE_REGISTRY"
+sed -i.bak '/^prod-caddy:v0.5.0 [0-9a-f]\{12\}$/d;/^prod-caddy:v0.5.0 release/d' "$FAKE_REGISTRY"; rm -f "$FAKE_REGISTRY.bak"
+expect_rc 2 "an alias that points elsewhere is not overwritten" "$PROMOTE" --version v0.5.0
+sed -i.bak '/^chatbot-ui:/d' "$FAKE_REGISTRY"; rm -f "$FAKE_REGISTRY.bak"
+expect_rc 2 "a release with a missing image is refused" "$PROMOTE" --version v0.5.1
+unset PROMOTE_IMAGES REGISTRY_PASSWORD
+
 echo
 echo "passed: $pass, failed: $fail"
 [[ $fail -eq 0 ]]

@@ -11,6 +11,8 @@ refs=(); for a in "$@"; do case "$a" in docker://*) refs+=("${a#docker://}") ;; 
 
 parse() { # parse <ref>: sets repo, name, tag
     repo="${1%:*}"; name="${repo##*/}"; tag="${1##*:}"
+    # The production registry is a separate set of repositories: its names get a "prod-" prefix.
+    case "$repo" in */ai-services/*) name="prod-$name" ;; esac
 }
 digest_of() { # digest_of <name> <tag>: prints the digest, returns 1 when the tag is missing
     local line n="$1" t="$2"
