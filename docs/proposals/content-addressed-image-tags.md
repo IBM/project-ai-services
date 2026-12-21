@@ -1,6 +1,6 @@
 # Content-addressed image tags and build-time image resolution
 
-Status: Proposal (design decisions agreed, retention policy open)
+Status: Implemented (retention policy for PR-branch tags still open). Section 16 lists where the implementation differs from the first draft below.
 Scope: image build/promotion CI, `ai-services` binary and container build, embedded assets
 
 ## 1. Problem
@@ -71,27 +71,27 @@ One file, `hack/images.yaml`, replaces the two component lists in the Python scr
 
 ```yaml
 registry: icr.io/ai-services-cicd
+external: [opensearch]            # referenced from assets, not built here, keeps its pinned tag
 images:
   service-base:
-    context: images/service-base
-    containerfile: Containerfile
+    dir: images/service-base
 
   chatbot-service:
+    dir: services/chatbot
     context: services
     containerfile: chatbot/Containerfile
-    inputs:                       # folders that affect the image content
-      - services/chatbot
-      - services/common
-    base: service-base            # resolved tag is passed as BASE_IMAGE build arg
-    values:                       # where the binary embeds this image
-      - {file: ai-services/assets/services/chat/podman/values.yaml,    key: backend.image}
-      - {file: ai-services/assets/services/chat/openshift/values.yaml, key: backend.image}
+    inputs: [services/chatbot, services/common]   # folders that affect the image content
+    base: service-base            # its hash is folded in, and its tag is passed as BASE_IMAGE
+
+  tools:
+    dir: images/tools
+    platforms:                    # one CI job per entry, then a manifest list
+      - {arch: ppc64le, runner: ubuntu-24.04-ppc64le-p10}
+      - {arch: amd64, runner: ubuntu-24.04}
 
   ai-services:
-    context: ai-services
-    inputs: [ai-services]
-    embeds: all-owned-images      # tag also depends on every image it embeds
-    values: [ ... ]               # backend / worker entries
+    dir: ai-services
+    embeds: true                  # also depends on every other image it embeds
 ```
 
 `inputs` are repository folders. Third-party pinned images are not listed.
@@ -144,7 +144,7 @@ flowchart TD
 ```
 
 - **CI on a PR:** if any candidate exists, the image is not rebuilt. A PR that touches only `ai-services` reuses the existing `main-<H>` service images and builds just `feature-x-<H>` for `ai-services` itself.
-- **CI on `main` / `release-*`:** only `<this-branch>-<H>` counts as existing. The PR built `feature-x-<H>`, so the first push to `main` after a merge builds `main-<H>` for every image the PR changed. To avoid that rebuild, CI can instead copy the PR tag with `skopeo copy` when `feature-x-<H>` exists. That needs the PR branch name, which is not known after a squash merge, so it is left as an optional optimisation.
+- **CI on `main` / `release-*`:** only `<this-branch>-<H>` counts as existing. The PR built `feature-x-<H>`, so the first push to `main` after a merge has no `main-<H>`. CI does not rebuild: the planner (`hack/ci/plan-images.sh`) looks the content up under any branch (`--any-branch`), and `hack/ci/retag-images.sh` copies it to `main-<H>` with `skopeo copy --all`, which keeps the digest. The PR branch name is not needed, because the lookup is by `H`. `ai-services` is the exception: it embeds branch-specific tags, so it is rebuilt on `main`.
 - **Binary build:** the embedded reference is the candidate that was found, so `values.yaml` can name `main-…` for one image and `feature-x-…` for another in the same binary.
 - **Releases:** a `v*` tag push has no branch. The candidate list is `release-<N>` (derived from the tag), then `main`.
 - **Retention:** branch-prefixed tags make it easy to garbage-collect PR branch images by prefix. The registry cleanup policy must keep `main-*` and `release-*` tags.
@@ -196,8 +196,8 @@ Rules:
 
 `image-tags.sh` checks `git status --porcelain` for each input folder. If a folder is dirty, the tag becomes `<branch>-<hash>-dirty` computed from the working-tree contents. That tag is never in the registry, so:
 
-- `make bin` fails with a clear message ("component X has local changes; build it locally with `make build` or commit first"), or
-- with `ALLOW_DIRTY=1` it falls back to the `main-<H>` candidate, or to the moving `main` tag if none exists.
+- `make bin` fails and names the image ("no image found … Push the branch so CI builds them, or use IMAGE_FALLBACK=main"), or
+- with `IMAGE_FALLBACK=main` it uses the moving `main` tag for every image that is not in the registry.
 
 CI always runs on clean checkouts.
 
@@ -230,13 +230,14 @@ sequenceDiagram
     CI->>CI: build ai-services binary with overlay
 ```
 
-### 6.2 Changes to `build-and-publish-image.yml`
+### 6.2 Workflows
 
-- New first step: compute the tag and check the registry. Output `exists=true|false`.
-- Build and push steps get `if: steps.check.outputs.exists == 'false'`.
-- Push `image:<branch>-<H>` for every run where secrets are available (push events and same-repo PRs). Fork PRs keep the current behaviour (build only, no push).
-- Keep the moving `BRANCH_TAG` push (`main`, `release-N`, no hash) on `main` and `release-*`. It is the dev fallback described in section 8.
-- Remove the push of the old semver tag.
+- `.github/workflows/images.yml` is the orchestrator. Its `plan` job runs `hack/ci/plan-images.sh`, which resolves every image against the registry and emits the actions and job matrices. The later jobs run only what the plan lists.
+- `build-and-publish-image.yml` is the reusable build job. It takes `branch` and `push`, installs the tools (`hack/ci/setup-tools.sh`), runs `make build` and `make push` with `IMAGE_BRANCH`, and pushes `<branch>-<H>`.
+- Pull requests from forks have no secrets: they plan and build what changed, but push nothing (`push: false`).
+- The old semver tag push is gone. The moving tag (`main`, `release-N`) is updated by the `moving-tags` job, from the plan, only after every image of the run exists.
+- `scanner.yml` pulls the image the run pushed (or `:main` for the scheduled scan) instead of building it again.
+- `ui-checks.yml` keeps the UI `format` and `lint` jobs that lived in the per-component UI workflows. `image-lint.yml` runs `hack/lint-images.sh --strict` and `hack/tests/images_test.sh`.
 
 ### 6.3 Build order
 
@@ -244,10 +245,10 @@ Per-component workflows can keep their `paths:` filters as a cost optimisation, 
 
 | Option | Description | Trade-off |
 |---|---|---|
-| A (recommended) | One orchestrator workflow with jobs ordered by `needs:`: `tags` → `service-base` → `services, ui, images` (matrix) → `ai-services` | Simple ordering. Single place to maintain |
+| A (chosen) | One orchestrator workflow with jobs ordered by `needs:`: `plan` → `copy` → `base` (service-base) → `build` (matrix) → `tools-manifest` → `ai-services` → `moving-tags` → `scan` | Simple ordering. Single place to maintain |
 | B | Keep per-component workflows, make dependents wait on the base image existing | More moving parts, race conditions |
 
-The existing `scanner.yml` workflow builds the image again to scan it. It should build with the same tag logic so scans test the exact published content.
+The multi-arch `tools` image is built once per platform listed in `hack/images.yaml` (`<tag>-<arch>`), then `make manifest` publishes the manifest list under the plain tag.
 
 ### 6.4 Containerfile changes
 
@@ -267,7 +268,7 @@ Each component Makefile keeps `IMAGE=` and drops `TAG?=`. Shared logic moves int
 TAG ?= $(shell $(REPO_ROOT)/hack/image-tags.sh --image $(IMAGE))
 ```
 
-`make image-tag` stays and prints the computed tag, so the PR-preview Jenkinsfile keeps working unchanged. `TAG=...` on the command line still overrides it.
+`make image-tag` stays and prints the computed tag. `TAG=...` on the command line still overrides it. `IMAGE_BRANCH` sets the branch prefix when the checkout has no branch (a release tag, a detached head).
 
 ## 7. Component 4: resolving images at binary build time
 
@@ -299,22 +300,24 @@ Splitting avoids needing `.git` inside the container build:
 | `hack/make-overlay.sh` | no | no | `image-tags.json` + manifest + source tree | `overlay.json` + temp files |
 | registry check (`skopeo inspect`) | no | yes | `image-tags.json` | exit code |
 
-For the `ai-services` container image, CI runs `image-tags.sh` and the registry check on the host, copies `image-tags.json` into the build context, and the Containerfile runs `make-overlay.sh` with absolute container paths before `go build`. This avoids duplicating logic in the Containerfile.
+In practice the lookup and the overlay are produced by `hack/resolve-images.sh` (tags plus registry check, writes `resolved.json`) and `hack/make-overlay.sh`. For the `ai-services` container image, `make build` runs both on the host and writes the overlay to `ai-services/.overlay` (gitignored), which is part of the build context. The Containerfile only runs `go build -overlay`, so it needs neither git nor registry access.
 
 ### 7.4 Makefile targets
 
 | Target | Behaviour |
 |---|---|
-| `make bin`, `binary`, `binaries` | run the full chain above (default `IMAGE_RESOLVE=true`) |
-| `make bin IMAGE_RESOLVE=false` | plain `go build`, embedded images stay untagged (dev only) |
-| `make bin ALLOW_DIRTY=1` | dirty components fall back to the `main-<H>` candidate, or the moving `main` tag |
-| `make resolve-images` | print the resolved image table, no build |
+| `make bin`, `binary`, `binaries`, `build` | resolve every image (`resolve-images` target), write the overlay, then build |
+| `... IMAGE_RESOLVE=false` | plain `go build`, no registry access. Embedded images are untagged and read as `:main` at run time |
+| `... IMAGE_FALLBACK=main` | use the moving `:main` tag for images not in the registry yet (local builds of unpushed changes) |
+| `... IMAGE_BRANCH=<branch>`, `IMAGE_CANDIDATES=a,b` | branch prefixes to try, in order. Default: current branch, PR base, `main` |
+| `... IMAGE_ANY_BRANCH=true` | accept the right content under any branch prefix (PR preview) |
+| `... IMAGE_ALLOW_MISSING=` | fail when `ai-services` itself is not found. By default it may be missing, since it is the image being built (releases clear it) |
 
-`release.yml` already calls `make binaries`, so it picks this up with no workflow change other than registry credentials for the verification step.
+`release.yml` runs `make binaries` with `IMAGE_BRANCH=release-<N>`, `IMAGE_CANDIDATES=release-<N>,main` and `IMAGE_ALLOW_MISSING=` and registry credentials, so a missing image fails the release build.
 
 ### 7.5 Go change
 
-`vars.ToolImage` becomes `"icr.io/ai-services-cicd/tools"` and the tag is injected with `-X`. A tiny helper (`vars.ToolImage` stays a string, so the six `--tool-image` flags and e2e usage do not change).
+`vars.ToolImage` defaults to `icr.io/ai-services-cicd/tools:main` and the resolved reference is injected with `-X`. It stays a string, so the `--tool-image` flags and e2e usage do not change. `utils.DefaultImageTags` adds `:main` to untagged owned images when the three embedded `values.yaml` readers load them (`catalog.go`, `templates/embed.go`, `catalog/utils/common.go`).
 
 ## 8. What an unresolved (plain `go build` / `go run`) build does
 
@@ -334,24 +337,27 @@ sequenceDiagram
     autonumber
     participant Rel as v* tag push
     participant GH as release.yml
-    participant Tags as image-tags.sh
     participant CICD as icr.io/ai-services-cicd
+    participant Sign as Jenkins signature pipeline
+    participant Prom as hack/promote-release.sh
     participant Prod as icr.io/ai-services
 
-    Rel->>GH: tag pushed
-    GH->>Tags: compute tags (clean checkout)
-    GH->>CICD: verify all tags exist (release-N-H, then main-H)
-    GH->>GH: make binaries (overlay uses CICD tags)
-    Note over GH,Prod: promotion (existing hack/promote-images.sh)
+    Rel->>GH: tag pushed (v0.5.0)
+    GH->>CICD: resolve every image: release-0.5-H, then main-H
+    GH->>GH: make binaries (overlay uses the found tags). Missing image fails the build
+    Sign->>CICD: resolve the same images, cosign sign them (no rebuild)
+    Prom->>CICD: resolve the same images
     loop each owned image
-        GH->>Prod: promote-images.sh -s CICD/img:<found-tag> -d PROD/img:<found-tag>
+        Prom->>Prod: promote-images.sh: copy image + signature as release-0.5-H
+        Prom->>Prod: copy release-0.5-H to v0.5.0 (same digest)
     end
-    GH->>GH: attach binaries to draft release
 ```
 
-- Promotion keeps its existing signature copying, and it moves from `name:semver` to `name:<branch>-<H>`. The promoted tag is immutable, so `--on-conflict fail` is safe: if it already exists with the same digest it can be treated as success.
-- For release binaries, the overlay registry switches to the production registry. One variable: `IMAGE_REGISTRY`.
-- Human-readable release tags (`v1.2.0`) can be applied to the same digests at promotion time as additional tags if wanted. They are not required for deployment.
+- `hack/ci/release-branch.sh` maps `v0.5.0` and `v0.5.0-rc.4` to `release-0.5`.
+- The signing pipeline no longer rebuilds images with the version as tag. It resolves the release's images by content and signs those, so the signed image is the one the binary embeds.
+- `hack/promote-release.sh` wraps `promote-images.sh` (signature copy included). A tag that already has the same digest is skipped. A tag with a different digest is an error, so `--on-conflict fail` stays safe.
+- The `vX.Y.Z` alias is applied at promotion only. Deployments use the content tag.
+- opensearch is not built here. It is signed from its pinned reference.
 
 ## 10. Checks that replace the Python scripts
 
@@ -363,25 +369,29 @@ Delete `check_makefile_version_bump.py` and `check_image_names.py`. Replace them
 - an owned image referenced in `assets/` is missing from the manifest,
 - a manifest entry points to a folder or `values.yaml` key that does not exist.
 
-The `bump-image-version.yml` workflow is reduced to calling this lint and a dry run of `image-tags.sh`.
+`bump-image-version.yml` is replaced by `image-lint.yml`, which runs `hack/lint-images.sh --strict` and `hack/tests/images_test.sh`.
 
 ## 11. Files affected
 
 | Area | Files | Change |
 |---|---|---|
-| New | `hack/images.yaml`, `hack/image-tags.sh`, `hack/make-overlay.sh`, `hack/image-tag.mk`, `hack/lint-images.sh` | add |
-| CI | `build-and-publish-image.yml`, `scanner.yml`, `release.yml`, `bump-image-version.yml`, the per-component image workflows | skip-if-exists, content-tag push, orchestrator, lint |
+| New scripts | `hack/images.yaml`, `image-tags.sh`, `resolve-images.sh`, `make-overlay.sh`, `image-tag.mk`, `lint-images.sh`, `promote-release.sh` | add |
+| New CI scripts | `hack/ci/setup-tools.sh`, `plan-images.sh`, `retag-images.sh`, `release-branch.sh` | add |
+| Tests | `hack/tests/images_test.sh`, `hack/tests/fake-skopeo` | add (fake registry, no network) |
+| CI | `images.yml`, `image-lint.yml`, `ui-checks.yml` | add |
+| CI | `build-and-publish-image.yml`, `scanner.yml`, `image-scanner.yml`, `release.yml`, `go-checks.yml` | rewritten or adapted |
+| CI | 18 per-component image workflows, `bump-image-version.yml` | delete |
 | Python checks | `check_makefile_version_bump.py`, `check_image_names.py` | delete |
-| Makefiles | 18 component Makefiles, `services/Makefile`, `ai-services/Makefile`, `ai-services/tests/e2e/cli/Makefile` | drop `TAG`, include `image-tag.mk`, resolve step |
-| Containerfiles | 7 service Containerfiles | `ARG BASE_IMAGE` |
-| Assets | 21 `values.yaml` files | drop tags on owned images |
-| Go | `vars/var.go`, `templates/embed.go`, `catalog/catalog.go` (fallback only) | `ToolImage` untagged, optional `:main` normalisation |
-| Jenkins | `hack/cicd/pr-preview/Jenkinsfile`, `signature-pipelines/*`, `security-scan/*` | use computed tags instead of `yq` rewrites |
-| Docs | `Release-Guide.md`, `CONTRIBUTING.md`, `INSTALLATION.md` | document the new flow |
+| Makefiles | 18 component Makefiles, `services/Makefile`, `ai-services/Makefile` | drop `TAG`, include `image-tag.mk`, resolve step |
+| Containerfiles | 7 service Containerfiles, `ai-services/Containerfile` | `ARG BASE_IMAGE`, overlay from build context |
+| Assets | 19 `values.yaml` files (57 references) | drop tags on owned images. opensearch keeps its pin |
+| Go | `utils/image.go`, `vars/var.go`, `catalog/catalog.go`, `cli/templates/embed.go`, `catalog/utils/common.go` | `:main` default for untagged images |
+| Jenkins | `signature-pipelines/*`, `pr-preview/Jenkinsfile` | resolve by content, no rebuild, no `yq` rewrite |
+| Docs | `Release-Guide.md`, `CONTRIBUTING.md`, `aiservices-podman-dev-guide.md` | document the new flow |
 
 ## 12. Rollout
 
-Each phase is independently mergeable and keeps the old flow working until phase 5.
+The phases below are the commit layers of the implementation, in order. They were delivered together on one branch rather than as separate PRs.
 
 ```mermaid
 flowchart LR
@@ -405,32 +415,36 @@ flowchart LR
 
 ## 13. Test plan
 
-| Test | How |
+`hack/tests/images_test.sh` runs against a fake skopeo and needs no network. It covers:
+
+| Test | Where |
 |---|---|
-| Tag stability | change an unrelated folder, rebase, squash: tags for untouched images stay equal |
-| Tag sensitivity | change one file in `services/common`: only services plus `ai-services` tags change |
-| Base cascade | change `images/service-base`: all 7 services and `ai-services` change, UIs do not |
-| Skip-if-exists | re-run CI on the same commit: no build, no push |
-| Branch reuse | PR changing only `ai-services`: service images resolve to existing `main-<H>`, only `ai-services` is built |
-| Tag validity | branch names with `/`, uppercase, or over 40 chars produce valid tags |
-| Overlay correctness | unit test: run the binary's template loader and assert every owned image has a `<branch>-<H>` tag and every pinned third-party image is unchanged |
-| Clean tree | `git status --porcelain` is empty after `make binaries` |
-| Missing tag | delete a tag in a test registry: build fails and names the missing image |
-| Dirty tree | edit a service locally: build fails with the explicit message, `ALLOW_DIRTY=1` falls back |
-| Unit tests | existing `go test` and `go vet` with BUILDTAGS from the Makefile pass unchanged |
+| Tag stability and sanitisation (branch is not part of `H`, 40 character limit, valid characters) | `image-tags.sh` |
+| Base cascade (`service-base` hash is folded into every service) | `image-tags.sh` |
+| Lookup order, `--any-branch`, `--fallback main\|plan`, `--allow-missing` | `resolve-images.sh` |
+| A registry error aborts (exit 2) instead of being read as "missing" | `resolve-images.sh` |
+| Overlay: source assets untouched, owned images tagged, `ai-services` is not confused with `ai-services-mcp`, opensearch pinned, missing image is an error | `make-overlay.sh` |
+| Empty registry builds everything, a PR with all images on `main` builds nothing, one changed image builds only that image, fork PR pushes nothing | `plan-images.sh` |
+| Push to `main` copies the PR images to `main-<H>` without rebuilding and rebuilds only `ai-services` | `plan-images.sh`, `retag-images.sh` |
+| Copy and moving phases keep the digest, are idempotent, `--dry-run` changes nothing, a missing source fails | `retag-images.sh` |
+| Release branch derivation, promotion by content tag plus alias, repeat is a no-op, a different digest is refused, a missing image refuses the release | `release-branch.sh`, `promote-release.sh` |
+
+Also run: `hack/lint-images.sh --strict`, `go vet` and `go test ./internal/...` with the Makefile BUILDTAGS (see `AGENTS.md`), `actionlint` on the workflows, and `bash -n` on the scripts. `utils/image_test.go` covers the `:main` default for untagged images.
+
+Not covered by the automated tests, to verify on the first real run: the registry cleanup policy, the Jenkins pipelines, and an end-to-end deploy of a release candidate on Podman and OpenShift.
 
 ## 14. Risks and mitigations
 
 | Risk | Mitigation |
 |---|---|
 | Manifest drifts from reality (new image forgotten) | lint step cross-checks `assets/` references against the manifest |
-| Registry outage blocks binary builds | verification can be skipped with `VERIFY_IMAGES=false` for local use. It is never skipped in release |
+| Registry outage blocks binary builds | `IMAGE_RESOLVE=false` builds without the registry for local use. Release builds always resolve. An outage is never read as "missing": only a "manifest unknown" answer is |
 | Same content gets one tag per branch, so the registry grows faster | lookup reuses `main-<H>`, a cleanup policy deletes PR-branch tags by prefix and keeps `main-*` and `release-*` |
 | Cascading rebuilds are expensive (a `service-base` change rebuilds all) | acceptable and correct. Previously this was a manual and error-prone cascade. Scanning stays per image |
 | `ai-services` tag changes on any embedded image change | intended. It is what removes stale references |
 | Overlay paths must be absolute and are sensitive to `-trimpath` | covered by the spike. `make-overlay.sh` always writes absolute paths |
 | Tools reading `values.yaml` directly from git (e.g. docs, Tilt, BYOS examples) see untagged images | Tiltfiles already build local images. BYOS docs get a note. The manifest provides a lookup table |
-| Dirty or non-git builds (tarball source) | `ALLOW_DIRTY` fallback and the moving `:main` default in section 8 |
+| Dirty or non-git builds (tarball source) | `IMAGE_FALLBACK=main`, `IMAGE_RESOLVE=false` and the moving `:main` default in section 8 |
 
 ## 15. Decisions
 
@@ -442,6 +456,19 @@ Decided:
 4. PR-preview Jenkins consumes the published content tags instead of building locally and rewriting with `yq`.
 5. Promotion also applies a human-readable `vX.Y.Z` tag as an alias to the same digest. It is applied at promotion only and is not used for deployment.
 
+Also decided: the `copy` and `moving` retag phases (section 5.3), the candidate list with `--any-branch`, and rebuilding `ai-services` on every push instead of copying it.
+
 Still open:
 
 - Retention for PR-branch tags. Recommended: a registry cleanup policy that prunes by branch prefix and keeps `main-*` and `release-*`. How long to keep PR-branch tags is not decided.
+
+## 16. As implemented: differences from the first draft
+
+- The manifest uses `dir`, `context`, `containerfile`, `inputs`, `base`, `embeds` and `platforms`. There is no `values:` list: `make-overlay.sh` rewrites every owned image found in the `values.yaml` files under `ai-services/assets`, except the external ones (opensearch).
+- `hack/resolve-images.sh` does the registry lookup and `hack/ci/plan-images.sh` turns it into the build plan. Neither existed in the draft, which had a single `image-tags.sh` plus an inline check.
+- `hack/image-tags.sh` prints a JSON map by name (not an array) with `tag`, `hash`, `branch`, `dirty` and `ref`.
+- A folder with uncommitted changes gets a `-dirty` tag. There is no `ALLOW_DIRTY`. Use `IMAGE_FALLBACK=main`.
+- CI retags instead of rebuilding after a merge (`copy` phase), and moves the moving tag last (`moving` phase), so `main` never points at a partial set.
+- `ai-services` is rebuilt on every push, because it embeds branch-specific tags. Its tag carries the branch it was built on, and the promoted tag carries the release branch.
+- The Jenkins signature pipeline resolves instead of rebuilding. The PR preview resolves with `IMAGE_ANY_BRANCH=true`, since a PR number or commit does not give a branch name.
+- Unit tests of the overlay's effect on the binary were replaced by `make-overlay.sh` tests plus a manual check of the embedded strings, because the overlay is a build input, not a Go package.

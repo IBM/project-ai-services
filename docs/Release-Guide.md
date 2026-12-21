@@ -53,17 +53,18 @@ Sign release artifacts to ensure authenticity and integrity.
 
 ### 2. Image Signing
 
-Sign container images to establish trust and verify provenance.
+Sign container images to establish trust and verify provenance. Images are not rebuilt for a release: every image is tagged `<branch>-<content hash>` when the [Images workflow](https://github.com/IBM/project-ai-services/actions/workflows/images.yml) builds it, and the release uses the images that match the content of the release commit.
+
+**Before you start**: the Images workflow must have finished on the release branch (`release-<major>.<minor>`, for example `release-0.5` for `v0.5.0`) or on `main`. The release workflow and the signing pipeline look each image up in that order and fail, naming the image, if one is missing.
 
 **Pipeline URL**: [image-code-signing-service](https://sys-powercloud-team-jenkins.swg-devops.com/job/ai-services/job/image-code-signing-service/)
 
 **Procedure**:
 
 1. Navigate to the Jenkins pipeline and trigger a new build
-2. Provide the following input parameters:
-   - **Release Tag**: The version tag for the release (e.g., `v0.2.0`)
-   - **Registry**: The target registry location (e.g., `icr.io/ai-services`)
-3. The pipeline will automatically sign the IBM Cloud Registry (ICR) images associated with the release tag
+2. Provide the following input parameter:
+   - **VERSION**: The version tag for the release (e.g., `v0.2.0`)
+3. The pipeline resolves the release's images from `icr.io/ai-services-cicd` and signs them. See the [pipeline README](../hack/cicd/signature-pipelines/README-image-signature-pipeline.md)
 4. Verify the signature has been uploaded to the GitHub release artifacts
 
 ### 3. Signature Verification
@@ -83,18 +84,24 @@ Promote verified images from the private registry to the public registry.
 
 **Procedure**:
 
-1. Execute the image promotion script with appropriate parameters
+1. Run the release promotion script. It resolves the same images the release binaries embed, copies each one (and its signature) to the production registry under its content tag, and adds a `<version>` alias on the same digest
 2. Verify successful promotion by checking image availability in the public registry
-3. Confirm image tags and metadata are correctly propagated
+3. Confirm the `<version>` alias and the content tag point at the same digest
 
 **Example**:
 ```bash
-# Promote images using the promotion script
-./hack/promote-images.sh \
-  -s icr.io/ai-services-cicd/tools:v1.0.0 \
-  -d icr.io/ai-services/tools:v1.0.0 \
-  -p YOUR_API_KEY
+export REGISTRY_PASSWORD=YOUR_API_KEY
+
+# See what would be promoted
+./hack/promote-release.sh --version v1.0.0 --dry-run
+
+# Promote
+./hack/promote-release.sh --version v1.0.0
 ```
+
+Promotion is safe to repeat: a tag that already points at the same digest is skipped. A tag that points at a different digest makes the script fail instead of overwriting it.
+
+The content tag (for example `icr.io/ai-services/tools:release-1.0-3f2a9c1d7e4b`) is what the released `ai-services` binary deploys. The `v1.0.0` alias is for people and is not used for deployment. To promote a single image by hand, use `hack/promote-images.sh` as before.
 
 ---
 
