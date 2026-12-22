@@ -11,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/middleware"
 	apirepo "github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/repository"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/db/models"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/db/repository"
@@ -239,7 +240,8 @@ func (h *WorkerHandler) ListWorkers(c *gin.Context) {
 		return
 	}
 
-	appIDMap, err := h.fetchAppIDs(ctx, workers)
+	userID := c.GetString(middleware.CtxUserIDKey)
+	appIDMap, err := h.fetchAppIDs(ctx, workers, userID)
 	if err != nil {
 		logger.ErrorfCtx(ctx, "worker handler: failed to fetch application IDs for workers: %v", err)
 		c.JSON(http.StatusInternalServerError, ErrorResponse{Error: "failed to fetch application IDs"})
@@ -312,12 +314,19 @@ func (h *WorkerHandler) GetWorker(c *gin.Context) {
 		return
 	}
 
-	appIDMap, err := h.repo.GetApplicationIDsByWorkerIDs(ctx, []uuid.UUID{workerID})
-	if err != nil {
-		logger.ErrorfCtx(ctx, "worker handler: failed to fetch application IDs for worker %s: %v", workerID, err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to fetch application IDs"})
+	userID := c.GetString(middleware.CtxUserIDKey)
+	var appIDMap map[uuid.UUID][]uuid.UUID
+	if userID != "" {
+		var err error
+		appIDMap, err = h.repo.GetApplicationIDsByWorkerIDs(ctx, []uuid.UUID{workerID}, userID)
+		if err != nil {
+			logger.ErrorfCtx(ctx, "worker handler: failed to fetch application IDs for worker %s: %v", workerID, err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to fetch application IDs"})
 
-		return
+			return
+		}
+	} else {
+		appIDMap = map[uuid.UUID][]uuid.UUID{}
 	}
 
 	c.JSON(http.StatusOK, toAPIWorker(*w, appIDMap[workerID]))
@@ -398,8 +407,8 @@ func (h *WorkerHandler) DeleteWorker(c *gin.Context) {
 // ─── helpers ──────────────────────────────────────────────────────────────────
 
 // fetchAppIDs does a single bulk query for all workers and returns a map of workerID → appIDs.
-func (h *WorkerHandler) fetchAppIDs(ctx context.Context, workers []models.Worker) (map[uuid.UUID][]uuid.UUID, error) {
-	if h.repo == nil || len(workers) == 0 {
+func (h *WorkerHandler) fetchAppIDs(ctx context.Context, workers []models.Worker, userID string) (map[uuid.UUID][]uuid.UUID, error) {
+	if h.repo == nil || len(workers) == 0 || userID == "" {
 		return map[uuid.UUID][]uuid.UUID{}, nil
 	}
 
@@ -408,7 +417,7 @@ func (h *WorkerHandler) fetchAppIDs(ctx context.Context, workers []models.Worker
 		ids[i] = w.ID
 	}
 
-	return h.repo.GetApplicationIDsByWorkerIDs(ctx, ids)
+	return h.repo.GetApplicationIDsByWorkerIDs(ctx, ids, userID)
 }
 
 // toAPIWorker converts a DB worker model to the public API type, populating
