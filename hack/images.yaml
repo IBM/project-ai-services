@@ -1,0 +1,117 @@
+# Manifest of every container image built from this repository.
+#
+# It is the single source of truth for hack/image-tags.sh (content-addressed
+# tags) and hack/lint-images.sh. See docs/proposals/content-addressed-image-tags.md.
+#
+# Fields per image (the key is the image name):
+#   dir            Component folder that holds the Makefile with IMAGE=<name>.
+#   context        Build context directory (defaults to dir).
+#   containerfile  Containerfile path relative to context (defaults to Containerfile).
+#   inputs         Repo folders whose content affects the image (defaults to [dir]).
+#   base           Another image in this file used as FROM; its content hash is
+#                  folded into this image's hash so a base change rebuilds this image.
+#   embeds         When true, the image embeds references to every other image in
+#                  this file (the ai-services binary), so their hashes are folded in.
+#   platforms      CI only. List of {arch, runner} the image is built on, one job each.
+#                  Default: one build on the ppc64le runner. A multi-arch image gets a
+#                  manifest list under its plain tag (make manifest).
+
+registry: icr.io/ai-services-cicd
+
+# Images referenced under that registry that this repository does not build.
+# They keep their pinned tags and are ignored by the tag computation and lint.
+external:
+  - opensearch
+
+images:
+  # ---- base and infrastructure images ----
+  service-base:
+    dir: images/service-base
+
+  postgres:
+    dir: images/postgres
+
+  caddy:
+    dir: images/caddy
+
+  litellm:
+    dir: images/litellm
+
+  tools:
+    dir: images/tools
+    platforms:
+      - {arch: ppc64le, runner: ubuntu-24.04-ppc64le-p10}
+      - {arch: amd64, runner: ubuntu-24.04}
+      - {arch: arm64, runner: ubuntu-24.04-arm}
+
+  vllm-rocm:
+    dir: images/vllm-rocm
+
+  # ---- service images (all build on service-base and copy services/common) ----
+  chatbot-service:
+    dir: services/chatbot
+    context: services
+    containerfile: chatbot/Containerfile
+    inputs: [services/chatbot, services/common]
+    base: service-base
+
+  digitize-service:
+    dir: services/digitize
+    context: services
+    containerfile: digitize/Containerfile
+    inputs: [services/digitize, services/common]
+    base: service-base
+
+  extract-service:
+    dir: services/extract
+    context: services
+    containerfile: extract/Containerfile
+    inputs: [services/extract, services/common]
+    base: service-base
+
+  forecast-service:
+    dir: services/forecast
+    context: services
+    containerfile: forecast/Containerfile
+    inputs: [services/forecast, services/common]
+    base: service-base
+
+  similarity-service:
+    dir: services/similarity
+    context: services
+    containerfile: similarity/Containerfile
+    inputs: [services/similarity, services/common]
+    base: service-base
+
+  summarize-service:
+    dir: services/summarize
+    context: services
+    containerfile: summarize/Containerfile
+    inputs: [services/summarize, services/common]
+    base: service-base
+
+  translate-service:
+    dir: services/translate
+    context: services
+    containerfile: translate/Containerfile
+    inputs: [services/translate, services/common]
+    base: service-base
+
+  # ---- UI images ----
+  chatbot-ui:
+    dir: ui/chatbot
+
+  digitize-ui:
+    dir: ui/digitize
+
+  catalog-ui:
+    dir: ui/catalog
+
+  # ---- MCP server ----
+  ai-services-mcp:
+    dir: mcp
+
+  # ---- ai-services CLI / catalog / worker (embeds every image above) ----
+  ai-services:
+    dir: ai-services
+    embeds: true

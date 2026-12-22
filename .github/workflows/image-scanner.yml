@@ -16,55 +16,28 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-         - path: images/caddy
-           image: caddy
-         - path: images/litellm
-           image: litellm
-         - path: images/postgres
-           image: postgres
-         - path: images/service-base
-           image: service-base
-         - path: images/vllm-rocm
-           image: vllm-rocm
-         - path: images/tools
-           image: tools
-         - path: ui/catalog
-           image: catalog-ui
-         - path: ui/chatbot
-           image: chatbot-ui
-         - path: ui/digitize
-           image: digitize-ui
-         - path: services
-           image: chatbot-service
-           service: chatbot
-         - path: services
-           image: digitize-service
-           service: digitize
-         - path: services
-           image: similarity-service
-           service: similarity
-         - path: services
-           image: summarize-service
-           service: summarize
-         - path: services
-           image: translate-service
-           service: translate
-         - path: services
-           image: extract-service
-           service: extract
-         - path: services
-           image: forecast-service
-           service: forecast
-         - path: mcp
-           image: ai-services-mcp
-         - path: ai-services
-           image: ai-services
+        image:
+          - caddy
+          - litellm
+          - postgres
+          - service-base
+          - vllm-rocm
+          - tools
+          - catalog-ui
+          - chatbot-ui
+          - digitize-ui
+          - chatbot-service
+          - digitize-service
+          - similarity-service
+          - summarize-service
+          - translate-service
+          - extract-service
+          - forecast-service
+          - ai-services-mcp
+          - ai-services
     uses: ./.github/workflows/scanner.yml
     with:
-      path: ${{ matrix.path }}
+      # The moving :main tag, kept up to date by the images workflow on every push to main.
       image: ${{ matrix.image }}
-      service: ${{ matrix.service }}
-      skip-image-build: true
       ignore-unfixed: false
     secrets: inherit

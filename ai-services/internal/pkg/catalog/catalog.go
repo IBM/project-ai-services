@@ -845,7 +845,7 @@ func (p *CatalogProvider) LoadServiceValues(serviceID string, argParams map[stri
 	}
 
 	// Process @generate annotations for dynamic value generation before parsing
-	processedData, err := utils.ProcessGenerateAnnotationsFromYAML(valuesData)
+	processedData, err := utils.ProcessGenerateAnnotationsFromYAML(utils.DefaultImageTags(valuesData))
 	if err != nil {
 		return nil, fmt.Errorf("failed to process generate annotations: %w", err)
 	}
@@ -942,7 +942,7 @@ func (p *CatalogProvider) LoadComponentValues(componentType, providerID string, 
 	}
 
 	// Process @generate annotations for dynamic value generation before parsing
-	processedData, err := utils.ProcessGenerateAnnotationsFromYAML(valuesData)
+	processedData, err := utils.ProcessGenerateAnnotationsFromYAML(utils.DefaultImageTags(valuesData))
 	if err != nil {
 		return nil, fmt.Errorf("failed to process generate annotations: %w", err)
 	}

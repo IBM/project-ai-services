@@ -34,10 +34,23 @@ jobs:
 
       - run: go version
 
+      - name: Install tools
+        run: hack/ci/setup-tools.sh
+
+      # The binaries embed the images built from this commit. A release is cut from release-<N>
+      # (or main), whose images the images workflow has already pushed, so every image has to be
+      # found. A missing one fails the build instead of shipping an unresolved reference.
       - name: Build Go binaries for all platforms (cross-compilation)
         working-directory: ${{ matrix.service }}
+        env:
+          REGISTRY_USER: ${{ secrets.ICR_USERNAME }}
+          REGISTRY_PASSWORD: ${{ secrets.ICR_APIKEY }}
         run: |
-          make binaries
+          RELEASE_BRANCH="$(../hack/ci/release-branch.sh "${GITHUB_REF_NAME}")"
+          make binaries \
+            IMAGE_BRANCH="$RELEASE_BRANCH" \
+            IMAGE_CANDIDATES="$RELEASE_BRANCH,main" \
+            IMAGE_ALLOW_MISSING=
 
       - name: Archive all binaries
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a

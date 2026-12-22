@@ -1,4 +1,6 @@
-FROM icr.io/ai-services-cicd/service-base:v0.0.53
+# Set by the Makefile to the content-addressed service-base image; the default is for plain builds.
+ARG BASE_IMAGE=icr.io/ai-services-cicd/service-base:main
+FROM ${BASE_IMAGE}
 
 LABEL org.opencontainers.image.title="Summarize Service" \
       org.opencontainers.image.description="Summarization service for AI Services"

@@ -19,6 +19,13 @@ Please note we have a [code of conduct](https://github.com/IBM/project-ai-servic
  - After creating the pull request ensure you implement all the review comments given if any. Pull request will be merged only when it has at least two approvals from the list of reviewers.
  - Please read [Developer Certificate of Origin](https://github.com/IBM/project-ai-services/blob/main/DCO1.1.txt) and sign-off your commit using command `git commit -s`.
 
+# Container Images
+
+ - Do not edit an image tag by hand, in a Makefile or in an `ai-services/assets/**/values.yaml`. Image tags are derived from the content of each image's folder (`<branch>-<content hash>`) and the `ai-services` binary embeds them at build time.
+ - Changing a file under an image's folder is enough: the images workflow builds and pushes the new image when the pull request is opened, and reuses every image whose content did not change.
+ - A new image is added to [`hack/images.yaml`](hack/images.yaml). `hack/lint-images.sh --strict` and `hack/tests/images_test.sh` run on every pull request.
+ - See [Content-addressed image tags](docs/proposals/content-addressed-image-tags.md) for the design and [`ai-services/aiservices-podman-dev-guide.md`](ai-services/aiservices-podman-dev-guide.md) for building locally.
+
 # Spec Formatting Conventions
 Documents in this repository will adhere to the following rules:
 

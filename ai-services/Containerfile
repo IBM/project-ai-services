@@ -4,6 +4,8 @@ ARG CMD_VERSION
 ARG GITCOMMIT
 ARG BUILDDATE
 ARG BUILDTAGS
+# "true" when `make build` resolved the embedded image references into .overlay (see Makefile).
+ARG IMAGE_RESOLVE=true
 ARG GO_VERSION=1.26.12
 
 WORKDIR /go/src/github.com/project-ai-services/ai-services
@@ -21,13 +23,20 @@ RUN go mod download
 
 COPY . .
 
-RUN CGO_ENABLED=0 go build \
+# The overlay swaps the content-addressed image references into the embedded values.yaml files.
+RUN OVERLAY=""; TOOL_IMAGE_LDFLAG=""; \
+    if [ "${IMAGE_RESOLVE}" = "true" ]; then \
+        OVERLAY="-overlay .overlay/overlay.json"; \
+        TOOL_IMAGE_LDFLAG="-X 'github.com/project-ai-services/ai-services/internal/pkg/vars.ToolImage=$(cat .overlay/tool-image)'"; \
+    fi; \
+    CGO_ENABLED=0 go build ${OVERLAY} \
     -o bin/ai-services \
     -tags "${BUILDTAGS}" \
     -ldflags " \
     -X 'github.com/project-ai-services/ai-services/cmd/ai-services/cmd/version.Version=${CMD_VERSION}' \
     -X 'github.com/project-ai-services/ai-services/cmd/ai-services/cmd/version.GitCommit=${GITCOMMIT}' \
     -X 'github.com/project-ai-services/ai-services/cmd/ai-services/cmd/version.BuildDate=${BUILDDATE}' \
+    ${TOOL_IMAGE_LDFLAG} \
     " \
     ./cmd/ai-services
 

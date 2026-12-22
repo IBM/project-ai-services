@@ -13,6 +13,7 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/helm"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 	"github.com/project-ai-services/ai-services/internal/pkg/runtime"
+	"github.com/project-ai-services/ai-services/internal/pkg/utils"
 	helmchart "helm.sh/helm/v4/pkg/chart"
 	"helm.sh/helm/v4/pkg/chart/loader/archive"
 	"helm.sh/helm/v4/pkg/chart/v2/loader"
@@ -86,6 +87,9 @@ func LoadChartFromFS(fsys fs.FS, catalogPath string) (helmchart.Charter, error) 
 		}
 
 		rel := strings.TrimPrefix(filepath.ToSlash(p), filepath.ToSlash(catalogPath)+"/")
+		if rel == "values.yaml" {
+			data = utils.DefaultImageTags(data)
+		}
 		files = append(files, &archive.BufferedFile{Name: rel, Data: data})
 
 		return nil

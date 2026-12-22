@@ -2,8 +2,7 @@ include ../../hack/image-labels.mk
 REGISTRY?=icr.io/ai-services-private
 IMAGE=caddy
 CADDY_VERSION?=v2.11.8
-IMAGE_REVISION?=4
-TAG?=$(CADDY_VERSION)-$(IMAGE_REVISION)
+include ../../hack/image-tag.mk
 CREDS_ARG := $(if $(and $(REGISTRY_USER),$(REGISTRY_PASSWORD)),--creds="$(REGISTRY_USER):$(REGISTRY_PASSWORD)")
 
 # Image references

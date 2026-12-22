@@ -244,7 +244,7 @@ func (e *embedTemplateProvider) loadDefaultValues(valuesPath string) (map[string
 	}
 
 	// Process @generate annotations before parsing.
-	valuesData, err = utils.ProcessGenerateAnnotationsFromYAML(valuesData)
+	valuesData, err = utils.ProcessGenerateAnnotationsFromYAML(utils.DefaultImageTags(valuesData))
 	if err != nil {
 		return nil, fmt.Errorf("failed to process generate annotations: %w", err)
 	}
