@@ -1,4 +1,4 @@
-"""Verification of catalog-issued ES256 service tokens."""
+"""Verification of catalog-issued ES384 service tokens."""
 
 from dataclasses import dataclass
 from typing import Optional
@@ -8,7 +8,7 @@ import jwt
 from common.auth.config import AuthConfig
 from common.auth.jwks import JWKSClient, UnknownKeyID
 
-ALGORITHM = "ES256"
+ALGORITHM = "ES384"
 # Role hierarchy (DA1): each role also grants the roles listed here.
 _IMPLIED_ROLES = {
     "admin": frozenset({"write", "read"}),
