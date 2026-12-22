@@ -1,0 +1,56 @@
+name: Scan image
+description: License and CVE scan of an image saved with podman save. Needs the repository checked out.
+
+inputs:
+  image-file:
+    description: Path of the image tarball (podman save).
+    required: true
+  ignore-unfixed:
+    description: When 'true', Trivy only reports vulnerabilities that have a known fix available.
+    required: false
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    # --- License scan ---
+
+    - name: Generate trivy SBOM scan report
+      uses: aquasecurity/trivy-action@v0.36.0
+      with:
+        scan-type: image
+        input: ${{ inputs.image-file }}
+        format: cyclonedx
+        output: trivy.json
+
+    - name: Enrich trivy SBOM with parlay
+      shell: bash
+      env:
+        PARLAY_VERSION: v0.11.0
+      run: |
+        mkdir -p "$HOME/bin"
+        wget "https://github.com/snyk/parlay/releases/download/${PARLAY_VERSION}/parlay_Linux_ppc64le.tar.gz"
+        tar -xzf parlay_Linux_ppc64le.tar.gz
+        chmod +x parlay
+        mv parlay "$HOME/bin"
+        export PATH="$HOME/bin:$PATH"
+        parlay --version
+        parlay ecosystems enrich trivy.json | jq . > parlay.json
+
+    - name: Licenses scan
+      shell: bash
+      run: python "${{ github.workspace }}/.github/scripts/license_scan.py" trivy.json parlay.json
+
+    # --- CVE scan ---
+
+    - name: Trivy vulnerability scan
+      # Run even if the license scan failed, so both results are reported.
+      if: ${{ !cancelled() }}
+      uses: aquasecurity/trivy-action@v0.36.0
+      with:
+        input: ${{ inputs.image-file }}
+        format: table
+        severity: CRITICAL,HIGH
+        exit-code: 1
+        ignore-unfixed: ${{ inputs.ignore-unfixed }}
+        skip-dirs: '**/site-packages/docs'

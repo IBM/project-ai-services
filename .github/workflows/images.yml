@@ -16,7 +16,7 @@ name: Images
 #
 # Pull requests from forks have no secrets and the registry is private, so nothing can be looked up or
 # pushed. They still test the change: the images whose folders changed are built (service-base first,
-# for the images built on it), saved as artifacts and scanned, with no comparison against the registry.
+# for the images built on it) and scanned in their build job, with no comparison against the registry.
 # See docs/proposals/content-addressed-image-tags.md.
 
 on:
@@ -166,6 +166,7 @@ jobs:
       push: ${{ needs.plan.outputs.push == 'true' }}
       image: ${{ matrix.name }}
       artifact: ${{ matrix.artifact }}
+      scan: ${{ matrix.scan }}
       base: ${{ matrix.base }}
     secrets: inherit
 
@@ -186,6 +187,7 @@ jobs:
       push: ${{ needs.plan.outputs.push == 'true' }}
       image: ${{ matrix.name }}
       artifact: ${{ matrix.artifact }}
+      scan: ${{ matrix.scan }}
       base: ${{ matrix.base }}
     secrets: inherit
 
@@ -228,6 +230,7 @@ jobs:
       push: ${{ needs.plan.outputs.push == 'true' }}
       image: ${{ matrix.name }}
       artifact: ${{ matrix.artifact }}
+      scan: ${{ matrix.scan }}
     secrets: inherit
 
   # Point the moving tag (main, release-N) at the images of this run.
@@ -254,7 +257,7 @@ jobs:
           REGISTRY_PASSWORD: ${{ secrets.ICR_APIKEY }}
         run: hack/ci/retag-images.sh --plan plan.json --phase moving
 
-  # Scan the images this run built (from the registry, or from the artifact when nothing is pushed).
+  # Scan the images this run pushed, from the registry. Without push the build jobs scan their own image.
   # Images that were reused were scanned when they were built, and the scheduled scan
   # (image-scanner.yml) covers what is on main.
   scan:
@@ -269,5 +272,4 @@ jobs:
     with:
       image: ${{ matrix.name }}
       image-ref: ${{ matrix.ref }}
-      artifact: ${{ matrix.artifact }}
     secrets: inherit

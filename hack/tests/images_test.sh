@@ -216,8 +216,13 @@ offline images/service-base/Containerfile
 check "a changed base image builds the services built on it" \
     test "$(count '[.build[] | select(.base == "service-base")] | length')" = 7
 check "the base is handed to the services as an artifact" test "$(count '.base[0].artifact')" = image-service-base
-check "every selected image is scanned from its artifact" \
-    test "$(count '[.scan[] | select(.ref == "" and .artifact != "")] | length')" = "$(count '[.base[], .build[], .final[]] | length')"
+check "only the base image is an artifact" \
+    test "$(count '[.base[], .build[], .final[] | select(.artifact != "")] | length')" = 1
+check "every selected image is scanned in its own build job" \
+    test "$(count '[.base[], .build[], .final[] | select(.scan)] | length')" = "$(count '[.base[], .build[], .final[]] | length')"
+check "offline has nothing to scan from the registry" test "$(count '.scan | length')" = 0
+offline ui/chatbot/src/app.tsx
+check "an image nothing is built on is not an artifact" test "$(count '.build[0].artifact')" = ""
 offline images/tools/Containerfile
 check "a multi-arch image is built once, on its first platform" \
     test "$(count '[.build[] | select(.name == "tools")] | length')" = 1 -a "$(count '.tools_manifest')" = false

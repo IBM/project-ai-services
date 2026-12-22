@@ -37,17 +37,19 @@
 #   There is nothing to compare with, so the images to build are the ones whose input folders
 #   (hack/images.yaml) have files in the change, plus the images built on a changed base image
 #   (a service-base change builds every service). They are built and scanned but never pushed,
-#   once, on the first platform of the image. Every image is handed to the scan job as an
-#   artifact, and so is service-base to the images built on it (which select it too). Use --base-ref (the PR base commit) or
-#   --changed-files FILE (one path per line) to say what changed.
+#   once, on the first platform of the image. The scan runs in the build job (scan: true), so the
+#   image never travels through artifact storage. Only an image that others are built on
+#   (service-base) is handed over as an artifact, to the images built on it (which select it too).
+#   Use --base-ref (the PR base commit) or --changed-files FILE (one path per line) to say what
+#   changed.
 #
 # Plan JSON: {"branch", "moving_tag", "base", "build", "final", "copy", "scan", "tools_manifest"}.
 # "base" is service-base, "final" is the ai-services image (built last, it embeds the others),
 # and "build" is everything else. Matrix entries have the fields
 # name, working_directory, service, runner, arch, base (the image it is built on, or ""),
-# artifact (name of the artifact that carries an unpushed image to the jobs that need it).
-# "scan" entries are {name, ref, artifact}: the images to scan. The scanner pulls ref from the
-# registry, or, offline (ref is empty), loads the image from the artifact.
+# artifact (name of the artifact that carries an unpushed image to the images built on it, or ""),
+# scan (the build job scans the image: offline only).
+# "scan" entries are {name, ref}: the images to scan from the registry (empty offline).
 
 set -euo pipefail
 
@@ -99,10 +101,6 @@ if [[ "$OFFLINE" == true ]]; then
       | def own: [ (.inputs // [.dir])[] as $i | $files[] | select(. == $i or startswith($i + "/")) ] | length > 0;
         def wd: if (.value.context // .value.dir) != .value.dir then (.value.context) else .value.dir end;
         def svc: if (.value.context // .value.dir) != .value.dir then (.value.dir | split("/") | last) else "" end;
-        def entry: . as $e
-          | (($e.value.platforms // [{arch: "ppc64le", runner: "ubuntu-24.04-ppc64le-p10"}])[0])
-          | {name: $e.key, working_directory: ($e | wd), service: ($e | svc), runner: .runner, arch: .arch,
-             base: ($e.value.base // ""), artifact: ("image-" + $e.key)};
         ($m.images | to_entries | map({key, value, own: (.value | own)})) as $all
       | ([ $all[] | select(.own) | .key ]) as $own
       # A changed base image selects the images built on it (the base is one level deep).
@@ -111,7 +109,13 @@ if [[ "$OFFLINE" == true ]]; then
       # build it too, and hand it over as an artifact.
       | ([ $sel1[] | .value.base // empty ] | unique) as $needed
       | [ $all[] | select(.key as $k | ($sel1 | map(.key) | index($k) != null) or ($needed | index($k) != null)) ] as $sel
-      | {
+      | def entry: . as $e
+          | (($e.value.platforms // [{arch: "ppc64le", runner: "ubuntu-24.04-ppc64le-p10"}])[0])
+          | {name: $e.key, working_directory: ($e | wd), service: ($e | svc), runner: .runner, arch: .arch,
+             base: ($e.value.base // ""),
+             artifact: (if ($needed | index($e.key)) != null then "image-" + $e.key else "" end),
+             scan: true};
+        {
           branch: $branch,
           moving_tag: "",
           push: false,
@@ -119,7 +123,7 @@ if [[ "$OFFLINE" == true ]]; then
           final: [ $sel[] | select(.key == "ai-services")  | entry ],
           build: [ $sel[] | select(.key != "service-base" and .key != "ai-services") | entry ],
           copy:  [],
-          scan:  [ $sel[] | {name: .key, ref: "", artifact: ("image-" + .key)} ],
+          scan:  [],
           tools_manifest: false
         }' >"$WORK/plan.json"
 else
@@ -151,7 +155,7 @@ else
         . as $e
         | (($e.value.platforms // [{arch: "ppc64le", runner: "ubuntu-24.04-ppc64le-p10"}]) | .[])
         | {name: $e.key, working_directory: ($e | wd), service: ($e | svc), runner: .runner, arch: .arch,
-           base: ($e.value.base // ""), artifact: ("image-" + $e.key)};
+           base: ($e.value.base // ""), artifact: "", scan: false};
 
       [ $images | to_entries[]
         | {key, value, res: $res[.key]}

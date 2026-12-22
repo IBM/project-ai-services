@@ -19,18 +19,9 @@ on:
         required: false
         type: boolean
         default: true
-      # Name of an artifact that holds the image (image.tar from podman save), for images that were
-      # built but not pushed. Used instead of pulling when image-ref is empty.
-      artifact:
-        required: false
-        type: string
-        default: ''
 env:
   IMAGE_FILE_NAME: image.tar
   ICR_REGISTRY: icr.io/ai-services-cicd
-  TRIVY_SBOM_FILE: trivy.json
-  PARLAY_SBOM_FILE: parlay.json
-  PARLAY_VERSION: v0.11.0
 
 permissions:
   contents: read
@@ -44,61 +35,17 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Pull image
-        if: ${{ inputs.artifact == '' || inputs.image-ref != '' }}
         env:
           IMAGE_REF: ${{ inputs.image-ref != '' && inputs.image-ref || format('{0}/{1}:main', env.ICR_REGISTRY, inputs.image) }}
         run: podman pull --creds ${{ secrets.ICR_USERNAME }}:${{ secrets.ICR_APIKEY }} "$IMAGE_REF"
-
-      - name: Download image
-        if: ${{ inputs.artifact != '' && inputs.image-ref == '' }}
-        uses: actions/download-artifact@v8
-        with:
-          name: ${{ inputs.artifact }}
-          path: downloaded-image
-
-      - name: Load image
-        if: ${{ inputs.artifact != '' && inputs.image-ref == '' }}
-        run: podman load -i downloaded-image/image.tar
 
       - name: Save image in file
         run: |
           IMAGE_NAME=$(podman images --format "{{.Repository}}:{{.Tag}}" | grep "${{ env.ICR_REGISTRY }}/${{ inputs.image }}:" | head -n 1)
           podman save > ${{ env.IMAGE_FILE_NAME }} $IMAGE_NAME
 
-      # --- License scan ---
-
-      - name: Generate trivy SBOM scan report
-        uses: aquasecurity/trivy-action@v0.36.0
+      - name: Scan image
+        uses: ./.github/actions/scan-image
         with:
-          scan-type: image
-          input: ${{ env.IMAGE_FILE_NAME }}
-          format: cyclonedx
-          output: ${{ env.TRIVY_SBOM_FILE }}
-
-      - name: Enrich trivy SBOM with parlay
-        run: |
-          mkdir -p $HOME/bin
-          wget https://github.com/snyk/parlay/releases/download/${{ env.PARLAY_VERSION }}/parlay_Linux_ppc64le.tar.gz
-          tar -xzf parlay_Linux_ppc64le.tar.gz
-          chmod +x parlay
-          mv parlay $HOME/bin
-          export PATH=$HOME/bin:$PATH
-          parlay --version
-          parlay ecosystems enrich ${{ env.TRIVY_SBOM_FILE }} | jq . > ${{ env.PARLAY_SBOM_FILE }}
-
-      - name: Licenses scan
-        run: python .github/scripts/license_scan.py ${{ env.TRIVY_SBOM_FILE }} ${{ env.PARLAY_SBOM_FILE }}
-
-      # --- CVE scan ---
-
-      - name: Trivy vulnerability scan
-        # Run even if the license scan failed, so both results are reported.
-        if: ${{ !cancelled() }}
-        uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          input: ${{ env.IMAGE_FILE_NAME }}
-          format: table
-          severity: CRITICAL,HIGH
-          exit-code: 1
+          image-file: ${{ env.IMAGE_FILE_NAME }}
           ignore-unfixed: ${{ inputs.ignore-unfixed }}
-          skip-dirs: '**/site-packages/docs'
