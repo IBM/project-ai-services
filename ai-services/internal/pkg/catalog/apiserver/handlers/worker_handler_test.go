@@ -150,7 +150,7 @@ func setupWorkerRouter(handler *WorkerHandler) *gin.Engine {
 func setupGatewayPKI(t *testing.T) string {
 	t.Helper()
 
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	key, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	require.NoError(t, err)
 
 	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), NotAfter: time.Now().Add(time.Hour)}

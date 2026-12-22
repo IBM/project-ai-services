@@ -177,7 +177,7 @@ func register(ctx context.Context, opts workertypes.GrpcStreamOptions, rt types.
 func registerInto(ctx context.Context, opts workertypes.GrpcStreamOptions, rt types.RuntimeType, ingressHost, tlsDir string) (string, error) {
 	logger.InfolnCtx(ctx, "Registering worker with catalog control plane...")
 
-	// 1. Generate local ECDSA P-256 key + CSR — private key never transmitted.
+	// 1. Generate local ECDSA P-384 key + CSR — private key never transmitted.
 	keyPEM, csrPEM, err := generateKeyAndCSR()
 	if err != nil {
 		return "", err

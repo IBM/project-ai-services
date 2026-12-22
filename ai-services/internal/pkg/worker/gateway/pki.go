@@ -3,7 +3,6 @@ package gateway
 import (
 	"context"
 	"crypto/ecdsa"
-	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
@@ -76,7 +75,7 @@ func pkiPaths(pkiDir string) (caKey, caCrt, srvKey, srvCrt string) {
 }
 
 // loadOrGeneratePKI loads the four PKI files from pkiDir when they all exist,
-// or generates a new ECDSA P-256 root CA and server certificate on first start.
+// or generates a new ECDSA P-384 root CA and server certificate on first start.
 func loadOrGeneratePKI(ctx context.Context, pkiDir string, runtimeType types.RuntimeType) (pkiResult, error) {
 	caKeyPath, caCrtPath, srvKeyPath, srvCrtPath := pkiPaths(pkiDir)
 
@@ -91,9 +90,9 @@ func loadOrGeneratePKI(ctx context.Context, pkiDir string, runtimeType types.Run
 	return generateAndPersistPKI(ctx, pkiDir, runtimeType)
 }
 
-// generateCA creates a new ECDSA P-256 root CA key and certificate.
+// generateCA creates a new ECDSA P-384 root CA key and certificate.
 func generateCA() (*ecdsa.PrivateKey, *x509.Certificate, []byte, error) {
-	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	caKey, err := ecdsa.GenerateKey(catalogutils.KeyCurve(), rand.Reader)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("generate CA key: %w", err)
 	}
@@ -120,11 +119,11 @@ func generateCA() (*ecdsa.PrivateKey, *x509.Certificate, []byte, error) {
 	return caKey, caCert, caCertDER, nil
 }
 
-// generateServerCert creates a new ECDSA P-256 server key and signs it with the CA.
+// generateServerCert creates a new ECDSA P-384 server key and signs it with the CA.
 // dnsNames is the list of DNS SANs embedded in the cert — must exactly match the
 // hostname(s) workers will use to dial the gateway.
 func generateServerCert(caCert *x509.Certificate, caKey *ecdsa.PrivateKey, dnsNames []string) (*ecdsa.PrivateKey, []byte, error) {
-	srvKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	srvKey, err := ecdsa.GenerateKey(catalogutils.KeyCurve(), rand.Reader)
 	if err != nil {
 		return nil, nil, fmt.Errorf("generate server key: %w", err)
 	}
@@ -188,7 +187,7 @@ func writePKIFiles(pkiDir string, caKeyPEM, caCertDER, srvKeyPEM, srvCertDER []b
 	return nil
 }
 
-// generateAndPersistPKI creates a new ECDSA P-256 root CA and signs a server
+// generateAndPersistPKI creates a new ECDSA P-384 root CA and signs a server
 // certificate, then writes all four PEM files to pkiDir.
 //
 // For OpenShift the server cert's DNS SANs include both the live passthrough

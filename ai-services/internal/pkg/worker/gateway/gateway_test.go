@@ -135,16 +135,16 @@ var _ repository.WorkerRepository = (*fakeWorkerRepo)(nil)
 // Test helpers
 // ──────────────────────────────────────────────────────────────────────────────
 
-// makeTestCSR generates a minimal ECDSA P-256 CSR for use in gateway tests.
+// makeTestCSR generates a minimal ECDSA P-384 CSR for use in gateway tests.
 func makeTestCSR(t *testing.T) []byte {
 	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	key, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		t.Fatalf("makeTestCSR: generate key: %v", err)
 	}
 	csrDER, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{
 		Subject:            pkix.Name{CommonName: "test-worker"},
-		SignatureAlgorithm: x509.ECDSAWithSHA256,
+		SignatureAlgorithm: x509.ECDSAWithSHA384,
 	}, key)
 	if err != nil {
 		t.Fatalf("makeTestCSR: create CSR: %v", err)
@@ -799,7 +799,7 @@ func TestSignWorkerCSR_IgnoresCSRSANs(t *testing.T) {
 		t.Fatalf("generateCA: %v", err)
 	}
 
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	key, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		t.Fatalf("GenerateKey: %v", err)
 	}
