@@ -452,6 +452,7 @@ def cleanup_staging_directory(
         True if cleanup was successful or directory didn't exist, False if cleanup failed
     """
 
+    # Local import to avoid circular dependency with common.validation_utils
     from common.validation_utils import resolve_within
 
     try:

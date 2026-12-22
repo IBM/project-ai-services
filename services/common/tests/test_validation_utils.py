@@ -1,6 +1,5 @@
 import pytest
-from pathlib import Path
-from common.validation_utils import ID_PATTERN, validate_id, resolve_within, safe_filename
+from common.validation_utils import validate_id, resolve_within, safe_filename
 
 
 @pytest.mark.unit

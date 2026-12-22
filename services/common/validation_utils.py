@@ -96,7 +96,7 @@ def safe_filename(raw: str, job_dir: Path) -> Path:
     try:
         return resolve_within(job_dir, basename)
     except ValueError:
-        raise ValueError(f"Illegal filename rejected: {raw!r}")
+        raise ValueError(f"Illegal filename rejected: {raw!r}") from None
 
 
 _ALLOWED_EXTENSIONS = frozenset({"txt", "md"})
