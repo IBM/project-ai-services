@@ -75,7 +75,7 @@ type tokenResp struct {
 // ServiceToken godoc
 //
 //	@Summary		Issue a service token
-//	@Description	Exchanges the caller's catalog access token for a short-lived ES256 token for one service.
+//	@Description	Exchanges the caller's catalog access token for a short-lived ES384 token for one service.
 //	@Tags			Authentication
 //	@Accept			json
 //	@Produce		json

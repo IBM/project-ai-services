@@ -196,7 +196,7 @@ func buildAPIServerOptions(ctx context.Context, pool *pgxpool.Pool, secretKey, a
 	return opts, cleanup, nil
 }
 
-// newServiceTokenHandler wires the ES256 signer, the Phase 1 bootstrap-admin resolver, the
+// newServiceTokenHandler wires the ES384 signer, the Phase 1 bootstrap-admin resolver, the
 // authorization-code store and the service-credential store. It fails when DB_ENCRYPTION_KEY
 // is missing, because the signing key is stored encrypted with it. The credential service is
 // always set, so handler.Credentials() is never a nil pointer.
