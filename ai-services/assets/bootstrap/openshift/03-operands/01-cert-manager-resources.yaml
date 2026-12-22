@@ -16,6 +16,8 @@ spec:
   commonName: spyre-ca
   secretName: spyre-ca-secret
   privateKey:
+    algorithm: ECDSA
+    size: 384
     rotationPolicy: Always
   issuerRef:
     name: spyre-selfsigned-issuer
@@ -40,6 +42,8 @@ spec:
   - spyre-webhook-validator.spyre-operator.svc
   - spyre-webhook-validator.spyre-operator.svc.cluster.local
   privateKey:
+    algorithm: ECDSA
+    size: 384
     rotationPolicy: Always
   issuerRef:
     kind: Issuer
