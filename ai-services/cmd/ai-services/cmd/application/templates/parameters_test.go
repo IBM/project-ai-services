@@ -2,6 +2,8 @@ package templates
 
 import (
 	"testing"
+
+	"github.com/stretchr/testify/assert"
 )
 
 func TestCleanDescription(t *testing.T) {
@@ -70,4 +72,45 @@ func TestCleanDescription(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestDisplaySchemaParameters(t *testing.T) {
+	t.Run("nil schema returns 0", func(t *testing.T) {
+		assert.Equal(t, 0, displaySchemaParameters(nil, "test"))
+	})
+
+	t.Run("empty properties returns 0", func(t *testing.T) {
+		schema := map[string]any{"properties": map[string]any{}}
+		assert.Equal(t, 0, displaySchemaParameters(schema, "test"))
+	})
+
+	t.Run("schema with properties returns count", func(t *testing.T) {
+		schema := map[string]any{
+			"properties": map[string]any{
+				"timeout": map[string]any{
+					"type":        "integer",
+					"description": "Request timeout in seconds",
+					"default":     30,
+				},
+				"apiKey": map[string]any{
+					"type":        "string",
+					"description": "API key",
+				},
+			},
+		}
+		assert.Equal(t, 2, displaySchemaParameters(schema, "test"))
+	})
+
+	t.Run("ui-only properties are skipped from count", func(t *testing.T) {
+		schema := map[string]any{
+			"properties": map[string]any{
+				"uiField": map[string]any{
+					"type":        "string",
+					"x-ui-only":   true,
+					"description": "UI only field",
+				},
+			},
+		}
+		assert.Equal(t, 0, displaySchemaParameters(schema, "test"))
+	})
 }

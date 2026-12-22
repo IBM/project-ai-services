@@ -1,5 +1,5 @@
 worker:
-  image: icr.io/ai-services-cicd/ai-services:v0.0.634
+  image: icr.io/ai-services-cicd/ai-services:v0.0.635
   runtime: "podman"
   token: ""
   gatewayAddr: ""
