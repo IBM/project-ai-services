@@ -80,6 +80,44 @@ class TestImportRequestValidation:
         req = ImportRequest(data={"jobs": [_job("job-1")], "documents": []})
         assert req.data.document_checksums == []
 
+    @pytest.mark.parametrize("invalid_id", [
+        "../../../victim",
+        "../../opt/ai-services/victim",
+        "/etc/passwd",
+        "victim/file",
+        "victim\\file",
+        "victim*",
+        ".",
+        "..",
+        "-leading-dash",
+        "_leading-underscore",
+    ])
+    def test_path_traversal_doc_id_rejected(self, invalid_id):
+        with pytest.raises(ValidationError):
+            _request(documents=[_doc(invalid_id)])
+
+    @pytest.mark.parametrize("invalid_id", [
+        "../../../victim",
+        "../../opt/ai-services/victim",
+        "/etc/passwd",
+        "victim*",
+        "..",
+    ])
+    def test_path_traversal_job_id_rejected(self, invalid_id):
+        with pytest.raises(ValidationError):
+            _request(jobs=[_job(invalid_id)])
+
+    @pytest.mark.parametrize("invalid_id", [
+        "../../../victim",
+        "../../opt/ai-services/victim",
+        "/etc/passwd",
+        "victim*",
+        "..",
+    ])
+    def test_path_traversal_checksum_doc_id_rejected(self, invalid_id):
+        with pytest.raises(ValidationError):
+            _request(checksums=[_checksum(invalid_id)])
+
 
 @pytest.mark.unit
 class TestImportDependencyOrder:

@@ -50,7 +50,10 @@ class StorageManager:
             filenames: Original filenames — one entry per file.
             file_contents: Raw bytes for each file.
         """
-        staging_path = Path(settings.digitize.staging_dir) / job_id
+        staging_base = Path(settings.digitize.staging_dir).resolve()
+        staging_path = (staging_base / job_id).resolve()
+        if not staging_path.is_relative_to(staging_base) or staging_path == staging_base:
+            raise ValueError(f"Illegal job ID / path traversal: {job_id!r}")
         staging_path.mkdir(parents=True, exist_ok=True)
 
         loop = asyncio.get_running_loop()
@@ -102,8 +105,17 @@ class StorageManager:
 
         Returns:
             :class:`pathlib.Path` to the content file.
+
+        Raises:
+            ValueError: if *doc_id* contains path traversal or resolves outside the digitized docs directory.
         """
-        return settings.digitize.digitized_docs_dir / f"{doc_id}.{output_format}"
+        if "/" in doc_id or "\\" in doc_id or ".." in doc_id:
+            raise ValueError(f"Illegal document ID / path traversal: {doc_id!r}")
+        digitized_dir = Path(settings.digitize.digitized_docs_dir).resolve()
+        target = (digitized_dir / f"{doc_id}.{output_format}").resolve()
+        if not target.is_relative_to(digitized_dir) or target == digitized_dir:
+            raise ValueError(f"Illegal document ID / path traversal: {doc_id!r}")
+        return target
 
     def read_document_content(self, doc_id: str, output_format: str) -> DocumentContentResponse:
         """
@@ -251,8 +263,15 @@ class StorageManager:
         Args:
             doc_id: Unique document identifier.
         """
-        digitized_dir = settings.digitize.digitized_docs_dir
-        matched = list(digitized_dir.glob(f"{doc_id}.*"))
+        digitized_dir = Path(settings.digitize.digitized_docs_dir).resolve()
+        if any(sep in doc_id for sep in ("/", "\\", "..", "*", "?", "[", "]")):
+            logger.warning(f"Illegal document ID rejected for deletion: {doc_id!r}")
+            return
+
+        matched = [
+            p for p in digitized_dir.glob(f"{doc_id}.*")
+            if p.resolve().is_relative_to(digitized_dir) and p.resolve() != digitized_dir and p.is_file()
+        ]
         if not matched:
             logger.warning(
                 f"Content file for document {doc_id} not found (may have been deleted already)"
