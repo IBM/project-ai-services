@@ -452,7 +452,13 @@ def cleanup_staging_directory(
         True if cleanup was successful or directory didn't exist, False if cleanup failed
     """
 
-    staging_dir = staging_base_dir / job_id
+    from common.validation_utils import resolve_within
+
+    try:
+        staging_dir = resolve_within(staging_base_dir, job_id)
+    except ValueError as e:
+        logger.warning(f"Illegal job ID rejected for cleanup: {job_id!r}: {e}")
+        return False
 
     if not staging_dir.exists():
         logger.debug(f"Staging directory does not exist (already cleaned up): {staging_dir}")
