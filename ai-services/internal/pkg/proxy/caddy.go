@@ -18,6 +18,9 @@ import (
 // ErrRouteNotFound is returned when a route is not found in Caddy.
 var ErrRouteNotFound = errors.New("route not found")
 
+// ErrRouteAlreadyExists is returned when registering a route with an @id that already exists.
+var ErrRouteAlreadyExists = errors.New("route already exists")
+
 // caddyManager implements ProxyManager interface for Caddy.
 type caddyManager struct {
 	httpClient *resty.Client
@@ -108,7 +111,7 @@ func (c *caddyManager) RegisterRoute(ctx context.Context, route Route) (string, 
 		"terminal": route.Terminal,
 	}
 
-	if err := c.createRouteIfAbsent(ctx, c.serverName, route.ID, routeConfig); err != nil {
+	if err := c.createRouteIfNotExists(ctx, c.serverName, route.ID, routeConfig, false); err != nil {
 		return "", err
 	}
 
@@ -139,9 +142,11 @@ func (c *caddyManager) createRoute(ctx context.Context, serverName string, route
 	return nil
 }
 
-// createRouteIfAbsent appends routeConfig to serverName unless a route with the
-// same @id already exists anywhere in the Caddy config.
-func (c *caddyManager) createRouteIfAbsent(ctx context.Context, serverName, routeID string, routeConfig map[string]any) error {
+// createRouteIfNotExists checks if routeID already exists in Caddy.
+// If allowExisting is false and the route exists, it returns ErrRouteAlreadyExists to prevent route collision/squatting.
+// If allowExisting is true and the route exists, it logs and returns nil (idempotent no-op for internal routes).
+// If the route does not exist (404), it creates the route on serverName.
+func (c *caddyManager) createRouteIfNotExists(ctx context.Context, serverName, routeID string, routeConfig map[string]any, allowExisting bool) error {
 	if err := c.HealthCheck(ctx); err != nil {
 		return fmt.Errorf("caddy health check failed: %w", err)
 	}
@@ -158,6 +163,11 @@ func (c *caddyManager) createRouteIfAbsent(ctx context.Context, serverName, rout
 
 	switch checkResp.StatusCode() {
 	case http.StatusOK:
+		if !allowExisting {
+			logger.WarningfCtx(ctx, "Route %s already exists, rejecting registration to prevent route collision/squatting\n", routeID)
+
+			return fmt.Errorf("%w: %s", ErrRouteAlreadyExists, routeID)
+		}
 		logger.DebugfCtx(ctx, "Route %s already exists, skipping registration\n", routeID)
 
 		return nil
@@ -215,7 +225,7 @@ func (c *caddyManager) RegisterIngressRoute(ctx context.Context, route IngressRo
 		"terminal": route.Terminal,
 	}
 
-	return c.createRouteIfAbsent(ctx, CaddyIngressServerName, route.ID, routeConfig)
+	return c.createRouteIfNotExists(ctx, CaddyIngressServerName, route.ID, routeConfig, true)
 }
 
 // RegisterEgressRoute registers a route on the private egress server: match
@@ -273,7 +283,7 @@ func (c *caddyManager) RegisterEgressRoute(ctx context.Context, route EgressRout
 		"handle": []map[string]any{proxyHandler},
 	}
 
-	return c.createRouteIfAbsent(ctx, CaddyEgressServerName, route.ID, routeConfig)
+	return c.createRouteIfNotExists(ctx, CaddyEgressServerName, route.ID, routeConfig, true)
 }
 
 // extractDomainFromRoute extracts the domain from a Caddy route configuration.
