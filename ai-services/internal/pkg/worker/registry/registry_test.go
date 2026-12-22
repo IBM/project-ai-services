@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -164,7 +165,7 @@ func TestRegistry_Preregister(t *testing.T) {
 			wantErr: errors.New("no repository configured"),
 		},
 		{
-			name: "already ready worker fails with ErrWorkerAlreadyReady",
+			name: "already ready worker fails with ErrWorkerAlreadyExists",
 			setup: func(repo *fakeWorkerRepo, reg *Registry) {
 				if _, err := reg.Preregister(context.Background(), "worker-ready"); err != nil {
 					t.Fatalf("Preregister setup: %v", err)
@@ -174,7 +175,7 @@ func TestRegistry_Preregister(t *testing.T) {
 				}
 			},
 			worker:  "worker-ready",
-			wantErr: ErrWorkerAlreadyReady,
+			wantErr: ErrWorkerAlreadyExists,
 			checkPost: func(t *testing.T, repo *fakeWorkerRepo, reg *Registry, _ string) {
 				w, ok := repo.workers["worker-ready"]
 				if !ok {
@@ -203,7 +204,7 @@ func TestRegistry_Preregister(t *testing.T) {
 			},
 		},
 		{
-			name: "disconnected worker can be re-registered",
+			name: "disconnected worker fails with ErrWorkerAlreadyExists",
 			setup: func(repo *fakeWorkerRepo, reg *Registry) {
 				if _, err := reg.Preregister(context.Background(), "worker-disc"); err != nil {
 					t.Fatalf("Preregister: %v", err)
@@ -213,13 +214,35 @@ func TestRegistry_Preregister(t *testing.T) {
 				}
 				reg.Disconnect(context.Background(), "worker-disc")
 			},
-			worker: "worker-disc",
-			checkPost: func(t *testing.T, repo *fakeWorkerRepo, reg *Registry, token string) {
-				if token == "" {
-					t.Fatal("expected non-empty token")
+			worker:  "worker-disc",
+			wantErr: ErrWorkerAlreadyExists,
+			checkPost: func(t *testing.T, repo *fakeWorkerRepo, reg *Registry, _ string) {
+				w, ok := repo.workers["worker-disc"]
+				if !ok {
+					t.Fatal("expected worker row to exist")
 				}
-				if repo.workers["worker-disc"].Status != models.WorkerStatusPending {
-					t.Errorf("expected status reset to pending, got %v", repo.workers["worker-disc"].Status)
+				if w.Status != models.WorkerStatusDisconnected {
+					t.Errorf("expected status %q, got %q", models.WorkerStatusDisconnected, w.Status)
+				}
+			},
+		},
+		{
+			name: "failed worker fails with ErrWorkerAlreadyExists",
+			setup: func(repo *fakeWorkerRepo, reg *Registry) {
+				repo.workers["worker-failed"] = &models.Worker{
+					Name:   "worker-failed",
+					Status: models.WorkerStatus("failed"),
+				}
+			},
+			worker:  "worker-failed",
+			wantErr: ErrWorkerAlreadyExists,
+			checkPost: func(t *testing.T, repo *fakeWorkerRepo, reg *Registry, _ string) {
+				w, ok := repo.workers["worker-failed"]
+				if !ok {
+					t.Fatal("expected worker row to exist")
+				}
+				if w.Status != models.WorkerStatus("failed") {
+					t.Errorf("expected status failed, got %q", w.Status)
 				}
 			},
 		},
@@ -245,10 +268,8 @@ func TestRegistry_Preregister(t *testing.T) {
 				if err == nil {
 					t.Fatalf("expected error %v, got nil", tt.wantErr)
 				}
-				if errors.Is(tt.wantErr, ErrWorkerAlreadyReady) {
-					if !errors.Is(err, ErrWorkerAlreadyReady) {
-						t.Fatalf("expected ErrWorkerAlreadyReady, got %v", err)
-					}
+				if !errors.Is(err, tt.wantErr) && !strings.Contains(err.Error(), tt.wantErr.Error()) {
+					t.Fatalf("expected error %v, got %v", tt.wantErr, err)
 				}
 			} else {
 				if err != nil {

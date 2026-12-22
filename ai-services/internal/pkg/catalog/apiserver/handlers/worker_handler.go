@@ -73,7 +73,7 @@ type createWorkerResp struct {
 //	@Param			worker	body		createWorkerReq			true	"Worker registration request"
 //	@Success		201		{object}	createWorkerResp		"Worker registered; token valid for 24 hours"
 //	@Failure		400		{object}	map[string]interface{}	"Invalid payload"
-//	@Failure		409		{object}	map[string]interface{}	"Worker is already registered and ready"
+//	@Failure		409		{object}	map[string]interface{}	"Worker already exists"
 //	@Failure		500		{object}	map[string]interface{}	"Internal error"
 //	@Security		BearerAuth
 //	@Router			/workers [post]
@@ -135,8 +135,8 @@ func (h *WorkerHandler) CreateWorker(c *gin.Context) { //nolint:cyclop,funlen //
 
 			return
 		}
-		if errors.Is(err, registry.ErrWorkerAlreadyReady) {
-			c.JSON(http.StatusConflict, gin.H{"error": fmt.Sprintf("worker %q is already registered and ready", req.WorkerName)})
+		if errors.Is(err, registry.ErrWorkerAlreadyExists) {
+			c.JSON(http.StatusConflict, gin.H{"error": fmt.Sprintf("worker %q already exists; delete it before registering again", req.WorkerName)})
 
 			return
 		}
