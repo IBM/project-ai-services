@@ -9,8 +9,8 @@ import (
 )
 
 // reservedRouteNames are the route names (first hostname label) owned by the platform.
-// A tenant template must never declare them: the platform registers them once at install
-// time, and a tenant claiming one could take over or delete a platform route.
+// An application template must never declare them: the platform registers them once at
+// install time, and an application claiming one could take over or delete a platform route.
 var reservedRouteNames = []string{
 	catalogconstants.ModelGatewayRouteID,
 	catalogconstants.CatalogAPIRouteID,
@@ -28,10 +28,10 @@ func IsReservedRouteName(name string) bool {
 	return false
 }
 
-// ValidateTenantRoutes returns an error when a routes annotation ("port:subdomain:type, ...")
+// ValidateRoutes returns an error when a routes annotation ("port:subdomain:type, ...")
 // declares a subdomain reserved for the platform. Entries are read leniently (only the
 // subdomain is inspected) so it also works on annotations rendered with empty template values.
-func ValidateTenantRoutes(routesAnnotation string) error {
+func ValidateRoutes(routesAnnotation string) error {
 	for _, entry := range strings.Split(routesAnnotation, ",") {
 		parts := strings.Split(entry, ":")
 		if len(parts) < 2 { //nolint:mnd

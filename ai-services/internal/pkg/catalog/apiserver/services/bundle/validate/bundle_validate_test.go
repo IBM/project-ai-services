@@ -295,7 +295,7 @@ func TestPodmanValidator_RejectsReservedRouteNames(t *testing.T) {
 	}
 }
 
-func TestPodmanValidator_AllowsTenantRouteNames(t *testing.T) {
+func TestPodmanValidator_AllowsNonReservedRouteNames(t *testing.T) {
 	tmpl := fmt.Sprintf("apiVersion: v1\nkind: Pod\nmetadata:\n  name: svc\n  labels:\n    %s: \"{{ .TemplateID }}\"\n  annotations:\n    ai-services.io/routes: \"8080:my-app-abc:api\"\nspec: {}\n", constants.ApplicationTemplateKey)
 	archive := buildArchive(t, map[string]string{
 		"metadata.yaml":                  validRootMeta(),

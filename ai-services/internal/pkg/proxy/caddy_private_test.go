@@ -404,13 +404,13 @@ func TestGetRouteByID_HostRoute(t *testing.T) {
 	assert.Equal(t, "https://app.example.com", got.ExternalURL)
 }
 
-func TestValidateTenantRoutes(t *testing.T) {
-	require.NoError(t, ValidateTenantRoutes(""))
-	require.NoError(t, ValidateTenantRoutes("8080:my-app-1:api, 8081:my-app-ui-1:ui"))
-	require.NoError(t, ValidateTenantRoutes("8080::api"))
+func TestValidateRoutes(t *testing.T) {
+	require.NoError(t, ValidateRoutes(""))
+	require.NoError(t, ValidateRoutes("8080:my-app-1:api, 8081:my-app-ui-1:ui"))
+	require.NoError(t, ValidateRoutes("8080::api"))
 
 	for _, r := range []string{"8080:model-gateway:api", "8081:catalog-ui:ui", "1: catalog-API :api", "1:ok:api,2:catalog-api:api"} {
-		require.Error(t, ValidateTenantRoutes(r), r)
+		require.Error(t, ValidateRoutes(r), r)
 	}
 }
 

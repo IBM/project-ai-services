@@ -222,7 +222,7 @@ func checkReservedRoutes(doc map[string]any, file string) error {
 	annotations, _ := meta["annotations"].(map[string]any)
 	routes, _ := annotations[constants.PodRoutesAnnotationKey].(string)
 
-	if err := proxy.ValidateTenantRoutes(routes); err != nil {
+	if err := proxy.ValidateRoutes(routes); err != nil {
 		return &validators.ValidationError{
 			Code:    http.StatusUnprocessableEntity,
 			Message: fmt.Sprintf("podman/%s: %s", file, err),
