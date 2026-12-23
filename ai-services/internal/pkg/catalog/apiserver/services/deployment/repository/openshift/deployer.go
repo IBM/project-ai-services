@@ -299,9 +299,10 @@ func (d *OpenShiftDeployer) registerServiceEndpoints(ctx context.Context, plan *
 			continue
 		}
 
+		endpointType := route.Labels[constants.EndpointTypeLabelKey]
 		endpoints = append(endpoints, map[string]any{
-			"type": route.Labels[constants.EndpointTypeLabelKey],
-			"url":  fmt.Sprintf("https://%s", route.HostPort),
+			"type": endpointType,
+			"url":  catalogutils.ServiceEndpointURL(endpointType, fmt.Sprintf("https://%s", route.HostPort)),
 		})
 
 		// For the api-type route, also derive the internal cluster-DNS endpoint
