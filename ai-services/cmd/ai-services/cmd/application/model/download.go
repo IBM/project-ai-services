@@ -43,10 +43,6 @@ Note:
 	 ai-services application model download --template chat --dir /path/to/models --runtime podman`,
 	Args: cobra.MaximumNArgs(0),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if err := validateDownloadFlags(); err != nil {
-			return err
-		}
-
 		// Once precheck passes, silence usage for any *later* internal errors.
 		cmd.SilenceUsage = true
 
@@ -54,22 +50,12 @@ Note:
 	},
 }
 
-// validateDownloadFlags ensures exactly one of --template and --all is provided.
-func validateDownloadFlags() error {
-	if downloadAll && templateName != "" {
-		return fmt.Errorf("flags --template and --all cannot be used together")
-	}
-
-	if !downloadAll && templateName == "" {
-		return fmt.Errorf("either --template or --all must be provided")
-	}
-
-	return nil
-}
-
 func init() {
 	downloadCmd.Flags().StringVarP(&templateName, "template", "t", "", "Application template name (Required, unless --all is set)")
 	downloadCmd.Flags().BoolVar(&downloadAll, "all", false, "Download the models of all templates in the catalog (cannot be combined with --template)")
+	// Exactly one of --template and --all must be provided.
+	downloadCmd.MarkFlagsOneRequired("template", "all")
+	downloadCmd.MarkFlagsMutuallyExclusive("template", "all")
 	downloadCmd.Flags().StringVar(&vars.ToolImage, "tool-image", vars.ToolImage, "Tool container image used for downloading the model (for development purposes only)")
 	_ = downloadCmd.Flags().MarkHidden("tool-image")
 	downloadCmd.Flags().StringVar(&modelDirectory, "dir", utils.GetModelsPath(), "Directory to download the model files")

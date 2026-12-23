@@ -30,10 +30,6 @@ When logged in to a catalog server, custom bundle templates are included with --
   ai-services application image pull --all --runtime podman`,
 	Args: cobra.MaximumNArgs(0),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if err := validatePullFlags(); err != nil {
-			return err
-		}
-
 		// Once precheck passes, silence usage for any *later* internal errors.
 		cmd.SilenceUsage = true
 
@@ -43,19 +39,9 @@ When logged in to a catalog server, custom bundle templates are included with --
 
 func init() {
 	pullCmd.Flags().BoolVar(&pullAll, "all", false, "Pull the images of all templates in the catalog (cannot be combined with --template)")
-}
-
-// validatePullFlags ensures exactly one of --template and --all is provided.
-func validatePullFlags() error {
-	if pullAll && templateName != "" {
-		return fmt.Errorf("flags --template and --all cannot be used together")
-	}
-
-	if !pullAll && templateName == "" {
-		return fmt.Errorf("either --template or --all must be provided")
-	}
-
-	return nil
+	// Exactly one of --template and --all must be provided.
+	pullCmd.MarkFlagsOneRequired("template", "all")
+	pullCmd.MarkFlagsMutuallyExclusive("template", "all")
 }
 
 func pull(ctx context.Context, template string, all bool) error {
