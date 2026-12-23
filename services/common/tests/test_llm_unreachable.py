@@ -41,6 +41,14 @@ class TestIsLlmUnreachable:
         body = {"error": {"message": "litellm.APIConnectionError: Connection error."}}
         assert is_llm_unreachable(_requests_http_error(500, body))
 
+    def test_litellm_500_vllm_backend_down(self):
+        """The wording LiteLLM gives when the vLLM behind it refuses connections (aiohttp)."""
+        body = {"error": {"message": (
+            "litellm.InternalServerError: InternalServerError: Hosted_vllmException - "
+            "Cannot connect to host llm:8000 ssl:<ssl.SSLContext object> [Connect call failed ('10.0.0.5', 8000)]"
+        )}}
+        assert is_llm_unreachable(_requests_http_error(500, body))
+
     def test_plain_500_is_not_unreachable(self):
         assert not is_llm_unreachable(_requests_http_error(500, {"error": {"message": "boom"}}))
 

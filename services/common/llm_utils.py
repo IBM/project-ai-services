@@ -284,7 +284,15 @@ except ImportError:
 LLM_CALL_ERRORS = (requests.exceptions.RequestException, *_HTTPX_ERRORS)
 
 # LiteLLM reports a backend it cannot reach as a 500 whose message names the connection failure.
-_UNREACHABLE_MARKERS = ("apiconnectionerror", "connection error", "connection refused")
+# The wording depends on the provider and HTTP client: "APIConnectionError: Connection error." (httpx)
+# or "Hosted_vllmException - Cannot connect to host ... [Connect call failed ...]" (aiohttp, vLLM).
+_UNREACHABLE_MARKERS = (
+    "apiconnectionerror",
+    "connection error",
+    "connection refused",
+    "cannot connect to host",
+    "connect call failed",
+)
 
 
 def is_llm_unreachable(exc) -> bool:

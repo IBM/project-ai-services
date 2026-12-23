@@ -7,7 +7,6 @@ from urllib.parse import quote
 from fastapi import FastAPI, Request, HTTPException, Header, Depends, status
 from fastapi.responses import RedirectResponse, StreamingResponse, Response
 import json
-import requests
 from contextlib import asynccontextmanager
 from asyncio import BoundedSemaphore
 from functools import wraps
@@ -30,7 +29,7 @@ logger = get_logger("chatbot")
 from common.diagnostic_logger import setup_comprehensive_crash_handler
 import common.db_utils as db
 from common.misc_utils import get_llm_endpoint, set_request_id, create_llm_session, configure_uvicorn_logging
-from common.llm_utils import query_vllm_stream, query_vllm_non_stream, query_vllm_models, query_gateway_key_info, tokenize_with_llm, LLM_CALL_ERRORS, raise_llm_error, is_llm_unreachable
+from common.llm_utils import query_vllm_stream, query_vllm_non_stream, query_vllm_models, query_gateway_key_info, tokenize_with_llm, LLM_CALL_ERRORS, raise_llm_error
 from common.perf_utils import perf_registry
 from common.error_utils import APIError, ErrorCode, http_error_responses, http_exception_handler
 from chatbot.backend_utils import search_only, validate_query_length
@@ -248,6 +247,9 @@ async def list_models():
     try:
         llm_endpoint = llm_model_dict['llm_endpoint']
         return await asyncio.to_thread(query_vllm_models, llm_endpoint, _vllm_api_key())
+    except LLM_CALL_ERRORS as e:
+        logger.error(f"Listing models failed: {e}", exc_info=True)
+        raise_llm_error(e, "Failed to list models.")
     except Exception as e:
         logger.error(f"Listing models failed: {e}", exc_info=True)
         APIError.raise_error(ErrorCode.INTERNAL_SERVER_ERROR, "An unexpected error occurred")
@@ -643,16 +645,6 @@ async def chat_completion(req: ChatCompletionRequest, include_docs: bool = False
                 return response_data
 
             APIError.raise_error(ErrorCode.LLM_ERROR, "Unexpected response format from LLM")
-        except requests.exceptions.HTTPError as e:
-            upstream_status = e.response.status_code if e.response is not None else 502
-            if e.response is not None and is_llm_unreachable(e):
-                upstream_status = 503
-            logger.error(f"Error in non-streaming response: {e}", exc_info=True)
-            APIError.raise_error(
-                ErrorCode.LLM_UNAVAILABLE,
-                "Upstream service error",
-                status_code=upstream_status,
-            )
         except LLM_CALL_ERRORS as e:
             logger.error(f"Error in non-streaming response: {e}", exc_info=True)
             raise_llm_error(e, "Upstream service error")
