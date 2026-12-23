@@ -10,6 +10,7 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/application/openshift/restore"
 	podmanrestore "github.com/project-ai-services/ai-services/internal/pkg/application/podman/restore"
 	"github.com/project-ai-services/ai-services/internal/pkg/application/types"
+	catalogTypes "github.com/project-ai-services/ai-services/internal/pkg/catalog/types"
 	catalogUtils "github.com/project-ai-services/ai-services/internal/pkg/catalog/utils"
 	cliUtils "github.com/project-ai-services/ai-services/internal/pkg/cli/utils"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
@@ -46,23 +47,8 @@ func (o *OpenshiftApplication) Restore(ctx context.Context, opts types.RestoreOp
 	}
 
 	if opensearchDir != "" {
-		// Get component ID (templateID) — used as ai-services.io/template label selector
-		templateID, err := cliUtils.GetComponentID(appDetails, "opensearch")
-		if err != nil {
-			return fmt.Errorf("failed to get opensearch component ID: %w", err)
-		}
-		logger.Infof("OpenSearch component ID: %s\n", templateID)
-
-		// Derive namespace: "ai-services-<first 8 chars of app UUID>"
-		appUUID, err := uuid.Parse(appDetails.ID)
-		if err != nil {
-			return fmt.Errorf("failed to parse application UUID: %w", err)
-		}
-		namespace := catalogUtils.AppNamespace(appUUID)
-		logger.Infof("Namespace: %s\n", namespace)
-
-		if err := restore.RestoreOpenSearch(ctx, templateID, namespace, opensearchDir); err != nil {
-			return fmt.Errorf("opensearch restore failed: %w", err)
+		if err := restoreOpenSearch(ctx, appDetails, opensearchDir); err != nil {
+			return err
 		}
 	}
 
@@ -70,6 +56,29 @@ func (o *OpenshiftApplication) Restore(ctx context.Context, opts types.RestoreOp
 		if err := commonrestore.RestoreDigitize(ctx, appDetails, digitizeDir); err != nil {
 			return fmt.Errorf("digitize restore failed: %w", err)
 		}
+	}
+
+	return nil
+}
+
+func restoreOpenSearch(ctx context.Context, appDetails *catalogTypes.Application, opensearchDir string) error {
+	// Get component ID (templateID) — used as ai-services.io/template label selector
+	templateID, err := cliUtils.GetComponentID(appDetails, "opensearch")
+	if err != nil {
+		return fmt.Errorf("failed to get opensearch component ID: %w", err)
+	}
+	logger.Infof("OpenSearch component ID: %s\n", templateID)
+
+	// Derive namespace: "ai-services-<first 8 chars of app UUID>"
+	appUUID, err := uuid.Parse(appDetails.ID)
+	if err != nil {
+		return fmt.Errorf("failed to parse application UUID: %w", err)
+	}
+	namespace := catalogUtils.AppNamespace(appUUID)
+	logger.Infof("Namespace: %s\n", namespace)
+
+	if err := restore.RestoreOpenSearch(ctx, templateID, namespace, opensearchDir); err != nil {
+		return fmt.Errorf("opensearch restore failed: %w", err)
 	}
 
 	return nil
