@@ -4224,7 +4224,7 @@ paths:
             additionalProperties: true
             type: object
         "409":
-          description: Worker is already registered and ready
+          description: Worker already exists
           schema:
             additionalProperties: true
             type: object
