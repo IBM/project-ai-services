@@ -1,5 +1,5 @@
 import pytest
-from common.validation_utils import validate_id, resolve_within, safe_filename
+from common.validation_utils import resolve_within, safe_filename, validate_id, validate_uuid
 
 
 @pytest.mark.unit
@@ -25,10 +25,28 @@ class TestValidationUtils:
         "-leading-dash",
         "_leading-underscore",
         ".leading-dot",
+        "doc-123\n",
+        "doc-123\r\n",
     ])
     def test_validate_id_invalid_cases(self, invalid_id):
         with pytest.raises(ValueError, match="Illegal identifier format"):
             validate_id(invalid_id)
+
+    def test_validate_uuid_valid_cases(self):
+        assert validate_uuid(None) is None
+        valid = "550e8400-e29b-41d4-a716-446655440000"
+        assert validate_uuid(valid) == valid
+
+    @pytest.mark.parametrize("invalid_uuid", [
+        "",
+        "not-a-uuid",
+        "550e8400-e29b-41d4-a716-446655440000\n",
+        "12345",
+        "../../../victim",
+    ])
+    def test_validate_uuid_invalid_cases(self, invalid_uuid):
+        with pytest.raises(ValueError, match="id must be a valid UUID"):
+            validate_uuid(invalid_uuid)
 
     def test_resolve_within_valid(self, tmp_path):
         base = tmp_path / "base"

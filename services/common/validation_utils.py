@@ -1,7 +1,9 @@
 import os
 import re
 import unicodedata
+import uuid
 from pathlib import Path
+from typing import Optional
 
 from fastapi import UploadFile
 
@@ -13,14 +15,14 @@ from common.settings import settings
 logger = get_logger("validation")
 
 ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
-_ID_RE = re.compile(ID_PATTERN)
+_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
 
 
 def validate_id(identifier: str) -> str:
     """Validate that *identifier* conforms to ID_PATTERN.
 
     Allows alphanumeric characters, underscores, dashes, and periods (1 to 128 chars),
-    starting with an alphanumeric character.
+    starting with an alphanumeric character and containing no trailing newlines.
 
     Returns the identifier unchanged on success.
 
@@ -30,6 +32,23 @@ def validate_id(identifier: str) -> str:
     if not isinstance(identifier, str) or not _ID_RE.match(identifier):
         raise ValueError(f"Illegal identifier format: {identifier!r}")
     return identifier
+
+
+def validate_uuid(v: Optional[str]) -> Optional[str]:
+    """Validate that *v* is a valid UUID string.
+
+    Returns the stringified UUID on success, or None if *v* is None.
+
+    Raises:
+        ValueError: if *v* is not a valid UUID.
+    """
+    if v is None:
+        return v
+    try:
+        uuid.UUID(str(v))
+    except (ValueError, AttributeError, TypeError):
+        raise ValueError(f"id must be a valid UUID, got {v!r}")
+    return str(v)
 
 
 def resolve_within(base: Path | str, name: str) -> Path:
