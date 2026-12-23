@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"bytes"
+	"errors"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -273,6 +274,44 @@ func TestGateway_Register_TokenSingleUse(t *testing.T) {
 		CsrPem:         makeTestCSR(t),
 	}); err == nil {
 		t.Fatal("second Register: expected error for reused token")
+	}
+}
+
+func TestGateway_Preregister_RegisteredAndDisconnectedWorkerRejected(t *testing.T) {
+	repo := newFakeWorkerRepo()
+	reg := registry.New(repo)
+	token := preregister(t, reg, "worker-takeover")
+
+	client, stop := startTestGateway(t, reg)
+	defer stop()
+
+	if _, err := client.Register(context.Background(), &workerpb.RegisterRequest{
+		PreSharedToken: token,
+		RuntimeType:    "podman",
+		CsrPem:         makeTestCSR(t),
+	}); err != nil {
+		t.Fatalf("Register: unexpected error: %v", err)
+	}
+
+	// While registered and ready, Preregister must reject with ErrWorkerAlreadyExists.
+	if _, err := reg.Preregister(context.Background(), "worker-takeover"); !errors.Is(err, registry.ErrWorkerAlreadyExists) {
+		t.Fatalf("expected ErrWorkerAlreadyExists for ready worker, got: %v", err)
+	}
+
+	// Disconnect the worker.
+	reg.Disconnect(context.Background(), "worker-takeover")
+
+	// While disconnected, Preregister must still reject with ErrWorkerAlreadyExists.
+	if _, err := reg.Preregister(context.Background(), "worker-takeover"); !errors.Is(err, registry.ErrWorkerAlreadyExists) {
+		t.Fatalf("expected ErrWorkerAlreadyExists for disconnected worker, got: %v", err)
+	}
+
+	// Pending worker can still re-preregister.
+	if _, err := reg.Preregister(context.Background(), "worker-pending"); err != nil {
+		t.Fatalf("first Preregister pending: %v", err)
+	}
+	if _, err := reg.Preregister(context.Background(), "worker-pending"); err != nil {
+		t.Fatalf("second Preregister pending: %v", err)
 	}
 }
 

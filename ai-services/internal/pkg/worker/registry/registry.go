@@ -35,9 +35,9 @@ var ErrReservedWorkerName = fmt.Errorf("worker name is reserved")
 // has an active in-memory entry (i.e. a live CommandStream is open).
 var ErrWorkerAlreadyActive = fmt.Errorf("worker already active")
 
-// ErrWorkerAlreadyReady is returned by Preregister when the named worker is
-// already registered and in ready status.
-var ErrWorkerAlreadyReady = fmt.Errorf("worker is already registered and ready")
+// ErrWorkerAlreadyExists is returned by Preregister when the named worker is
+// already registered and has completed registration (status is not pending).
+var ErrWorkerAlreadyExists = fmt.Errorf("worker already exists")
 
 // ErrWorkerNotFound is returned by Restore when the named worker has no DB row,
 // or its status is pending (never completed bootstrap).
@@ -312,9 +312,11 @@ func (r *Registry) Restore(ctx context.Context, workerName string) (*WorkerEntry
 
 // Preregister creates a pending DB row for a named worker and returns a single-use
 // bootstrap token the operator passes to the worker daemon at startup.
-// If a worker is already registered and in ready status, ErrWorkerAlreadyReady is returned.
-// For workers with statuses other than ready (or if no row exists), it is set to pending
-// and a new token is issued.
+// If a worker already exists and has completed registration (status is not pending,
+// e.g. ready or disconnected), ErrWorkerAlreadyExists is returned, requiring the
+// operator to delete the decommissioned worker before re-registering.
+// If the worker row exists in pending status (preregistered but never completed
+// registration), a new token is re-issued.
 //
 // If the worker is currently active in the in-memory map (i.e. its stream is still
 // open), it is evicted first so that the stale connection can no longer update the
@@ -332,8 +334,8 @@ func (r *Registry) Preregister(ctx context.Context, workerName string) (string, 
 	if err != nil {
 		return "", fmt.Errorf("worker registry: DB lookup for %s: %w", workerName, err)
 	}
-	if existing != nil && existing.Status == models.WorkerStatusReady {
-		return "", ErrWorkerAlreadyReady
+	if existing != nil && existing.Status != models.WorkerStatusPending {
+		return "", ErrWorkerAlreadyExists
 	}
 
 	// Evict any live in-memory entry so UpdateHeartbeat stops updating the row

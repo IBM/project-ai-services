@@ -768,7 +768,7 @@ func (d *PodmanDeployer) registerServiceRoutes(
 		for _, route := range registeredRoutes {
 			endpoint := map[string]any{
 				"type": route.Type,
-				"url":  route.ExternalURL,
+				"url":  catalogutils.ServiceEndpointURL(route.Type, route.ExternalURL),
 			}
 			serviceEndpoints = append(serviceEndpoints, endpoint)
 		}

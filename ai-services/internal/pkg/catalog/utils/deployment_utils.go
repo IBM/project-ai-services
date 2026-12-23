@@ -11,6 +11,23 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 )
 
+const (
+	// mcpEndpointType is the endpoint type of an MCP sidecar route.
+	mcpEndpointType = "mcp"
+	// mcpEndpointPath is the path the MCP server is served on.
+	mcpEndpointPath = "/mcp"
+)
+
+// ServiceEndpointURL returns the URL to store for a service endpoint of the given type.
+// The MCP server is served on /mcp, so the stored URL of an mcp endpoint ends with it.
+func ServiceEndpointURL(endpointType, url string) string {
+	if endpointType == mcpEndpointType {
+		return url + mcpEndpointPath
+	}
+
+	return url
+}
+
 // DeployFunc is the work function for a single item: receives its ID and returns an error.
 type DeployFunc func(ctx context.Context, id string) error
 

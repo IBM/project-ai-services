@@ -228,11 +228,11 @@ func TestWorkerHandler_CreateWorker(t *testing.T) {
 				var resp map[string]string
 				err := json.Unmarshal(w.Body.Bytes(), &resp)
 				require.NoError(t, err)
-				assert.Contains(t, resp["error"], "already registered and ready")
+				assert.Contains(t, resp["error"], "already exists; delete it before registering again")
 			},
 		},
 		{
-			name: "success - re-registration allowed for disconnected worker",
+			name: "409 conflict - worker is already registered and disconnected",
 			setup: func(reg *registry.Registry, repo *mockWorkerRepo) {
 				_, err := reg.Preregister(context.Background(), "worker-disc")
 				require.NoError(t, err)
@@ -241,13 +241,29 @@ func TestWorkerHandler_CreateWorker(t *testing.T) {
 				reg.Disconnect(context.Background(), "worker-disc")
 			},
 			body:           `{"worker_name": "worker-disc"}`,
-			wantStatusCode: http.StatusCreated,
+			wantStatusCode: http.StatusConflict,
 			checkBody: func(t *testing.T, w *httptest.ResponseRecorder) {
-				var resp createWorkerResp
+				var resp map[string]string
 				err := json.Unmarshal(w.Body.Bytes(), &resp)
 				require.NoError(t, err)
-				assert.Equal(t, "worker-disc", resp.WorkerName)
-				assert.NotEmpty(t, resp.Token)
+				assert.Contains(t, resp["error"], "already exists; delete it before registering again")
+			},
+		},
+		{
+			name: "409 conflict - worker is already registered and failed",
+			setup: func(reg *registry.Registry, repo *mockWorkerRepo) {
+				repo.workers["worker-failed"] = &models.Worker{
+					Name:   "worker-failed",
+					Status: models.WorkerStatus("failed"),
+				}
+			},
+			body:           `{"worker_name": "worker-failed"}`,
+			wantStatusCode: http.StatusConflict,
+			checkBody: func(t *testing.T, w *httptest.ResponseRecorder) {
+				var resp map[string]string
+				err := json.Unmarshal(w.Body.Bytes(), &resp)
+				require.NoError(t, err)
+				assert.Contains(t, resp["error"], "already exists; delete it before registering again")
 			},
 		},
 		{
