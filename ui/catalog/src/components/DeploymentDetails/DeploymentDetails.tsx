@@ -218,7 +218,7 @@ const DeploymentDetails = ({
               apiDocumentation: apiEndpoint?.url
                 ? `${apiEndpoint.url}/docs`
                 : "",
-              mcpEndpoint: mcpEndpoint?.url || "",
+              mcpEndpoint: mcpEndpoint?.url ? `${mcpEndpoint.url}/mcp` : "",
               interactiveAPIs: service.endpoints
                 .filter((endpoint) => endpoint.type === "ui")
                 .map((endpoint) => endpoint.url),
