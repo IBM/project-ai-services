@@ -647,12 +647,9 @@ func (d *PodmanDeployer) deployPodTemplate(
 		return nil, "", "", fmt.Errorf("failed to parse rendered pod spec: %w", err)
 	}
 
-	// Extract routes annotation if present
-	routes := ""
-	if podSpec.Annotations != nil {
-		if r, ok := podSpec.Annotations[constants.PodRoutesAnnotationKey]; ok {
-			routes = r
-		}
+	routes, err := validatedRoutes(&podSpec)
+	if err != nil {
+		return nil, "", "", fmt.Errorf("pod template %s: %w", podTemplateName, err)
 	}
 
 	exists, err := d.runtime.PodExists(ctx, podSpec.Name)
@@ -674,6 +671,17 @@ func (d *PodmanDeployer) deployPodTemplate(
 	logger.InfofCtx(ctx, "Service template '%s' deployed successfully\n", podTemplateName)
 
 	return d.extractInternalEndpoint(&podSpec), podSpec.Name, routes, nil
+}
+
+// validatedRoutes returns the pod's routes annotation (empty when absent), refusing templates that
+// claim a platform-reserved route name before any pod is deployed.
+func validatedRoutes(podSpec *podmodels.PodSpec) (string, error) {
+	routes := podSpec.Annotations[constants.PodRoutesAnnotationKey]
+	if err := proxy.ValidateTenantRoutes(routes); err != nil {
+		return "", err
+	}
+
+	return routes, nil
 }
 
 // extractInternalEndpoint returns {"host": podName, "port": firstContainerPort} for a service pod.

@@ -10,6 +10,8 @@ import (
 
 	bundlemetadata "github.com/project-ai-services/ai-services/internal/pkg/catalog/apiserver/services/bundle/validate/metadata"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/validators"
+	"github.com/project-ai-services/ai-services/internal/pkg/constants"
+	"github.com/project-ai-services/ai-services/internal/pkg/proxy"
 	k8syaml "sigs.k8s.io/yaml"
 )
 
@@ -203,6 +205,27 @@ func validatePodmanTemplates(templFiles map[string][]byte) error {
 
 		if err := checkTemplateSpec(doc, podmanRuntime, path); err != nil {
 			return err
+		}
+
+		if err := checkReservedRoutes(doc, path); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// checkReservedRoutes rejects a pod template whose ai-services.io/routes annotation claims a
+// route name reserved for the platform (model-gateway, catalog-api, catalog-ui).
+func checkReservedRoutes(doc map[string]any, file string) error {
+	meta, _ := doc["metadata"].(map[string]any)
+	annotations, _ := meta["annotations"].(map[string]any)
+	routes, _ := annotations[constants.PodRoutesAnnotationKey].(string)
+
+	if err := proxy.ValidateTenantRoutes(routes); err != nil {
+		return &validators.ValidationError{
+			Code:    http.StatusUnprocessableEntity,
+			Message: fmt.Sprintf("podman/%s: %s", file, err),
 		}
 	}
 

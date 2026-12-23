@@ -273,3 +273,37 @@ func TestValidators_RejectCredentialAnnotationInAnyPosition(t *testing.T) {
 		})
 	}
 }
+
+func TestPodmanValidator_RejectsReservedRouteNames(t *testing.T) {
+	for _, routes := range []string{
+		"8080:model-gateway:api",
+		"8081:catalog-ui:ui, 8080:Catalog-API:api",
+		"9000:my-app:api, 4000: model-gateway :api",
+	} {
+		tmpl := fmt.Sprintf("apiVersion: v1\nkind: Pod\nmetadata:\n  name: svc\n  labels:\n    %s: \"{{ .TemplateID }}\"\n  annotations:\n    ai-services.io/routes: %q\nspec: {}\n", constants.ApplicationTemplateKey, routes)
+		archive := buildArchive(t, map[string]string{
+			"metadata.yaml":                  validRootMeta(),
+			"podman/metadata.yaml":           validPodmanMeta(),
+			"podman/values.yaml":             "key: value\n",
+			"podman/values.schema.json":      `{"$schema":"https://json-schema.org/draft-07/schema#","type":"object"}`,
+			"podman/templates/svc.yaml.tmpl": tmpl,
+		})
+
+		err := validate.NewPodmanBundleValidator().Validate(archive, "bundle", "1.0.0")
+
+		assertValidationError(t, err, http.StatusUnprocessableEntity, "reserved for the platform")
+	}
+}
+
+func TestPodmanValidator_AllowsTenantRouteNames(t *testing.T) {
+	tmpl := fmt.Sprintf("apiVersion: v1\nkind: Pod\nmetadata:\n  name: svc\n  labels:\n    %s: \"{{ .TemplateID }}\"\n  annotations:\n    ai-services.io/routes: \"8080:my-app-abc:api\"\nspec: {}\n", constants.ApplicationTemplateKey)
+	archive := buildArchive(t, map[string]string{
+		"metadata.yaml":                  validRootMeta(),
+		"podman/metadata.yaml":           validPodmanMeta(),
+		"podman/values.yaml":             "key: value\n",
+		"podman/values.schema.json":      `{"$schema":"https://json-schema.org/draft-07/schema#","type":"object"}`,
+		"podman/templates/svc.yaml.tmpl": tmpl,
+	})
+
+	require.NoError(t, validate.NewPodmanBundleValidator().Validate(archive, "bundle", "1.0.0"))
+}

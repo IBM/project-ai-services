@@ -184,6 +184,8 @@ const (
 	CatalogAdminUser = "admin"
 	// CatalogAPIRouteID is the Caddy route ID (subdomain) of the catalog backend API.
 	CatalogAPIRouteID = "catalog-api"
+	// CatalogUIRouteID is the Caddy route ID (subdomain) of the catalog UI.
+	CatalogUIRouteID = "catalog-ui"
 	// CatalogAPIRouteKey is the routeURLs map key for the catalog backend API URL,
 	// populated by caddy.RegisterCatalogRoutes during podman configure.
 	CatalogAPIRouteKey = "CATALOG_API_ROUTE"

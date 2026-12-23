@@ -4,8 +4,47 @@ import (
 	"fmt"
 	"strings"
 
+	catalogconstants "github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 	"github.com/project-ai-services/ai-services/internal/pkg/cli/templates"
 )
+
+// reservedRouteNames are the route names (first hostname label) owned by the platform.
+// A tenant template must never declare them: the platform registers them once at install
+// time, and a tenant claiming one could take over or delete a platform route.
+var reservedRouteNames = []string{
+	catalogconstants.ModelGatewayRouteID,
+	catalogconstants.CatalogAPIRouteID,
+	catalogconstants.CatalogUIRouteID,
+}
+
+// IsReservedRouteName reports whether name is a route name owned by the platform.
+func IsReservedRouteName(name string) bool {
+	for _, reserved := range reservedRouteNames {
+		if strings.EqualFold(strings.TrimSpace(name), reserved) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// ValidateTenantRoutes returns an error when a routes annotation ("port:subdomain:type, ...")
+// declares a subdomain reserved for the platform. Entries are read leniently (only the
+// subdomain is inspected) so it also works on annotations rendered with empty template values.
+func ValidateTenantRoutes(routesAnnotation string) error {
+	for _, entry := range strings.Split(routesAnnotation, ",") {
+		parts := strings.Split(entry, ":")
+		if len(parts) < 2 { //nolint:mnd
+			continue
+		}
+
+		if subdomain := strings.TrimSpace(parts[1]); IsReservedRouteName(subdomain) {
+			return fmt.Errorf("route name %q is reserved for the platform and cannot be used in ai-services.io/routes", strings.ToLower(subdomain))
+		}
+	}
+
+	return nil
+}
 
 // RouteEntryParts represents the parsed components of a route entry.
 type RouteEntryParts struct {
