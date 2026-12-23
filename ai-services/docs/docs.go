@@ -3803,7 +3803,7 @@ const docTemplate = `{
                         }
                     },
                     "409": {
-                        "description": "Worker is already registered and ready",
+                        "description": "Worker already exists",
                         "schema": {
                             "type": "object",
                             "additionalProperties": true
