@@ -21,8 +21,7 @@ var pullCmd = &cobra.Command{
 	Long: `Pulls the container images required by an application template.
 
 Use --template to pull the images of a single template, or --all to pull the images of
-every template in the catalog in one shot, so that any of them can be deployed later
-(for example from the Catalog UI) without pre-staging images.
+every template in the catalog.
 When logged in to a catalog server, custom bundle templates are included with --all.`,
 	Example: `  # Pull images for a specific service
   ai-services application image pull --template chat --runtime podman

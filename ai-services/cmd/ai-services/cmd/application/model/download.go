@@ -23,8 +23,7 @@ var downloadCmd = &cobra.Command{
 	Long: `Download all required models for a specific application template to the local system.
 
 Use --template to download the models of a single template, or --all to download the models
-of every template in the catalog in one shot, so that any of them can be deployed later
-(for example from the Catalog UI) without pre-staging models.
+of every template in the catalog.
 When logged in to a catalog server, custom bundle templates are included with --all.
 
 Note:
