@@ -131,7 +131,7 @@ func (r *mockWorkerRepo) GetByName(_ context.Context, name string) (*models.Work
 	return &cp, nil
 }
 
-func (r *mockWorkerRepo) GetApplicationIDsByWorkerIDs(_ context.Context, _ []uuid.UUID) (map[uuid.UUID][]uuid.UUID, error) {
+func (r *mockWorkerRepo) GetApplicationIDsByWorkerIDs(_ context.Context, _ []uuid.UUID, _ string) (map[uuid.UUID][]uuid.UUID, error) {
 	return map[uuid.UUID][]uuid.UUID{}, nil
 }
 
