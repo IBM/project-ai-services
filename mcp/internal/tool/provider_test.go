@@ -507,6 +507,35 @@ func TestProvider_buildHeaders(t *testing.T) {
 	}
 }
 
+func TestProvider_buildHeaders_RequestID(t *testing.T) {
+	provider := &Provider{authenticator: &mockAuthenticator{token: "t", authType: "api-key"}}
+	params := &mcp.CallToolParamsRaw{Name: "test", Arguments: json.RawMessage(`{}`)}
+
+	t.Run("forwards inbound X-Request-ID", func(t *testing.T) {
+		inbound := http.Header{}
+		inbound.Set("X-Request-ID", "req-from-caller")
+		ctx := context.WithValue(context.Background(), "requestHeaders", inbound)
+
+		headers, err := provider.buildHeaders(ctx, params)
+		if err != nil {
+			t.Fatalf("buildHeaders() error = %v", err)
+		}
+		if got := headers["x-request-id"]; got != "req-from-caller" {
+			t.Errorf("x-request-id = %q, want %q", got, "req-from-caller")
+		}
+	})
+
+	t.Run("generates one when none is provided", func(t *testing.T) {
+		headers, err := provider.buildHeaders(context.Background(), params)
+		if err != nil {
+			t.Fatalf("buildHeaders() error = %v", err)
+		}
+		if headers["x-request-id"] == "" {
+			t.Error("x-request-id should be generated when the caller sends none")
+		}
+	})
+}
+
 func TestProvider_Execute(t *testing.T) {
 	// Create a test server
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

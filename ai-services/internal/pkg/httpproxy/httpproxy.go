@@ -15,10 +15,14 @@ import (
 	"fmt"
 
 	"github.com/go-resty/resty/v2"
+	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 	"github.com/project-ai-services/ai-services/internal/pkg/worker/payload"
 	workerpb "github.com/project-ai-services/ai-services/internal/pkg/worker/proto"
 	"github.com/project-ai-services/ai-services/internal/pkg/worker/stream"
 )
+
+// requestIDHeader is the header the services read to pick up the caller's request ID.
+const requestIDHeader = "X-Request-ID"
 
 // Response carries the result of a proxied HTTP request.
 type Response struct {
@@ -41,6 +45,13 @@ func Exec(ctx context.Context, method, targetURL string, headers map[string]stri
 	client := resty.New()
 
 	req := client.R().SetContext(ctx)
+
+	// Forward the request ID created by the initial caller so the service reuses it
+	// instead of generating its own. An explicit X-Request-ID in headers wins.
+	if rid, _ := ctx.Value(logger.RequestIDKey).(string); rid != "" {
+		req.SetHeader(requestIDHeader, rid)
+	}
+
 	for k, v := range headers {
 		req.SetHeader(k, v)
 	}
