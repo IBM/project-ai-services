@@ -339,18 +339,22 @@ func TestCreateRouteIfAbsent_UnexpectedExistenceStatus(t *testing.T) {
 	}
 }
 
-// RegisterRoute (public path) shares createRouteIfAbsent: it creates once on the
-// public server, is idempotent, and returns the external URL.
-func TestRegisterRoute_PublicIdempotent(t *testing.T) {
+// RegisterRoute creates on the public server and returns the external URL.
+// Attempting to register an already-existing route ID returns ErrRouteAlreadyExists.
+func TestRegisterRoute_PublicRejectsDuplicate(t *testing.T) {
 	f, c := newFakeCaddyAdmin(t)
 	t.Setenv(DomainSuffixEnvVar, "example.com")
 	t.Setenv(CaddyHTTPSPortEnvVar, "8443")
 
-	for range 2 {
-		got, err := c.RegisterRoute(context.Background(), Route{ID: "app", Domain: "app", Upstream: "u:1", Terminal: true})
-		require.NoError(t, err)
-		assert.Equal(t, "https://app.example.com:8443", got)
-	}
+	// First registration succeeds
+	got, err := c.RegisterRoute(context.Background(), Route{ID: "app", Domain: "app", Upstream: "u:1", Terminal: true})
+	require.NoError(t, err)
+	assert.Equal(t, "https://app.example.com:8443", got)
+
+	// Second registration with the same ID must be rejected to prevent route collision/squatting
+	_, err = c.RegisterRoute(context.Background(), Route{ID: "app", Domain: "app", Upstream: "u:2", Terminal: true})
+	require.Error(t, err)
+	require.ErrorIs(t, err, ErrRouteAlreadyExists)
 
 	require.Len(t, f.posted["ai_services"], 1)
 	match := f.posted["ai_services"][0]["match"].([]any)[0].(map[string]any)
