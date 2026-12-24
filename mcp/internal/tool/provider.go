@@ -18,12 +18,16 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/project-ai-services/mcp/internal/authenticator"
 	"github.com/project-ai-services/mcp/internal/types"
 )
 // magicBytesLen is the number of leading bytes required to identify a file type by its magic bytes signature.
 const magicBytesLen = 4
+
+// requestIDHeader is the (lowercased) header carrying the request ID to the downstream service.
+const requestIDHeader = "x-request-id"
 
 
 // Provider provides a single tool based on an OpenAPI operation
@@ -539,10 +543,23 @@ func (p *Provider) buildHeaders(ctx context.Context, params *mcp.CallToolParamsR
 		}
 	}
 
+	// Add request ID: reuse the caller's X-Request-ID, otherwise this is the initial
+	// caller, so create one. The downstream service picks it up instead of generating its own.
+	if _, exists := headers[requestIDHeader]; !exists {
+		requestID := ""
+		if httpHeaders, ok := ctx.Value(types.RequestHeadersKey).(http.Header); ok {
+			requestID = strings.TrimSpace(httpHeaders.Get(requestIDHeader))
+		}
+		if requestID == "" {
+			requestID = uuid.New().String()
+		}
+		headers[requestIDHeader] = requestID
+	}
+
 	// Add authorization header
 	if p.authenticator.IsPassthrough() {
 		// For passthrough auth, look for authorization header in request context
-		if requestHeaders := ctx.Value("requestHeaders"); requestHeaders != nil {
+		if requestHeaders := ctx.Value(types.RequestHeadersKey); requestHeaders != nil {
 			if httpHeaders, ok := requestHeaders.(http.Header); ok {
 				auth := httpHeaders.Get("Authorization")
 				if auth == "" {
