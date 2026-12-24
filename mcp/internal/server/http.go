@@ -15,12 +15,14 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/project-ai-services/mcp/internal/tool"
 	"golang.org/x/time/rate"
 )
 
 const (
+	requestIDHeader           = "X-Request-ID"
 	shutdownTimeout           = 10 * time.Second
 	defaultRateLimit          = 20.0
 	defaultRateLimitWindow    = 60.0
@@ -240,8 +242,18 @@ func (s *HTTPServer) loggingMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		sessionID := r.Header.Get("Mcp-Session-Id")
+
+		// Use the caller's request ID, or create one here as the initial caller. Setting it on
+		// the inbound headers lets tool calls forward the same ID to the downstream service.
+		requestID := r.Header.Get(requestIDHeader)
+		if requestID == "" {
+			requestID = uuid.New().String()
+			r.Header.Set(requestIDHeader, requestID)
+		}
+		w.Header().Set(requestIDHeader, requestID)
+
 		next.ServeHTTP(w, r)
-		log.Printf("%s %s %v session=%s", r.Method, r.URL.Path, time.Since(start), sessionID)
+		log.Printf("%s %s %v session=%s request_id=%s", r.Method, r.URL.Path, time.Since(start), sessionID, requestID)
 	})
 }
 

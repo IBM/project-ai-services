@@ -324,6 +324,44 @@ func TestHTTPServer_loggingMiddleware(t *testing.T) {
 	// but we can verify the middleware doesn't interfere with the request
 }
 
+func TestHTTPServer_loggingMiddleware_RequestID(t *testing.T) {
+	server := &HTTPServer{port: 3000, aggregator: createTestAggregator()}
+
+	t.Run("reuses the caller's X-Request-ID", func(t *testing.T) {
+		var seen string
+		handler := server.loggingMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			seen = r.Header.Get("X-Request-ID")
+		}))
+		req := httptest.NewRequest("POST", "/mcp", nil)
+		req.Header.Set("X-Request-ID", "req-from-caller")
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+
+		if seen != "req-from-caller" {
+			t.Errorf("downstream handler saw %q, want %q", seen, "req-from-caller")
+		}
+		if got := rr.Header().Get("X-Request-ID"); got != "req-from-caller" {
+			t.Errorf("response X-Request-ID = %q, want %q", got, "req-from-caller")
+		}
+	})
+
+	t.Run("generates one and exposes it to the handler and the client", func(t *testing.T) {
+		var seen string
+		handler := server.loggingMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			seen = r.Header.Get("X-Request-ID")
+		}))
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, httptest.NewRequest("POST", "/mcp", nil))
+
+		if seen == "" {
+			t.Fatal("downstream handler should see a generated X-Request-ID")
+		}
+		if got := rr.Header().Get("X-Request-ID"); got != seen {
+			t.Errorf("response X-Request-ID = %q, want the generated %q", got, seen)
+		}
+	})
+}
+
 func TestHTTPServer_createToolHandler(t *testing.T) {
 	aggregator := createTestAggregator()
 	server := &HTTPServer{
