@@ -216,7 +216,7 @@ func validatePodmanTemplates(templFiles map[string][]byte) error {
 }
 
 // checkReservedRoutes rejects a pod template whose ai-services.io/routes annotation claims a
-// route name reserved for the platform (model-gateway, catalog-api, catalog-ui).
+// route name reserved for the platform (see proxy.ValidateRoutes).
 func checkReservedRoutes(doc map[string]any, file string) error {
 	meta, _ := doc["metadata"].(map[string]any)
 	annotations, _ := meta["annotations"].(map[string]any)

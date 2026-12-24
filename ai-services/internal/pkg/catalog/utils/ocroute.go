@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/catalogns"
+	catalogconstants "github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 	"github.com/project-ai-services/ai-services/internal/pkg/runtime"
 	runtimeopenshift "github.com/project-ai-services/ai-services/internal/pkg/runtime/openshift"
 	workerconstants "github.com/project-ai-services/ai-services/internal/pkg/worker/constants"
@@ -13,10 +14,6 @@ import (
 const (
 	// gatewayRouteName is the OpenShift Route name for the worker-gateway passthrough route.
 	gatewayRouteName = "catalog-worker-gateway"
-	// modelGatewayRouteName is the OpenShift Route name for the LiteLLM model gateway.
-	modelGatewayRouteName = "model-gateway"
-	// catalogUIRouteName is the OpenShift Route name for the catalog UI.
-	catalogUIRouteName = "catalog-ui"
 )
 
 // GatewayRouteHost looks up the live OpenShift passthrough route for the worker
@@ -47,7 +44,7 @@ func CaddyRouteHost(ctx context.Context) (string, error) {
 // If no route named "model-gateway" is found, or the route has no host assigned yet,
 // an error is returned.
 func ModelGatewayRouteHost(ctx context.Context) (string, error) {
-	return routeHost(ctx, modelGatewayRouteName)
+	return routeHost(ctx, catalogconstants.ModelGatewayRouteID)
 }
 
 func routeHost(ctx context.Context, routeName string) (string, error) {
@@ -62,5 +59,5 @@ func routeHost(ctx context.Context, routeName string) (string, error) {
 // CatalogUIRouteHost looks up the live OpenShift Route for the catalog UI and returns its
 // hostname (.spec.host). It is where a browser is sent to sign in to a service on a remote cluster.
 func CatalogUIRouteHost(ctx context.Context) (string, error) {
-	return routeHost(ctx, catalogUIRouteName)
+	return routeHost(ctx, catalogconstants.CatalogUIRouteID)
 }

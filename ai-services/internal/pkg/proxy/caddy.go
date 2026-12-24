@@ -529,8 +529,8 @@ func unregisterRoutes(ctx context.Context, proxyManager ProxyManager, routeIDs m
 	for routeID := range routeIDs {
 		// Platform routes (model gateway, catalog) are registered once at install time and are
 		// never owned by an application, so they must never be removed on its behalf.
-		if IsReservedRouteName(routeID) {
-			logger.Warningf("%s %s: Not unregistering reserved platform route %s", instanceType, instanceID, routeID)
+		if isReservedRouteName(routeID) {
+			logger.WarningfCtx(ctx, "%s %s: Not unregistering reserved platform route %s", instanceType, instanceID, routeID)
 
 			continue
 		}

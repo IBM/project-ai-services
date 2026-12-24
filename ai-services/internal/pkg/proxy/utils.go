@@ -2,30 +2,46 @@ package proxy
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	catalogconstants "github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 	"github.com/project-ai-services/ai-services/internal/pkg/cli/templates"
+	workerconstants "github.com/project-ai-services/ai-services/internal/pkg/worker/constants"
 )
 
-// reservedRouteNames are the route names (first hostname label) owned by the platform.
-// An application template must never declare them: the platform registers them once at
-// install time, and an application claiming one could take over or delete a platform route.
+// subdomainPartIndex is the position of the subdomain in a "port:subdomain:type" route entry.
+const subdomainPartIndex = 1
+
+// reservedRouteNames are the Caddy route IDs owned by the platform: the public route names
+// (first hostname label) and the private ingress and egress route IDs. Caddy route IDs share
+// one namespace and an application route uses its subdomain as its ID, so an application
+// template must never declare any of them: the platform registers them once at install time,
+// and an application claiming one could take over or delete a platform route.
 var reservedRouteNames = []string{
 	catalogconstants.ModelGatewayRouteID,
 	catalogconstants.CatalogAPIRouteID,
 	catalogconstants.CatalogUIRouteID,
+	workerconstants.LiteLLMIngressRouteID,
+	workerconstants.LiteLLMEgressRouteID,
+	workerconstants.CatalogIngressRouteID,
+	workerconstants.CatalogEgressRouteID,
 }
 
-// IsReservedRouteName reports whether name is a route name owned by the platform.
-func IsReservedRouteName(name string) bool {
-	for _, reserved := range reservedRouteNames {
-		if strings.EqualFold(strings.TrimSpace(name), reserved) {
-			return true
-		}
+// isReservedRouteName reports whether name is a route name owned by the platform.
+func isReservedRouteName(name string) bool {
+	return slices.Contains(reservedRouteNames, strings.ToLower(strings.TrimSpace(name)))
+}
+
+// routeSubdomain returns the trimmed subdomain of a "port:subdomain:type" route entry.
+// It is lenient: only the presence of the subdomain part is checked, not the full format.
+func routeSubdomain(entry string) (string, bool) {
+	parts := strings.Split(entry, ":")
+	if len(parts) <= subdomainPartIndex {
+		return "", false
 	}
 
-	return false
+	return strings.TrimSpace(parts[subdomainPartIndex]), true
 }
 
 // ValidateRoutes returns an error when a routes annotation ("port:subdomain:type, ...")
@@ -33,12 +49,8 @@ func IsReservedRouteName(name string) bool {
 // subdomain is inspected) so it also works on annotations rendered with empty template values.
 func ValidateRoutes(routesAnnotation string) error {
 	for _, entry := range strings.Split(routesAnnotation, ",") {
-		parts := strings.Split(entry, ":")
-		if len(parts) < 2 { //nolint:mnd
-			continue
-		}
-
-		if subdomain := strings.TrimSpace(parts[1]); IsReservedRouteName(subdomain) {
+		subdomain, ok := routeSubdomain(entry)
+		if ok && isReservedRouteName(subdomain) {
 			return fmt.Errorf("route name %q is reserved for the platform and cannot be used in ai-services.io/routes", strings.ToLower(subdomain))
 		}
 	}
@@ -70,7 +82,7 @@ func ParseRouteEntry(routeEntry string) (*RouteEntryParts, error) {
 	}
 
 	port := strings.TrimSpace(parts[0])
-	subdomain := strings.TrimSpace(parts[1])
+	subdomain, _ := routeSubdomain(routeEntry)
 	routeType := strings.ToLower(strings.TrimSpace(parts[2]))
 
 	if port == "" {
