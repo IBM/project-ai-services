@@ -233,6 +233,22 @@ class TestSearchOnlyServiceToken:
 
         assert not post.called
 
+    def test_similarity_http_error_is_re_raised_for_the_caller_to_map(self, monkeypatch):
+        """A 503 from similarity must reach chat_completion as the original HTTPError, not a RuntimeError."""
+        import requests
+        from chatbot import backend_utils
+
+        post = self._setup(monkeypatch)
+        self._install(token="a.b.c")
+        resp = requests.Response()
+        resp.status_code = 503
+        post.return_value.raise_for_status = Mock(side_effect=requests.exceptions.HTTPError("503", response=resp))
+
+        with pytest.raises(requests.exceptions.HTTPError) as exc:
+            backend_utils.search_only("q", top_k=10, top_r=5)
+
+        assert exc.value.response.status_code == 503
+
     def test_error_does_not_carry_the_credential(self, monkeypatch):
         from chatbot import backend_utils
         from common.auth import ServiceTokenUnavailable

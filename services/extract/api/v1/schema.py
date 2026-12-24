@@ -16,6 +16,7 @@ from fastapi.responses import  Response
 from sqlalchemy.exc import IntegrityError
 from common.misc_utils import get_logger, get_llm_endpoint
 from common.error_utils import APIError, ErrorCode, http_error_responses
+from common.llm_utils import LLM_CALL_ERRORS, raise_llm_error
 
 from extract.settings import settings
 
@@ -136,6 +137,9 @@ async def register_schema(body: Annotated[SchemaRegisterRequest, Body(
             body.custom_prompt,
             llm_endpoint,
         )
+    except LLM_CALL_ERRORS as exc:
+        logger.error(f"Token counting failed: {exc}", exc_info=True)
+        raise_llm_error(exc, "Failed to compute token counts for the schema.")
     except Exception as exc:
         logger.error(f"Token counting failed: {exc}", exc_info=True)
         APIError.raise_error(ErrorCode.LLM_UNAVAILABLE,
