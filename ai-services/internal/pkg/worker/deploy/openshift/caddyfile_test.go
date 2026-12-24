@@ -193,8 +193,9 @@ func TestWorkerChartNetworkPolicy(t *testing.T) {
 			}
 			egress = true
 			require.Len(t, rule.From, 1)
-			require.NotNil(t, rule.From[0].NamespaceSelector, ":8080 is open to every namespace")
-			assert.Empty(t, rule.From[0].NamespaceSelector.MatchLabels)
+			require.NotNil(t, rule.From[0].NamespaceSelector, ":8080 must be limited to namespaces")
+			assert.Equal(t, map[string]string{"ai-services.io/application-namespace": "true"}, rule.From[0].NamespaceSelector.MatchLabels,
+				":8080 is for application namespaces only, not every namespace")
 			assert.Empty(t, rule.From[0].NamespaceSelector.MatchExpressions)
 		}
 	}
@@ -281,20 +282,9 @@ func TestCatalogChartNetworkPolicies(t *testing.T) {
 		assert.Equal(t, 4000, rule.Ports[0].Port)
 		require.Len(t, rule.From, 1)
 		require.NotNil(t, rule.From[0].NamespaceSelector)
+		assert.Equal(t, map[string]string{"ai-services.io/application-namespace": "true"}, rule.From[0].NamespaceSelector.MatchLabels,
+			"only application namespaces, not every namespace")
 		assert.Nil(t, rule.From[0].PodSelector)
-
-		for name, np := range byName {
-			if name == "allow-services-to-litellm" || name == "allow-services-to-catalog-api" {
-				continue
-			}
-			for _, r := range np.Spec.Ingress {
-				for _, from := range r.From {
-					if from.NamespaceSelector != nil && len(from.NamespaceSelector.MatchLabels) == 0 && len(from.NamespaceSelector.MatchExpressions) == 0 {
-						t.Errorf("policy %q admits every namespace: only allow-services-to-litellm and allow-services-to-catalog-api may", name)
-					}
-				}
-			}
-		}
 	})
 
 	t.Run("services in other namespaces reach the catalog API on :8080 and nothing else", func(t *testing.T) {
@@ -310,16 +300,17 @@ func TestCatalogChartNetworkPolicies(t *testing.T) {
 		assert.Equal(t, 8080, rule.Ports[0].Port, "the catalog-api port only, not the worker gateway port")
 		require.Len(t, rule.From, 1)
 		require.NotNil(t, rule.From[0].NamespaceSelector, "application namespaces are created on demand")
+		assert.Equal(t, map[string]string{"ai-services.io/application-namespace": "true"}, rule.From[0].NamespaceSelector.MatchLabels,
+			"only application namespaces, not every namespace")
 		assert.Nil(t, rule.From[0].PodSelector)
+	})
 
+	t.Run("no policy admits every namespace", func(t *testing.T) {
 		for name, np := range byName {
-			if name == "allow-services-to-litellm" || name == "allow-services-to-catalog-api" {
-				continue
-			}
 			for _, r := range np.Spec.Ingress {
 				for _, from := range r.From {
 					if from.NamespaceSelector != nil && len(from.NamespaceSelector.MatchLabels) == 0 && len(from.NamespaceSelector.MatchExpressions) == 0 {
-						t.Errorf("policy %q admits every namespace: only allow-services-to-litellm and allow-services-to-catalog-api may", name)
+						t.Errorf("policy %q admits every namespace", name)
 					}
 				}
 			}

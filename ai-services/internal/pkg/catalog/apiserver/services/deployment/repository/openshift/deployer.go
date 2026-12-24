@@ -86,7 +86,11 @@ func (d *OpenShiftDeployer) ExecuteDeployment(
 ) error {
 	ns := plan.Namespace
 
-	d.helm = openshiftutils.NewHelmManager(d.runtime, ns)
+	// Every install into the application namespace labels it first (the namespace is created by
+	// the first one): the NetworkPolicies admit only labeled application namespaces.
+	d.helm = openshiftutils.NewHelmManager(d.runtime, ns, helmutil.WithNamespaceLabels(map[string]string{
+		constants.ApplicationNamespaceLabelKey: constants.ApplicationNamespaceLabelValue,
+	}))
 
 	logger.InfofCtx(ctx, "Starting OpenShift deployment for '%s' in namespace '%s'\n",
 		plan.ApplicationName, ns)

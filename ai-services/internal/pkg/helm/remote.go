@@ -18,15 +18,16 @@ import (
 // a RemoteRuntime so Helm operations flow through the same gRPC channel as all
 // other runtime calls.
 type RemoteHelmManager struct {
-	sender    *stream.Sender
-	namespace string
+	sender          *stream.Sender
+	namespace       string
+	namespaceLabels map[string]string
 }
 
 // NewRemoteHelmManager returns a RemoteHelmManager that reuses the given
 // Sender (and therefore the same worker connection) as the RemoteRuntime,
 // scoped to the given namespace.
-func NewRemoteHelmManager(sender *stream.Sender, namespace string) HelmManager {
-	return &RemoteHelmManager{sender: sender, namespace: namespace}
+func NewRemoteHelmManager(sender *stream.Sender, namespace string, opts ...ManagerOption) HelmManager {
+	return &RemoteHelmManager{sender: sender, namespace: namespace, namespaceLabels: newManagerOptions(opts).namespaceLabels}
 }
 
 // InstallOrUpgrade implements HelmManager. It extracts the raw files from the
@@ -44,12 +45,13 @@ func (m *RemoteHelmManager) InstallOrUpgrade(ctx context.Context, release string
 	}
 
 	_, err = m.sender.Send(ctx, workerpb.CommandType_COMMAND_TYPE_HELM_INSTALL, payload.HelmInstall{
-		Release:    release,
-		Namespace:  m.namespace,
-		ChartFiles: chartFiles,
-		Values:     values,
-		TemplateID: templateID,
-		TimeoutSec: int64(timeout.Seconds()),
+		Release:         release,
+		Namespace:       m.namespace,
+		NamespaceLabels: m.namespaceLabels,
+		ChartFiles:      chartFiles,
+		Values:          values,
+		TemplateID:      templateID,
+		TimeoutSec:      int64(timeout.Seconds()),
 	})
 
 	return err
