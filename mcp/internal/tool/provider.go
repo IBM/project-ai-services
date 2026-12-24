@@ -547,8 +547,8 @@ func (p *Provider) buildHeaders(ctx context.Context, params *mcp.CallToolParamsR
 	// caller, so create one. The downstream service picks it up instead of generating its own.
 	if _, exists := headers[requestIDHeader]; !exists {
 		requestID := ""
-		if httpHeaders, ok := ctx.Value("requestHeaders").(http.Header); ok {
-			requestID = httpHeaders.Get("X-Request-ID")
+		if httpHeaders, ok := ctx.Value(types.RequestHeadersKey).(http.Header); ok {
+			requestID = strings.TrimSpace(httpHeaders.Get(requestIDHeader))
 		}
 		if requestID == "" {
 			requestID = uuid.New().String()
@@ -559,7 +559,7 @@ func (p *Provider) buildHeaders(ctx context.Context, params *mcp.CallToolParamsR
 	// Add authorization header
 	if p.authenticator.IsPassthrough() {
 		// For passthrough auth, look for authorization header in request context
-		if requestHeaders := ctx.Value("requestHeaders"); requestHeaders != nil {
+		if requestHeaders := ctx.Value(types.RequestHeadersKey); requestHeaders != nil {
 			if httpHeaders, ok := requestHeaders.(http.Header); ok {
 				auth := httpHeaders.Get("Authorization")
 				if auth == "" {

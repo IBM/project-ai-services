@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pb33f/libopenapi/datamodel/high/base"
 	v3 "github.com/pb33f/libopenapi/datamodel/high/v3"
@@ -355,6 +356,24 @@ func TestHTTPServer_loggingMiddleware_RequestID(t *testing.T) {
 
 		if seen == "" {
 			t.Fatal("downstream handler should see a generated X-Request-ID")
+		}
+		if got := rr.Header().Get("X-Request-ID"); got != seen {
+			t.Errorf("response X-Request-ID = %q, want the generated %q", got, seen)
+		}
+	})
+
+	t.Run("treats a whitespace-only X-Request-ID as missing", func(t *testing.T) {
+		var seen string
+		handler := server.loggingMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			seen = r.Header.Get("X-Request-ID")
+		}))
+		req := httptest.NewRequest("POST", "/mcp", nil)
+		req.Header.Set("X-Request-ID", "   ")
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+
+		if _, err := uuid.Parse(seen); err != nil {
+			t.Fatalf("downstream handler should see a generated UUID, got %q (err: %v)", seen, err)
 		}
 		if got := rr.Header().Get("X-Request-ID"); got != seen {
 			t.Errorf("response X-Request-ID = %q, want the generated %q", got, seen)

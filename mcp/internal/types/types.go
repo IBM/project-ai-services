@@ -6,6 +6,12 @@ import "github.com/google/jsonschema-go/jsonschema"
 // All MCP-related types should use the official SDK directly:
 // import "github.com/modelcontextprotocol/go-sdk/mcp"
 
+// ContextKey is the type for context keys set by this application.
+type ContextKey string
+
+// RequestHeadersKey is the context key holding the inbound HTTP request headers (http.Header).
+const RequestHeadersKey ContextKey = "requestHeaders"
+
 // HTTPMethod represents valid HTTP methods
 type HTTPMethod string
 

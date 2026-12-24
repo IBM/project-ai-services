@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/google/uuid"
 	"github.com/project-ai-services/mcp/internal/authenticator"
 	"github.com/project-ai-services/mcp/internal/types"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -514,7 +515,7 @@ func TestProvider_buildHeaders_RequestID(t *testing.T) {
 	t.Run("forwards inbound X-Request-ID", func(t *testing.T) {
 		inbound := http.Header{}
 		inbound.Set("X-Request-ID", "req-from-caller")
-		ctx := context.WithValue(context.Background(), "requestHeaders", inbound)
+		ctx := context.WithValue(context.Background(), types.RequestHeadersKey, inbound)
 
 		headers, err := provider.buildHeaders(ctx, params)
 		if err != nil {
@@ -530,8 +531,26 @@ func TestProvider_buildHeaders_RequestID(t *testing.T) {
 		if err != nil {
 			t.Fatalf("buildHeaders() error = %v", err)
 		}
-		if headers["x-request-id"] == "" {
-			t.Error("x-request-id should be generated when the caller sends none")
+		if _, err := uuid.Parse(headers["x-request-id"]); err != nil {
+			t.Errorf("x-request-id should be a valid UUID, got %q (err: %v)", headers["x-request-id"], err)
+		}
+	})
+
+	t.Run("explicit header argument overrides inbound X-Request-ID", func(t *testing.T) {
+		inbound := http.Header{}
+		inbound.Set("X-Request-ID", "req-from-caller")
+		ctx := context.WithValue(context.Background(), types.RequestHeadersKey, inbound)
+		explicit := &mcp.CallToolParamsRaw{
+			Name:      "test",
+			Arguments: json.RawMessage(`{"headers":{"X-Request-ID":"explicit"}}`),
+		}
+
+		headers, err := provider.buildHeaders(ctx, explicit)
+		if err != nil {
+			t.Fatalf("buildHeaders() error = %v", err)
+		}
+		if got := headers["x-request-id"]; got != "explicit" {
+			t.Errorf("x-request-id = %q, want %q", got, "explicit")
 		}
 	})
 }

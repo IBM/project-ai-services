@@ -48,7 +48,7 @@ func Exec(ctx context.Context, method, targetURL string, headers map[string]stri
 
 	// Forward the request ID created by the initial caller so the service reuses it
 	// instead of generating its own. An explicit X-Request-ID in headers wins.
-	if rid, _ := ctx.Value(logger.RequestIDKey).(string); rid != "" {
+	if rid, ok := ctx.Value(logger.RequestIDKey).(string); ok && rid != "" {
 		req.SetHeader(requestIDHeader, rid)
 	}
 

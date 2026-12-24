@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"runtime/debug"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/project-ai-services/mcp/internal/tool"
+	"github.com/project-ai-services/mcp/internal/types"
 	"golang.org/x/time/rate"
 )
 
@@ -204,7 +206,7 @@ func (s *HTTPServer) Start() error {
 func (s *HTTPServer) createToolHandler() mcp.ToolHandler {
 	return func(ctx context.Context, request *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		if request.Extra != nil && request.Extra.Header != nil {
-			ctx = context.WithValue(ctx, "requestHeaders", request.Extra.Header)
+			ctx = context.WithValue(ctx, types.RequestHeadersKey, request.Extra.Header)
 		}
 
 		genericParams := &mcp.CallToolParamsRaw{
@@ -245,7 +247,7 @@ func (s *HTTPServer) loggingMiddleware(next http.Handler) http.Handler {
 
 		// Use the caller's request ID, or create one here as the initial caller. Setting it on
 		// the inbound headers lets tool calls forward the same ID to the downstream service.
-		requestID := r.Header.Get(requestIDHeader)
+		requestID := strings.TrimSpace(r.Header.Get(requestIDHeader))
 		if requestID == "" {
 			requestID = uuid.New().String()
 			r.Header.Set(requestIDHeader, requestID)
