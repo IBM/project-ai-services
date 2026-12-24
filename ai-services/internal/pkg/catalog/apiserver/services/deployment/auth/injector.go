@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	catalogconstants "github.com/project-ai-services/ai-services/internal/pkg/catalog/constants"
 	catalogutils "github.com/project-ai-services/ai-services/internal/pkg/catalog/utils"
 	"github.com/project-ai-services/ai-services/internal/pkg/utils"
 )
@@ -46,10 +47,10 @@ func podmanCatalogUIURL() string {
 
 	port := utils.GetEnv("CADDY_HTTPS_PORT", "443")
 	if port == "443" || port == "" {
-		return fmt.Sprintf("https://catalog-ui.%s", domainSuffix)
+		return fmt.Sprintf("https://%s.%s", catalogconstants.CatalogUIRouteID, domainSuffix)
 	}
 
-	return fmt.Sprintf("https://catalog-ui.%s:%s", domainSuffix, port)
+	return fmt.Sprintf("https://%s.%s:%s", catalogconstants.CatalogUIRouteID, domainSuffix, port)
 }
 
 // resolveOpenShiftPublicCatalogUIURL returns the public address of the catalog UI, where a browser
@@ -69,10 +70,10 @@ func resolveOpenShiftPublicCatalogUIURL(ctx context.Context) (string, error) {
 
 		port := utils.GetEnv("CADDY_HTTPS_PORT", "443")
 		if port == "443" || port == "" {
-			return fmt.Sprintf("https://catalog-ui.%s", domainSuffix), nil
+			return fmt.Sprintf("https://%s.%s", catalogconstants.CatalogUIRouteID, domainSuffix), nil
 		}
 
-		return fmt.Sprintf("https://catalog-ui.%s:%s", domainSuffix, port), nil
+		return fmt.Sprintf("https://%s.%s:%s", catalogconstants.CatalogUIRouteID, domainSuffix, port), nil
 	}
 
 	return fmt.Sprintf("https://%s", host), nil

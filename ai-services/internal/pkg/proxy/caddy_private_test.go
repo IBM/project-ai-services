@@ -62,6 +62,15 @@ func (f *fakeCaddyAdmin) handle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.WriteHeader(http.StatusNotFound)
+	case r.Method == http.MethodDelete && len(r.URL.Path) > len("/id/") && r.URL.Path[:4] == "/id/":
+		id := r.URL.Path[4:]
+		if !f.known[id] {
+			w.WriteHeader(http.StatusNotFound)
+
+			return
+		}
+		delete(f.known, id)
+		w.WriteHeader(http.StatusOK)
 	case r.Method == http.MethodPost:
 		const prefix = "/config/apps/http/servers/"
 		path := r.URL.Path
@@ -393,4 +402,58 @@ func TestGetRouteByID_HostRoute(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "app.example.com", got.Domain)
 	assert.Equal(t, "https://app.example.com", got.ExternalURL)
+}
+
+func TestIsReservedRouteName(t *testing.T) {
+	tests := []struct {
+		name string
+		want bool
+	}{
+		{"model-gateway", true},
+		{"catalog-api", true},
+		{"catalog-ui", true},
+		{"litellm", true},
+		{"catalog", true},
+		{"litellm--egress", true},
+		{"Catalog--Egress", true},
+		{"Model-Gateway", true},
+		{"CATALOG-API", true},
+		{"  catalog-ui  ", true},
+		{"my-app", false},
+		{"catalog-ui-1", false},
+		{"", false},
+	}
+
+	for _, tt := range tests {
+		assert.Equal(t, tt.want, isReservedRouteName(tt.name), "%q", tt.name)
+	}
+}
+
+func TestValidateRoutes(t *testing.T) {
+	require.NoError(t, ValidateRoutes(""))
+	require.NoError(t, ValidateRoutes("8080:my-app-1:api, 8081:my-app-ui-1:ui"))
+	require.NoError(t, ValidateRoutes("8080::api"))
+
+	for _, r := range []string{"8080:model-gateway:api", "8081:catalog-ui:ui", "1: catalog-API :api", "1:ok:api,2:catalog-api:api", "8080:litellm:api", "8080:catalog--egress:api"} {
+		require.Error(t, ValidateRoutes(r), r)
+	}
+}
+
+// Deletion must never remove a reserved platform route, even if an endpoint names it.
+func TestUnregisterRoutesFromEndpoints_SkipsReservedRoutes(t *testing.T) {
+	f, c := newFakeCaddyAdmin(t)
+	f.known["mine"], f.known["model-gateway"], f.known["catalog-api"] = true, true, true
+
+	endpoints := []map[string]any{
+		{"type": "api", "url": "https://mine.example.com"},
+		{"type": "api", "url": "https://model-gateway.example.com"},
+		{"type": "api", "url": "https://catalog-api.example.com"},
+		{"type": "api", "url": "https://gone.example.com"},
+	}
+
+	require.NoError(t, UnregisterRoutesFromEndpoints(context.Background(), c, endpoints, "service", "s1"))
+
+	assert.False(t, f.known["mine"], "own route must be deleted")
+	assert.True(t, f.known["model-gateway"], "reserved platform route must survive")
+	assert.True(t, f.known["catalog-api"], "reserved platform route must survive")
 }

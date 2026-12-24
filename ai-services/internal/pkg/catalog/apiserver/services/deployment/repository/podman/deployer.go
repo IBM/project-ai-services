@@ -647,12 +647,10 @@ func (d *PodmanDeployer) deployPodTemplate(
 		return nil, "", "", fmt.Errorf("failed to parse rendered pod spec: %w", err)
 	}
 
-	// Extract routes annotation if present
-	routes := ""
-	if podSpec.Annotations != nil {
-		if r, ok := podSpec.Annotations[constants.PodRoutesAnnotationKey]; ok {
-			routes = r
-		}
+	// Refuse templates that claim a platform-reserved route name before any pod is deployed.
+	routes := podSpec.Annotations[constants.PodRoutesAnnotationKey]
+	if err := proxy.ValidateRoutes(routes); err != nil {
+		return nil, "", "", fmt.Errorf("pod template %s: %w", podTemplateName, err)
 	}
 
 	exists, err := d.runtime.PodExists(ctx, podSpec.Name)
