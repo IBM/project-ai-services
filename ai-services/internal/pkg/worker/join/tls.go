@@ -3,7 +3,6 @@ package join
 import (
 	"context"
 	"crypto/ecdsa"
-	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -55,7 +54,7 @@ func workerTLSDir() string {
 }
 
 func generateKeyAndCSR() (keyPEM, csrPEM []byte, err error) {
-	privKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	privKey, err := ecdsa.GenerateKey(catalogutils.KeyCurve(), rand.Reader)
 	if err != nil {
 		return nil, nil, fmt.Errorf("generate key: %w", err)
 	}
@@ -66,7 +65,7 @@ func generateKeyAndCSR() (keyPEM, csrPEM []byte, err error) {
 		Subject: pkix.Name{
 			Organization: []string{"system:workers"},
 		},
-		SignatureAlgorithm: x509.ECDSAWithSHA256,
+		SignatureAlgorithm: catalogutils.CSRSignatureAlgorithm,
 	}
 	csrDER, err := x509.CreateCertificateRequest(rand.Reader, &csrTemplate, privKey)
 	if err != nil {

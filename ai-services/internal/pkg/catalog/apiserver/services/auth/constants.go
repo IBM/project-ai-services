@@ -24,7 +24,6 @@ const (
 	jwksRetiredGrace = time.Hour
 	kidBytes         = 16
 	jtiBytes         = 16
-	coordinateBytes  = 32 // P-256
 	jwtTypeUser      = "user"
 	jwtTypeService   = "service"
 

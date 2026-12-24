@@ -131,7 +131,7 @@ Generated on the first gateway start immediately after the root CA is available.
 
 ### 4.3 Worker Client Certificate
 
-Each worker receives a unique ECDSA P-256 certificate signed by the root CA. The certificate encodes the worker's identity:
+Each worker receives a unique ECDSA P-384 certificate signed by the root CA. The certificate encodes the worker's identity:
 
 | Field | Value |
 |---|---|
@@ -140,22 +140,22 @@ Each worker receives a unique ECDSA P-256 certificate signed by the root CA. The
 | `ExtKeyUsage` | `clientAuth` |
 | `KeyUsage` | `DigitalSignature`, `KeyEncipherment` |
 | Lifetime | 1 year (`NotAfter = now + 365d`) |
-| Key algorithm | ECDSA P-256 — generated locally by the worker |
+| Key algorithm | ECDSA P-384 — generated locally by the worker |
 
 > The private key is generated on the worker LPAR and **never transmitted**. Only the CSR (public key + `Org=system:workers`) is sent to the gateway — the `Subject.CommonName` is not set by the worker; the gateway fills it in with `workerName` at signing time.
 
 ### 4.4 Control Plane PKI Bootstrap
 
-The PKI is initialised on the **first start of the gateway** when the mounted host volume path (`/var/lib/ai-services/gateway-pki/`) is empty. If the CA files (`ca.key`, `ca.crt`) are absent, a new ECDSA P-256 root CA is generated and persisted. Similarly, if the server key and certificate (`server.key`, `server.crt`) are absent, they are generated and signed by the CA at the same time. On subsequent restarts, if all four files are already present on the volume, the generation step is skipped and the existing material is loaded directly.
+The PKI is initialised on the **first start of the gateway** when the mounted host volume path (`/var/lib/ai-services/gateway-pki/`) is empty. If the CA files (`ca.key`, `ca.crt`) are absent, a new ECDSA P-384 root CA is generated and persisted. Similarly, if the server key and certificate (`server.key`, `server.crt`) are absent, they are generated and signed by the CA at the same time. On subsequent restarts, if all four files are already present on the volume, the generation step is skipped and the existing material is loaded directly.
 
 The full PKI generation flow:
 
 ```mermaid
 flowchart TD
-  A([Gateway first start\ngateway-pki/ volume empty]) --> E[Generate ECDSA P-256\nroot CA key]
+  A([Gateway first start\ngateway-pki/ volume empty]) --> E[Generate ECDSA P-384\nroot CA key]
   E --> F[Self-sign root CA cert\nCN=ai-services-agent-ca\nTTL=10 years]
   F --> D[Persist ca.key + ca.crt\nto /var/lib/ai-services/gateway-pki/]
-  D --> G[Generate ECDSA P-256\nserver key]
+  D --> G[Generate ECDSA P-384\nserver key]
   G --> H["Sign server cert with CA\nCN=Gateway\nSAN=gateway.ai-services.internal\nEKU=serverAuth\nTTL=1 year"]
   H --> I["Persist to /var/lib/ai-services/gateway-pki/\nca.key   (0600)\nca.crt   (0644)\nserver.key (0600)\nserver.crt (0644)"]
   I --> J[Load into Gateway struct\ncaCert · caKey · serverCert · caCertPool]
@@ -183,8 +183,8 @@ flowchart TD
   B -- "yes — cert not expired\n+ live mTLS probe succeeds" --> Z([Skip registration\nuse existing credentials])
   B -- "no" --> C{PreSharedToken\nprovided?}
   C -- "no" --> ERR([Error: cannot register\nwithout token])
-  C -- "yes" --> D[Generate ECDSA P-256\nprivate key locally]
-  D --> E["Build CSR\nOrg=system:workers · Algo=ECDSAWithSHA256\n(CN not set — gateway fills it in)"]
+  C -- "yes" --> D[Generate ECDSA P-384\nprivate key locally]
+  D --> E["Build CSR\nOrg=system:workers · Algo=ECDSAWithSHA384\n(CN not set — gateway fills it in)"]
   E --> F["Resolve TLS config via buildRegisterTLSConfig\nfingerprint given → pin leaf cert SHA-256\nelse ca.crt present → RootCAs pool\nelse → refuse (fail closed)"]
   F --> G[Dial Gateway :9090\nTLS only — no client cert]
   G --> H["Call Register RPC\n(PreSharedToken · CSR · Labels · Capabilities)"]
@@ -312,7 +312,7 @@ sequenceDiagram
 | Decision | Rationale |
 |---|---|
 | Private key generated on the worker | The gateway never sees the private key; only the CSR (public material) is transmitted |
-| ECDSA P-256 for worker keys | Smaller key sizes, faster handshakes vs RSA; adequate for 1-year cert lifetime |
+| ECDSA P-384 for worker keys | Smaller key sizes, faster handshakes vs RSA; adequate for 1-year cert lifetime |
 | `VerifyClientCertIfGiven` at TLS layer | Allows unauthenticated `Register` without a separate port or listener |
 | Application-layer interceptors enforce mTLS | Interceptors gate `CommandStream` independently of the TLS layer setting, providing defence-in-depth |
 | `hasValidTLSCredentials` probes gateway live | Catches revoked certs, CA rotation, and connectivity loss before skipping re-registration |

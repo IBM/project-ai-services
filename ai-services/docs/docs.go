@@ -1401,7 +1401,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Exchanges the caller's catalog access token for a short-lived ES256 token for one service.",
+                "description": "Exchanges the caller's catalog access token for a short-lived ES384 token for one service.",
                 "consumes": [
                     "application/json"
                 ],

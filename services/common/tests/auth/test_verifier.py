@@ -8,7 +8,7 @@ import pytest
 from common.auth.jwks import JWKSClient, JWKSUnavailable
 from common.auth import jwks as jwks_mod
 from common.auth.verifier import InvalidToken, TokenVerifier
-from common.tests.auth.helpers import CountingFetcher, Signer, jwks_body, make_config, rsa_token
+from common.tests.auth.helpers import CountingFetcher, LegacyP256Signer, Signer, jwks_body, make_config, rsa_token
 
 pytestmark = pytest.mark.asyncio
 
@@ -87,6 +87,23 @@ async def test_hs256_signed_with_public_key_bytes_rejected():
         await v.verify(tok)
 
 
+async def test_es256_token_rejected():
+    legacy = LegacyP256Signer("k1")
+    v, fetcher = _verifier(Signer("other"))
+    with pytest.raises(InvalidToken):
+        await v.verify(legacy.token())
+    assert fetcher.calls == 0  # rejected on the header algorithm, before any key lookup
+
+
+async def test_p256_jwks_key_is_not_usable():
+    # A JWKS that publishes only a P-256 key has no usable key at all.
+    config = make_config()
+    client = JWKSClient(config, CountingFetcher(jwks_body(LegacyP256Signer("k1"))))
+    v = TokenVerifier(config, client)
+    with pytest.raises(JWKSUnavailable):
+        await v.verify(Signer("k1").token())
+
+
 async def test_rs256_rejected():
     s = Signer()
     v, _ = _verifier(s)
@@ -112,7 +129,7 @@ async def test_missing_kid_rejected():
     s = Signer()
     v, _ = _verifier(s)
     with pytest.raises(InvalidToken):
-        await v.verify(jwt.encode(s.claims(), s.key, algorithm="ES256"))
+        await v.verify(jwt.encode(s.claims(), s.key, algorithm="ES384"))
 
 
 async def test_unknown_kid_triggers_exactly_one_refetch_per_window():

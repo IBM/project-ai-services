@@ -104,12 +104,12 @@ func (f *credFixture) verifyFor(t *testing.T, raw, aud string) *auth.ServiceClai
 				x, _ := base64.RawURLEncoding.DecodeString(k.X)
 				y, _ := base64.RawURLEncoding.DecodeString(k.Y)
 
-				return &ecdsa.PublicKey{Curve: elliptic.P256(), X: new(big.Int).SetBytes(x), Y: new(big.Int).SetBytes(y)}, nil
+				return &ecdsa.PublicKey{Curve: elliptic.P384(), X: new(big.Int).SetBytes(x), Y: new(big.Int).SetBytes(y)}, nil
 			}
 		}
 
 		return nil, assert.AnError
-	}, jwt.WithValidMethods([]string{"ES256"}), jwt.WithAudience(aud), jwt.WithIssuer(auth.ServiceTokenIssuer))
+	}, jwt.WithValidMethods([]string{"ES384"}), jwt.WithAudience(aud), jwt.WithIssuer(auth.ServiceTokenIssuer))
 	require.NoError(t, err)
 
 	return claims
