@@ -11,7 +11,14 @@ from sqlalchemy.dialects import postgresql
 
 import digitize.utils.db as db_ops
 from digitize.db.manager import DatabaseManager
-from digitize.models import ImportRequest
+from digitize.models import (
+    ExportConnectorRecord,
+    ExportDocumentChecksumRecord,
+    ExportDocumentRecord,
+    ExportJobRecord,
+    ExportSyncLogRecord,
+    ImportRequest,
+)
 
 
 def _job(job_id):
@@ -79,6 +86,107 @@ class TestImportRequestValidation:
     def test_old_payload_without_checksums_still_valid(self):
         req = ImportRequest(data={"jobs": [_job("job-1")], "documents": []})
         assert req.data.document_checksums == []
+
+    @pytest.mark.parametrize("valid_id", [
+        "doc-123",
+        "550e8400-e29b-41d4-a716-446655440000",
+        "a.b",
+        "a..b",
+        "doc_123-abc.v1",
+        "x" * 128,
+    ])
+    def test_valid_ids_accepted(self, valid_id):
+        assert _request(
+            jobs=[_job(valid_id)],
+            documents=[_doc(valid_id, job_id=valid_id)],
+            checksums=[_checksum(valid_id)],
+        )
+        conn = ExportConnectorRecord(
+            id=valid_id,
+            name="test-conn",
+            type="s3",
+            attached_at="2024-01-01T00:00:00Z",
+        )
+        assert conn.id == valid_id
+        sync_log = ExportSyncLogRecord(
+            connector_id=valid_id,
+            seq=1,
+            started_at="2024-01-01T00:00:00Z",
+            status="success",
+        )
+        assert sync_log.connector_id == valid_id
+
+    @pytest.mark.parametrize("invalid_id", [
+        "../../../victim",
+        "../../opt/ai-services/victim",
+        "/etc/passwd",
+        "victim/file",
+        "victim\\file",
+        "victim*",
+        ".",
+        "..",
+        "-leading-dash",
+        "_leading-underscore",
+        ".leading-dot",
+        "x" * 129,
+    ])
+    def test_path_traversal_doc_id_rejected(self, invalid_id):
+        with pytest.raises(ValidationError):
+            _request(documents=[_doc(invalid_id)])
+
+    @pytest.mark.parametrize("invalid_id", [
+        "../../../victim",
+        "../../opt/ai-services/victim",
+        "/etc/passwd",
+        "victim*",
+        "..",
+        "x" * 129,
+    ])
+    def test_path_traversal_job_id_rejected(self, invalid_id):
+        with pytest.raises(ValidationError):
+            _request(jobs=[_job(invalid_id)])
+
+    @pytest.mark.parametrize("invalid_id", [
+        "../../../victim",
+        "../../opt/ai-services/victim",
+        "/etc/passwd",
+        "victim*",
+        "..",
+        "x" * 129,
+    ])
+    def test_path_traversal_checksum_doc_id_rejected(self, invalid_id):
+        with pytest.raises(ValidationError):
+            _request(checksums=[_checksum(invalid_id)])
+
+    @pytest.mark.parametrize("invalid_id", [
+        "../../../victim",
+        "/etc/passwd",
+        "-dash",
+        "x" * 129,
+    ])
+    def test_invalid_connector_record_id_rejected(self, invalid_id):
+        with pytest.raises(ValidationError):
+            ExportConnectorRecord(
+                id=invalid_id,
+                name="test-conn",
+                type="s3",
+                attached_at="2024-01-01T00:00:00Z",
+            )
+
+    @pytest.mark.parametrize("invalid_id", [
+        "../../../victim",
+        "/etc/passwd",
+        "-dash",
+        "x" * 129,
+    ])
+    def test_invalid_sync_log_record_connector_id_rejected(self, invalid_id):
+        with pytest.raises(ValidationError):
+            ExportSyncLogRecord(
+                connector_id=invalid_id,
+                seq=1,
+                started_at="2024-01-01T00:00:00Z",
+                status="success",
+            )
 
 
 @pytest.mark.unit

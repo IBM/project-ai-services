@@ -1,6 +1,9 @@
 import os
+import re
 import unicodedata
+import uuid
 from pathlib import Path
+from typing import Optional
 
 from fastapi import UploadFile
 
@@ -10,6 +13,66 @@ from common.misc_utils import get_logger
 from common.settings import settings
 
 logger = get_logger("validation")
+
+ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")
+
+
+def validate_id(identifier: str) -> str:
+    """Validate that *identifier* conforms to ID_PATTERN.
+
+    Allows alphanumeric characters, underscores, dashes, and periods (1 to 128 chars),
+    starting with an alphanumeric character and containing no trailing newlines.
+
+    Returns the identifier unchanged on success.
+
+    Raises:
+        ValueError: if *identifier* is not valid.
+    """
+    if not isinstance(identifier, str) or not _ID_RE.match(identifier):
+        raise ValueError(f"Illegal identifier format: {identifier!r}")
+    return identifier
+
+
+def validate_uuid(v: Optional[str]) -> Optional[str]:
+    """Validate that *v* is a valid UUID string.
+
+    Returns the stringified UUID on success, or None if *v* is None.
+
+    Raises:
+        ValueError: if *v* is not a valid UUID.
+    """
+    if v is None:
+        return v
+    try:
+        uuid.UUID(str(v))
+    except (ValueError, AttributeError, TypeError):
+        raise ValueError(f"id must be a valid UUID, got {v!r}")
+    return str(v)
+
+
+def resolve_within(base: Path | str, name: str) -> Path:
+    """Resolve *name* under *base* and ensure it strictly resides within *base*.
+
+    Args:
+        base: The parent/base directory.
+        name: A relative filename or subdirectory name.
+
+    Returns:
+        The resolved Path.
+
+    Raises:
+        ValueError: If *name* is empty, contains traversal sequences escaping *base*,
+                    or resolves to *base* itself.
+    """
+    if not name:
+        raise ValueError("Subpath name cannot be empty")
+    base_path = Path(base) if isinstance(base, str) else base
+    base_resolved = base_path.resolve()
+    target = (base_path / name).resolve()
+    if not target.is_relative_to(base_resolved) or target == base_resolved:
+        raise ValueError(f"Path traversal detected or invalid subpath: {name!r}")
+    return target
 
 
 def sanitize_basename(raw: str) -> str:
@@ -49,10 +112,10 @@ def safe_filename(raw: str, job_dir: Path) -> Path:
         ValueError: if the resolved path escapes *job_dir*.
     """
     basename = sanitize_basename(raw)
-    target = (job_dir / basename).resolve()
-    if not target.is_relative_to(job_dir.resolve()):
-        raise ValueError(f"Illegal filename rejected: {raw!r}")
-    return target
+    try:
+        return resolve_within(job_dir, basename)
+    except ValueError:
+        raise ValueError(f"Illegal filename rejected: {raw!r}") from None
 
 
 _ALLOWED_EXTENSIONS = frozenset({"txt", "md"})

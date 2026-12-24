@@ -10,10 +10,11 @@ Covers:
   GET  /v1/connectors/{connector_id}/syncs/{sync_seq}
 """
 
-import uuid
 from enum import Enum
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
+
+from common.validation_utils import validate_uuid
 
 
 # ---------------------------------------------------------------------------
@@ -190,13 +191,7 @@ class ConnectorCreateRequest(BaseModel):
     @field_validator("id", mode="before")
     @classmethod
     def validate_id(cls, v: Optional[str]) -> Optional[str]:
-        if v is None:
-            return v
-        try:
-            uuid.UUID(str(v))
-        except ValueError:
-            raise ValueError(f"id must be a valid UUID, got {v!r}")
-        return str(v)
+        return validate_uuid(v)
 
 
 class ConnectorUpdateRequest(BaseModel):
