@@ -13,32 +13,59 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/vars"
 )
 
+var pullAll bool
+
 var pullCmd = &cobra.Command{
 	Use:   "pull",
-	Short: "Pulls all container images for a given application template",
-	Long:  ``,
-	Example: `  # List images for Digital Assistant
-  ai-services application image list --template rag --runtime podman
+	Short: "Pulls all container images for a given application template, or for all templates with --all",
+	Long: `Pulls the container images required by an application template.
 
-  # Pull images for a specific service
-  ai-services application image pull --template chat --runtime podman`,
+Use --template to pull the images of a single template, or --all to pull the images of
+every template in the catalog.
+When logged in to a catalog server, custom bundle templates are included with --all.`,
+	Example: `  # Pull images for a specific service
+  ai-services application image pull --template chat --runtime podman
+
+  # Pull images for every template in the catalog
+  ai-services application image pull --all --runtime podman`,
 	Args: cobra.MaximumNArgs(0),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		// Once precheck passes, silence usage for any *later* internal errors.
 		cmd.SilenceUsage = true
 
-		return pull(cmd.Context(), templateName)
+		return pull(cmd.Context(), templateName, pullAll)
 	},
 }
 
-func pull(ctx context.Context, template string) error {
+func init() {
+	pullCmd.Flags().BoolVar(&pullAll, "all", false, "Pull the images of all templates in the catalog (cannot be combined with --template)")
+	// Exactly one of --template and --all must be provided.
+	pullCmd.MarkFlagsOneRequired("template", "all")
+	pullCmd.MarkFlagsMutuallyExclusive("template", "all")
+}
+
+func pull(ctx context.Context, template string, all bool) error {
 	if vars.RuntimeFactory.GetRuntimeType() != types.RuntimeTypePodman {
 		logger.Warningln("Not supported for openshift runtime")
 
 		return nil
 	}
 
+	if all {
+		return pullAllCatalogImages(ctx)
+	}
+
 	return pullCatalogImages(ctx, template)
+}
+
+// pullAllCatalogImages pulls the container images of every template in the catalog.
+func pullAllCatalogImages(ctx context.Context) error {
+	images, err := getAllCatalogImages(ctx)
+	if err != nil {
+		return err
+	}
+
+	return pullImages(ctx, images, "all templates")
 }
 
 // pullCatalogImages pulls container images for services or architectures from the catalog.
@@ -48,6 +75,11 @@ func pullCatalogImages(ctx context.Context, templateID string) error {
 		return err
 	}
 
+	return pullImages(ctx, images, fmt.Sprintf("template '%s'", templateID))
+}
+
+// pullImages pulls the given images; scope describes what they belong to, for log messages.
+func pullImages(ctx context.Context, images []string, scope string) error {
 	if len(images) == 0 {
 		logger.Infoln("No images to pull")
 
@@ -55,7 +87,7 @@ func pullCatalogImages(ctx context.Context, templateID string) error {
 	}
 
 	// Pull all images
-	logger.Infof("Downloading %d images for template '%s'...\n", len(images), templateID)
+	logger.Infof("Downloading %d images for %s...\n", len(images), scope)
 	runtimeClient, err := podman.NewPodmanClient()
 	if err != nil {
 		return fmt.Errorf("failed to connect to podman: %w", err)
@@ -66,7 +98,7 @@ func pullCatalogImages(ctx context.Context, templateID string) error {
 		return err
 	}
 
-	logger.Infof("Successfully pulled all images for template '%s'\n", templateID)
+	logger.Infof("Successfully pulled all images for %s\n", scope)
 
 	return nil
 }
