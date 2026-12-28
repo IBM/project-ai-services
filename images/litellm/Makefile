@@ -6,8 +6,8 @@ IMAGE=litellm
 # 2. Manually update patches/litellm/litellm-passthrough.patch if the patched file changed upstream
 # 3. Run verify-patch to confirm all patches apply cleanly
 # 4. Run update-checksums to regenerate the checksums
-LITELLM_VERSION?=1.108.26
-LITELLM_SHA256?=2e40436dbe341f751b150de2f1456b53ac2c411a9550057002ef2f98c058ad75
+LITELLM_VERSION?=1.108.35
+LITELLM_SHA256?=fc469c6947a18350cdaf7431925ef7f772fdf52f8327aebfc563b724fee97203
 IMAGE_REVISION?=0
 # To build from a custom branch/tag/commit instead of the upstream release, set
 # LITELLM_REF (and optionally LITELLM_REPO), e.g.:
