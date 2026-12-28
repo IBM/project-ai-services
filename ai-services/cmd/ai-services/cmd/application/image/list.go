@@ -21,6 +21,10 @@ var listCmd = &cobra.Command{
   ai-services application image list --template chat --runtime podman`,
 	Args: cobra.MaximumNArgs(0),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if err := requireTemplate(); err != nil {
+			return err
+		}
+
 		// Once precheck passes, silence usage for any *later* internal errors.
 		cmd.SilenceUsage = true
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/spf13/cobra"
 
@@ -13,6 +14,7 @@ import (
 	catalogclient "github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/config"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
+	"github.com/project-ai-services/ai-services/internal/pkg/utils"
 )
 
 var (
@@ -51,6 +53,50 @@ func getCatalogImages(ctx context.Context, templateID string) ([]string, error) 
 		return getCatalogImagesLocal(ctx, templateID)
 	}
 
+	return getCatalogImagesFromAPI(ctx, appClient, templateID)
+}
+
+// getAllCatalogImages returns the unique container images of every architecture and
+// service in the catalog, sorted. Custom bundle templates are included when a catalog
+// server session is available.
+func getAllCatalogImages(ctx context.Context) ([]string, error) {
+	// Listing the templates logs the not-logged-in warning once for the whole run.
+	templateIDs, err := cmdcommon.ListAllTemplateIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	appClient, err := catalogclient.NewApplicationClient(ctx)
+	if err != nil && !errors.Is(err, config.ErrNotLoggedIn) {
+		return nil, fmt.Errorf("failed to create application client: %w", err)
+	}
+
+	unique := make(map[string]bool)
+	for _, id := range templateIDs {
+		var images []string
+		if appClient != nil {
+			images, err = getCatalogImagesFromAPI(ctx, appClient, id)
+		} else {
+			images, err = getCatalogImagesLocal(ctx, id)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("failed to get images for template '%s': %w", id, err)
+		}
+
+		for _, img := range images {
+			unique[img] = true
+		}
+	}
+
+	result := utils.ExtractMapKeys(unique)
+	slices.Sort(result)
+
+	return result, nil
+}
+
+// getCatalogImagesFromAPI collects images through the catalog API.
+// Architecture is tried first, then service.
+func getCatalogImagesFromAPI(ctx context.Context, appClient *catalogclient.ApplicationClient, templateID string) ([]string, error) {
 	images, err := appClient.GetArchitectureImages(ctx, templateID)
 	if err == nil {
 		return images, nil
@@ -105,10 +151,18 @@ func getCatalogImagesLocal(ctx context.Context, templateID string) ([]string, er
 	return images, nil
 }
 
+// requireTemplate returns an error when the --template flag was not provided.
+func requireTemplate() error {
+	if templateName == "" {
+		return fmt.Errorf("required flag(s) \"template\" not set")
+	}
+
+	return nil
+}
+
 func init() {
 	ImageCmd.AddCommand(listCmd)
 	ImageCmd.AddCommand(pullCmd)
-	ImageCmd.PersistentFlags().StringVarP(&templateName, "template", "t", "", "Application template name (Required)")
-	_ = ImageCmd.MarkPersistentFlagRequired("template")
+	ImageCmd.PersistentFlags().StringVarP(&templateName, "template", "t", "", "Application template name (Required, except for 'pull' with --all)")
 	cmdcommon.ConfigurePersistentRuntimeFlag(ImageCmd, &runtimeType)
 }

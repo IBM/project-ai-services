@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/spf13/cobra"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
 	catalogconfig "github.com/project-ai-services/ai-services/internal/pkg/catalog/config"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
+	"github.com/project-ai-services/ai-services/internal/pkg/utils"
 )
 
 var (
@@ -58,6 +60,50 @@ func getCatalogModels(ctx context.Context, templateID string, excludeProviders .
 		return getCatalogModelsLocal(ctx, templateID, excludeProviders...)
 	}
 
+	return getCatalogModelsFromAPI(ctx, appClient, templateID, excludeProviders...)
+}
+
+// getAllCatalogModels returns the unique models of every architecture and service in the
+// catalog, sorted. Custom bundle templates are included when a catalog server session is
+// available.
+func getAllCatalogModels(ctx context.Context) ([]string, error) {
+	// Listing the templates logs the not-logged-in warning once for the whole run.
+	templateIDs, err := cmdcommon.ListAllTemplateIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	appClient, err := client.NewApplicationClient(ctx)
+	if err != nil && !errors.Is(err, catalogconfig.ErrNotLoggedIn) {
+		return nil, fmt.Errorf("failed to connect to catalog API: %w", err)
+	}
+
+	unique := make(map[string]bool)
+	for _, id := range templateIDs {
+		var modelList []string
+		if appClient != nil {
+			modelList, err = getCatalogModelsFromAPI(ctx, appClient, id)
+		} else {
+			modelList, err = getCatalogModelsLocal(ctx, id)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("failed to get models for template '%s': %w", id, err)
+		}
+
+		for _, m := range modelList {
+			unique[m] = true
+		}
+	}
+
+	result := utils.ExtractMapKeys(unique)
+	slices.Sort(result)
+
+	return result, nil
+}
+
+// getCatalogModelsFromAPI resolves models through the catalog API.
+// Architecture is tried first, then service.
+func getCatalogModelsFromAPI(ctx context.Context, appClient *client.ApplicationClient, templateID string, excludeProviders ...string) ([]string, error) {
 	apiModels, err := appClient.GetArchitectureModels(ctx, templateID, excludeProviders...)
 	if err == nil {
 		return apiModels, nil

@@ -11,6 +11,7 @@ import (
 
 	"github.com/project-ai-services/ai-services/internal/pkg/bootstrap"
 	"github.com/project-ai-services/ai-services/internal/pkg/catalog/catalogns"
+	catalogclient "github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
 	"github.com/project-ai-services/ai-services/internal/pkg/cli/flagvalidator"
 	"github.com/project-ai-services/ai-services/internal/pkg/cli/helpers"
 	"github.com/project-ai-services/ai-services/internal/pkg/constants"
@@ -39,6 +40,44 @@ func ValidatePort(port int, name string) error {
 	}
 
 	return nil
+}
+
+// ListAllTemplateIDs returns the unique IDs of every architecture and service in the catalog.
+// The catalog server is used when a session is available, so custom bundle templates are
+// included; otherwise the embedded catalog is used.
+func ListAllTemplateIDs(ctx context.Context) ([]string, error) {
+	source, err := catalogclient.NewCatalogSource(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	architectures, err := source.ListArchitectures(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list architectures: %w", err)
+	}
+
+	services, err := source.ListServices(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list services: %w", err)
+	}
+
+	seen := make(map[string]bool, len(architectures)+len(services))
+	ids := make([]string, 0, len(architectures)+len(services))
+	add := func(id string) {
+		if !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+
+	for _, arch := range architectures {
+		add(arch.ID)
+	}
+	for _, svc := range services {
+		add(svc.ID)
+	}
+
+	return ids, nil
 }
 
 // InitAndValidateRuntime validates the runtime flag value and initialises
