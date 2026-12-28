@@ -153,7 +153,7 @@ func TestJWKS_PublicAndCacheable(t *testing.T) {
 	var set auth.JWKS
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &set))
 	require.Len(t, set.Keys, 1)
-	assert.Equal(t, "ES256", set.Keys[0].Alg)
+	assert.Equal(t, "ES384", set.Keys[0].Alg)
 }
 
 func TestServiceToken_Statuses(t *testing.T) {

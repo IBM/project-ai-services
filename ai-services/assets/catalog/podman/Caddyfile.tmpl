@@ -21,7 +21,9 @@
 		respond "OK" 200
 	}
 
-	tls internal
+	tls internal {
+		key_type p384
+	}
 }
 
 # Private ingress for service-to-service traffic (mTLS enforced).

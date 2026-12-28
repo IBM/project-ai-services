@@ -37,7 +37,7 @@ func hexSHA256(b []byte) string {
 func testServerCert(t *testing.T) (cert tls.Certificate, certPEM []byte, fingerprint string) {
 	t.Helper()
 
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	key, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	require.NoError(t, err)
 
 	tmpl := &x509.Certificate{

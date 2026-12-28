@@ -53,7 +53,7 @@ func GenerateSelfSignedWildcardCert(dir string, domain string) (SelfSignedCert, 
 
 // generateCertDER generates a self-signed wildcard certificate template and returns the DER-encoded cert and private key.
 func generateCertDER(domain string) ([]byte, *ecdsa.PrivateKey, error) {
-	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	priv, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to generate private key: %w", err)
 	}

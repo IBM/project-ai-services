@@ -2585,7 +2585,7 @@ paths:
     post:
       consumes:
       - application/json
-      description: Exchanges the caller's catalog access token for a short-lived ES256
+      description: Exchanges the caller's catalog access token for a short-lived ES384
         token for one service.
       parameters:
       - description: Service name

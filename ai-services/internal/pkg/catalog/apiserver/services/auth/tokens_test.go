@@ -149,11 +149,11 @@ func (f *fixture) verifyFor(t *testing.T, raw, audience string) (*auth.ServiceCl
 			if k.Kid == tk.Header["kid"] {
 				x, _ := base64.RawURLEncoding.DecodeString(k.X)
 				y, _ := base64.RawURLEncoding.DecodeString(k.Y)
-				return &ecdsa.PublicKey{Curve: elliptic.P256(), X: new(big.Int).SetBytes(x), Y: new(big.Int).SetBytes(y)}, nil
+				return &ecdsa.PublicKey{Curve: elliptic.P384(), X: new(big.Int).SetBytes(x), Y: new(big.Int).SetBytes(y)}, nil
 			}
 		}
 		return nil, assert.AnError
-	}, jwt.WithValidMethods([]string{"ES256"}), jwt.WithAudience(audience), jwt.WithIssuer(auth.ServiceTokenIssuer))
+	}, jwt.WithValidMethods([]string{"ES384"}), jwt.WithAudience(audience), jwt.WithIssuer(auth.ServiceTokenIssuer))
 	require.NoError(t, err)
 	return claims, tok
 }
@@ -226,8 +226,8 @@ func TestSigner_JWKSHasNoPrivateMember(t *testing.T) {
 	require.Len(t, set.Keys, 1)
 	k := set.Keys[0]
 	assert.Equal(t, "EC", k.Kty)
-	assert.Equal(t, "P-256", k.Crv)
-	assert.Equal(t, "ES256", k.Alg)
+	assert.Equal(t, "P-384", k.Crv)
+	assert.Equal(t, "ES384", k.Alg)
 	assert.NotEmpty(t, k.X)
 	assert.NotEmpty(t, k.Y)
 	// JWK has no field that could carry "d"; also check the serialised form.
@@ -243,7 +243,7 @@ func TestIssueServiceToken_AdminGetsDigitizeAdmin(t *testing.T) {
 	require.NoError(t, err)
 
 	claims, tok := f.verify(t, raw)
-	assert.Equal(t, "ES256", tok.Method.Alg())
+	assert.Equal(t, "ES384", tok.Method.Alg())
 	assert.Equal(t, "digitize:admin", claims.Scope)
 	assert.Equal(t, adminID, claims.Subject)
 	assert.Equal(t, "local", claims.IDP)
@@ -587,7 +587,7 @@ func TestServiceTokenIsRejectedByCatalogTokenManager(t *testing.T) {
 
 	mgr := auth.NewTokenManager("test-secret-32-bytes-long-enough!", time.Minute, time.Hour)
 	_, _, err = mgr.ValidateAccessToken(raw)
-	assert.Error(t, err, "an ES256 service token must not be accepted as a catalog access token")
+	assert.Error(t, err, "an ES384 service token must not be accepted as a catalog access token")
 }
 
 func TestCatalogAccessTokenIsNotAValidServiceToken(t *testing.T) {
@@ -599,7 +599,7 @@ func TestCatalogAccessTokenIsNotAValidServiceToken(t *testing.T) {
 	set, _ := f.signer.JWKS(context.Background())
 	require.NotEmpty(t, set.Keys)
 	_, err = jwt.ParseWithClaims(access, &auth.ServiceClaims{}, func(*jwt.Token) (any, error) { return nil, assert.AnError },
-		jwt.WithValidMethods([]string{"ES256"}))
+		jwt.WithValidMethods([]string{"ES384"}))
 	assert.Error(t, err)
 }
 
@@ -611,7 +611,7 @@ func TestIssueInternalToken_DigitizeGetsWriteNeverAdmin(t *testing.T) {
 	require.NoError(t, err)
 
 	claims, tok := f.verify(t, raw)
-	assert.Equal(t, "ES256", tok.Method.Alg())
+	assert.Equal(t, "ES384", tok.Method.Alg())
 	assert.Equal(t, "digitize:write", claims.Scope)
 	assert.NotContains(t, claims.Scope, "admin")
 	assert.Equal(t, "service", claims.Type)

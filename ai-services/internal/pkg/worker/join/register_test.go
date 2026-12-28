@@ -86,7 +86,7 @@ func (g *fakeGateway) Register(_ context.Context, req *workerpb.RegisterRequest)
 func startFakeGateway(t *testing.T, returnEmptyCA bool) (*fakeGateway, string, string) {
 	t.Helper()
 
-	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	caKey, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	require.NoError(t, err)
 	caTmpl := &x509.Certificate{
 		SerialNumber:          big.NewInt(1),
@@ -102,7 +102,7 @@ func startFakeGateway(t *testing.T, returnEmptyCA bool) (*fakeGateway, string, s
 	caCert, err := x509.ParseCertificate(caDER)
 	require.NoError(t, err)
 
-	srvKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	srvKey, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	require.NoError(t, err)
 	srvTmpl := &x509.Certificate{
 		SerialNumber: big.NewInt(2),

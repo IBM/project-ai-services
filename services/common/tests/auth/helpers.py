@@ -22,17 +22,17 @@ def make_config(**kw) -> AuthConfig:
 
 
 class Signer:
-    """An ES256 key pair that can publish a JWKS and sign tokens."""
+    """An ES384 key pair that can publish a JWKS and sign tokens."""
 
     def __init__(self, kid="k1"):
-        """Generate a fresh P-256 key."""
+        """Generate a fresh P-384 key."""
         self.kid = kid
-        self.key = ec.generate_private_key(ec.SECP256R1())
+        self.key = ec.generate_private_key(ec.SECP384R1())
 
     def jwk(self) -> dict:
         """Public JWK."""
         jwk = json.loads(ECAlgorithm.to_jwk(self.key.public_key()))
-        jwk.update({"kid": self.kid, "use": "sig", "alg": "ES256"})
+        jwk.update({"kid": self.kid, "use": "sig", "alg": "ES384"})
         return jwk
 
     def claims(self, **over) -> dict:
@@ -44,6 +44,25 @@ class Signer:
         }
         c.update(over)
         return {k: v for k, v in c.items() if v is not None}
+
+    def token(self, **over) -> str:
+        """Signed token."""
+        return jwt.encode(self.claims(**over), self.key, algorithm="ES384", headers={"kid": self.kid})
+
+
+class LegacyP256Signer(Signer):
+    """A P-256 / ES256 signer, which the platform no longer accepts."""
+
+    def __init__(self, kid="k1"):
+        """Generate a fresh P-256 key."""
+        super().__init__(kid)
+        self.key = ec.generate_private_key(ec.SECP256R1())
+
+    def jwk(self) -> dict:
+        """Public JWK."""
+        jwk = super().jwk()
+        jwk["alg"] = "ES256"
+        return jwk
 
     def token(self, **over) -> str:
         """Signed token."""

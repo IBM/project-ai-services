@@ -3,7 +3,6 @@ package auth
 import (
 	"context"
 	"crypto/ecdsa"
-	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/base64"
@@ -43,7 +42,7 @@ type JWKS struct {
 	Keys []JWK `json:"keys"`
 }
 
-// Signer signs service tokens with the catalog's ES256 key, which lives encrypted in the database.
+// Signer signs service tokens with the catalog's ES384 key, which lives encrypted in the database.
 type Signer struct {
 	repo   dbrepo.SigningKeyRepository
 	kid    string
@@ -77,7 +76,7 @@ func NewSigner(ctx context.Context, repo dbrepo.SigningKeyRepository, encryption
 }
 
 func generateSigningKey(encryptionKey string) (*dbmodels.SigningKey, error) {
-	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	priv, err := ecdsa.GenerateKey(catalogutils.KeyCurve(), rand.Reader)
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate signing key: %w", err)
 	}
@@ -118,16 +117,16 @@ func parsePrivateKeyPEM(text string) (*ecdsa.PrivateKey, error) {
 		return nil, fmt.Errorf("parse private key: %w", err)
 	}
 	priv, ok := k.(*ecdsa.PrivateKey)
-	if !ok || priv.Curve != elliptic.P256() {
-		return nil, errors.New("signing key is not an ECDSA P-256 key")
+	if !ok || priv.Curve != catalogutils.KeyCurve() {
+		return nil, errors.New("signing key is not an ECDSA P-384 key")
 	}
 
 	return priv, nil
 }
 
-// Sign signs claims with the active key (ES256, `kid` header set).
+// Sign signs claims with the active key (ES384, `kid` header set).
 func (s *Signer) Sign(claims ServiceClaims) (string, error) {
-	t := jwt.NewWithClaims(jwt.SigningMethodES256, claims)
+	t := jwt.NewWithClaims(jwt.SigningMethodES384, claims)
 	t.Header["kid"] = s.kid
 
 	return t.SignedString(s.priv)
@@ -162,20 +161,20 @@ func publicJWK(kid, pubPEM string) (*JWK, error) {
 		return nil, fmt.Errorf("parse public key: %w", err)
 	}
 	pub, ok := k.(*ecdsa.PublicKey)
-	if !ok || pub.Curve != elliptic.P256() {
-		return nil, errors.New("public key is not ECDSA P-256")
+	if !ok || pub.Curve != catalogutils.KeyCurve() {
+		return nil, errors.New("public key is not ECDSA P-384")
 	}
 
-	// Uncompressed point: 0x04 || X || Y, each coordinate coordinateBytes long.
+	// Uncompressed point: 0x04 || X || Y, each coordinate KeyCoordinateBytes long.
 	raw, err := pub.Bytes()
-	if err != nil || len(raw) != 1+2*coordinateBytes {
+	if err != nil || len(raw) != 1+2*catalogutils.KeyCoordinateBytes {
 		return nil, errors.New("unexpected public key encoding")
 	}
 
 	return &JWK{
-		Kty: "EC", Crv: "P-256", Use: "sig", Alg: "ES256", Kid: kid,
-		X: base64.RawURLEncoding.EncodeToString(raw[1 : 1+coordinateBytes]),
-		Y: base64.RawURLEncoding.EncodeToString(raw[1+coordinateBytes:]),
+		Kty: "EC", Crv: catalogutils.JWKCurve, Use: "sig", Alg: catalogutils.JWTAlgorithm, Kid: kid,
+		X: base64.RawURLEncoding.EncodeToString(raw[1 : 1+catalogutils.KeyCoordinateBytes]),
+		Y: base64.RawURLEncoding.EncodeToString(raw[1+catalogutils.KeyCoordinateBytes:]),
 	}, nil
 }
 

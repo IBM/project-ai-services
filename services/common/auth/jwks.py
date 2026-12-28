@@ -54,7 +54,7 @@ def fetch_jwks(config: AuthConfig) -> bytes:
 
 
 def parse_jwks(body: bytes) -> dict:
-    """Return {kid: public key} for the usable ES256 keys in a JWKS document."""
+    """Return {kid: public key} for the usable ES384 keys in a JWKS document."""
     try:
         doc = json.loads(body)
         entries = doc["keys"]
@@ -68,11 +68,11 @@ def parse_jwks(body: bytes) -> dict:
         if not isinstance(entry, dict):
             continue
         kid = entry.get("kid")
-        # Only P-256 signing keys; anything else (and anything private) is ignored.
+        # Only P-384 signing keys; anything else (and anything private) is ignored.
         if (
             not isinstance(kid, str) or not kid
-            or entry.get("kty") != "EC" or entry.get("crv") != "P-256"
-            or entry.get("alg", "ES256") != "ES256"
+            or entry.get("kty") != "EC" or entry.get("crv") != "P-384"
+            or entry.get("alg", "ES384") != "ES384"
             or "d" in entry
         ):
             continue
