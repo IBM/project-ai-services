@@ -58,8 +58,10 @@ type WorkerRepository interface {
 	// GetByName returns the worker with the given name, or (nil, nil) if not found.
 	GetByName(ctx context.Context, name string) (*models.Worker, error)
 	// GetApplicationIDsByWorkerIDs returns a map of worker UUID → list of application UUIDs
-	// for every worker ID in the provided slice. Workers with no applications are not included.
-	GetApplicationIDsByWorkerIDs(ctx context.Context, workerIDs []uuid.UUID) (map[uuid.UUID][]uuid.UUID, error)
+	// for every worker ID in the provided slice. If createdBy is non-empty, only applications
+	// created by that user are returned; if empty, all applications on the workers are returned.
+	// Workers with no applications are not included.
+	GetApplicationIDsByWorkerIDs(ctx context.Context, workerIDs []uuid.UUID, createdBy string) (map[uuid.UUID][]uuid.UUID, error)
 }
 
 // workerRepo implements WorkerRepository using pgx.
@@ -365,20 +367,38 @@ func (r *workerRepo) GetByName(ctx context.Context, name string) (*models.Worker
 
 // GetApplicationIDsByWorkerIDs returns a map of worker UUID → []application UUID
 // for all worker IDs in the given slice. A single query is used regardless of slice length.
+// If createdBy is non-empty, only applications created by that user are returned.
+// If createdBy is empty, all applications on the workers are returned.
 // Workers with no applications are omitted from the result.
-func (r *workerRepo) GetApplicationIDsByWorkerIDs(ctx context.Context, workerIDs []uuid.UUID) (map[uuid.UUID][]uuid.UUID, error) {
+func (r *workerRepo) GetApplicationIDsByWorkerIDs(ctx context.Context, workerIDs []uuid.UUID, createdBy string) (map[uuid.UUID][]uuid.UUID, error) {
 	if len(workerIDs) == 0 {
 		return map[uuid.UUID][]uuid.UUID{}, nil
 	}
 
-	query := `
-		SELECT worker_id, id
-		FROM applications
-		WHERE worker_id = ANY($1)
-		ORDER BY worker_id, created_at ASC
-	`
+	var (
+		query string
+		args  []any
+	)
 
-	rows, err := r.pool.Query(ctx, query, workerIDs)
+	if createdBy != "" {
+		query = `
+			SELECT worker_id, id
+			FROM applications
+			WHERE worker_id = ANY($1) AND created_by = $2
+			ORDER BY worker_id, created_at ASC
+		`
+		args = []any{workerIDs, createdBy}
+	} else {
+		query = `
+			SELECT worker_id, id
+			FROM applications
+			WHERE worker_id = ANY($1)
+			ORDER BY worker_id, created_at ASC
+		`
+		args = []any{workerIDs}
+	}
+
+	rows, err := r.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query application IDs by worker IDs: %w", err)
 	}

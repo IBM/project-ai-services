@@ -102,7 +102,7 @@ func (r *fakeWorkerRepo) GetByName(_ context.Context, name string) (*models.Work
 	return &cp, nil
 }
 
-func (r *fakeWorkerRepo) GetApplicationIDsByWorkerIDs(_ context.Context, ids []uuid.UUID) (map[uuid.UUID][]uuid.UUID, error) {
+func (r *fakeWorkerRepo) GetApplicationIDsByWorkerIDs(_ context.Context, ids []uuid.UUID, _ string) (map[uuid.UUID][]uuid.UUID, error) {
 	if r.appsByWorkerID == nil {
 		return map[uuid.UUID][]uuid.UUID{}, nil
 	}
