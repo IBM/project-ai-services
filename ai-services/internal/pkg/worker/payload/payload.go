@@ -171,13 +171,15 @@ type ChartFile struct {
 }
 
 // HelmInstall is the wire payload for COMMAND_TYPE_HELM_INSTALL.
+// NamespaceLabels, when set, are put on the namespace (created if missing) before Helm installs.
 type HelmInstall struct {
-	Release    string         `json:"release"`
-	Namespace  string         `json:"namespace"`
-	ChartFiles []ChartFile    `json:"chart_files"`
-	Values     map[string]any `json:"values"`
-	TemplateID string         `json:"template_id,omitempty"`
-	TimeoutSec int64          `json:"timeout_sec,omitempty"`
+	Release         string            `json:"release"`
+	Namespace       string            `json:"namespace"`
+	NamespaceLabels map[string]string `json:"namespace_labels,omitempty"`
+	ChartFiles      []ChartFile       `json:"chart_files"`
+	Values          map[string]any    `json:"values"`
+	TemplateID      string            `json:"template_id,omitempty"`
+	TimeoutSec      int64             `json:"timeout_sec,omitempty"`
 }
 
 // HelmRelease identifies a Helm release by name and namespace.

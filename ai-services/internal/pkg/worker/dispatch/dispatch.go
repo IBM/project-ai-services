@@ -622,6 +622,12 @@ func handle(ctx context.Context, rt runtime.Runtime, pr *workercaddy.ProxyRouter
 		logger.InfofCtx(ctx, "worker: helm install/upgrade release=%q namespace=%q timeout=%s",
 			req.Release, req.Namespace, timeout)
 
+		if len(req.NamespaceLabels) > 0 {
+			if err := helmutil.EnsureNamespaceLabels(ctx, req.Namespace, req.NamespaceLabels); err != nil {
+				return nil, fmt.Errorf("helm install/upgrade release=%q: %w", req.Release, err)
+			}
+		}
+
 		if err := helmutil.InstallOrUpgrade(ctx, req.Release, req.Namespace, chart, req.Values, req.TemplateID, timeout); err != nil {
 			return nil, fmt.Errorf("helm install/upgrade release=%q namespace=%q: %w", req.Release, req.Namespace, err)
 		}

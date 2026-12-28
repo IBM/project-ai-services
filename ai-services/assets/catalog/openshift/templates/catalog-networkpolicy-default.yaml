@@ -66,7 +66,9 @@ spec:
 ---
 # Services run in their own application namespaces and call LiteLLM from there. The default deny
 # drops those calls (ConnectTimeout to litellm:4000). Namespaces are created on demand and cannot
-# be matched by prefix, so any namespace may connect, to the LiteLLM pod on its port only.
+# be matched by prefix, so the rule matches the label the deployer puts on every application
+# namespace (constants.ApplicationNamespaceLabelKey), and only those namespaces may connect, to the
+# LiteLLM pod on its port only.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -84,7 +86,9 @@ spec:
     - Ingress
   ingress:
     - from:
-        - namespaceSelector: {}
+        - namespaceSelector:
+            matchLabels:
+              ai-services.io/application-namespace: "true"
       ports:
         - port: {{ .Values.litellm.port }}
           protocol: TCP
@@ -95,10 +99,12 @@ spec:
 # ConnectTimeout").
 #
 # The application namespaces are created on demand and a NetworkPolicy cannot match a namespace
-# name by prefix, so the source is every namespace. The rule is limited by its destination: the
-# catalog backend pod, port 8080 only. That port is already published by the catalog-api Route and
-# authenticates its callers itself. The Caddy Admin API (:2019), LiteLLM, the databases and the
-# worker gateway are not selected, so they stay closed to other namespaces.
+# name by prefix, so the source is the namespaces that carry the application-namespace label
+# (constants.ApplicationNamespaceLabelKey), which the deployer sets on each one. The rule is also
+# limited by its destination: the catalog backend pod, port 8080 only. That port is already
+# published by the catalog-api Route and authenticates its callers itself. The Caddy Admin API
+# (:2019), LiteLLM, the databases and the worker gateway are not selected, so they stay closed to
+# other namespaces.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -116,7 +122,9 @@ spec:
     - Ingress
   ingress:
     - from:
-        - namespaceSelector: {}
+        - namespaceSelector:
+            matchLabels:
+              ai-services.io/application-namespace: "true"
       ports:
         - port: 8080
           protocol: TCP

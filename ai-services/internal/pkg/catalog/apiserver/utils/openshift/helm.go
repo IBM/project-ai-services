@@ -24,12 +24,12 @@ const prerequisitesRoot = "prerequisites/openshift"
 
 // NewHelmManager returns the HelmManager that drives Helm in namespace through rt: over the
 // worker's gRPC stream for a remote runtime, against the local kubeconfig otherwise.
-func NewHelmManager(rt runtime.Runtime, namespace string) helmutil.HelmManager {
+func NewHelmManager(rt runtime.Runtime, namespace string, opts ...helmutil.ManagerOption) helmutil.HelmManager {
 	if rrt, ok := rt.(*remoteruntime.RemoteRuntime); ok {
-		return helmutil.NewRemoteHelmManager(rrt.Sender, namespace)
+		return helmutil.NewRemoteHelmManager(rrt.Sender, namespace, opts...)
 	}
 
-	return helmutil.NewLocalHelmManager(namespace)
+	return helmutil.NewLocalHelmManager(namespace, opts...)
 }
 
 // InstallChart loads the chart at catalogPath from fsys and installs or upgrades it as release.
