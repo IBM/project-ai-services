@@ -773,6 +773,27 @@ class TestExtractSyncEndpoint:
         assert resp.status_code == 503
         assert resp.json()["error"]["code"] == "LLM_UNAVAILABLE"
 
+    def test_tokenization_gateway_error_is_500_with_upstream_message(self, extract_test_client, monkeypatch):
+        """A gateway rejection on /tokenize (bad key, bad tag) is not "unreachable": 500 LLM_ERROR + detail."""
+        schema_row = _mock_schema_row()
+        resp_401 = requests_lib.Response()
+        resp_401.status_code = 401
+        resp_401._content = b'{"error": {"message": "Authentication Error, Invalid API key provided."}}'
+        err = requests_lib.exceptions.HTTPError("401 error", response=resp_401)
+
+        with patch("extract.api.v1.jobs.db_repo.get_schema_by_id", return_value=schema_row), \
+             _patch_concurrency_free(), \
+             patch("extract.api.v1.jobs.asyncio.to_thread", new=AsyncMock(side_effect=err)):
+            resp = extract_test_client.post(
+                "/v1/extract",
+                json={"text": "hello", "schema_id": "schema-001"},
+            )
+
+        assert resp.status_code == 500
+        error = resp.json()["error"]
+        assert error["code"] == "LLM_ERROR"
+        assert "Invalid API key provided" in error["message"]
+
     def test_503_vllm_connection_error(self, extract_test_client, monkeypatch):
         schema_row = _mock_schema_row()
 

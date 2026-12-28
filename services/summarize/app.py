@@ -28,7 +28,7 @@ from summarize.models import (
 
 set_log_level(settings.common.app.log_level)
 
-from common.llm_utils import query_vllm_summarize, query_vllm_summarize_stream, tokenize_with_llm
+from common.llm_utils import LLM_CALL_ERRORS, query_vllm_summarize, query_vllm_summarize_stream, raise_llm_error, tokenize_with_llm
 from common.misc_utils import get_llm_endpoint, set_request_id, configure_uvicorn_logging, create_llm_session
 from common.diagnostic_logger import setup_comprehensive_crash_handler
 
@@ -491,6 +491,9 @@ async def summarize(
 
     except HTTPException:
         raise
+    except LLM_CALL_ERRORS as e:
+        logger.error(f"LLM call failed while generating summary: {e}")
+        raise_llm_error(e, "Failed to generate summary.")
     except Exception as e:
         logger.error(f"Got exception while generating summary: {e}")
 

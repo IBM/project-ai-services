@@ -20,7 +20,7 @@ from fastapi import Depends, APIRouter, status
 from common.auth import require_role
 
 from common.error_utils import APIError, ErrorCode, http_error_responses
-from common.llm_utils import tokenize_with_llm
+from common.llm_utils import LLM_CALL_ERRORS, raise_llm_error, tokenize_with_llm
 from common.misc_utils import get_logger
 from translate.models import SyncTranslateRequest, SyncTranslateResponse
 from translate.settings import settings
@@ -80,9 +80,13 @@ async def sync_translate(body: SyncTranslateRequest) -> SyncTranslateResponse:
 
     # 4. Tokenize and run sync context guard.
     llm_endpoint = settings.common.llm.endpoint
-    input_tokens: int = await asyncio.to_thread(
-        lambda: len(tokenize_with_llm(body.text, llm_endpoint, settings.common.llm.api_key.get_secret_value()))
-    )
+    try:
+        input_tokens: int = await asyncio.to_thread(
+            lambda: len(tokenize_with_llm(body.text, llm_endpoint, settings.common.llm.api_key.get_secret_value()))
+        )
+    except LLM_CALL_ERRORS as exc:
+        logger.error(f"LLM tokenize failed during sync translate: {exc}", exc_info=True)
+        raise_llm_error(exc, "Failed to tokenize the input text.")
 
     max_model_len = get_llm_max_model_len()
     prompt_overhead = settings.translate.prompt_overhead_tokens
@@ -136,21 +140,9 @@ async def sync_translate(body: SyncTranslateRequest) -> SyncTranslateResponse:
                     max_tokens=max_tokens,
                     temperature=settings.translate.translation_temperature,
                 )
-    except httpx.RequestError as exc:
-        logger.error(f"vLLM unreachable during sync translate: {exc}", exc_info=True)
-        APIError.raise_error(
-            ErrorCode.LLM_UNAVAILABLE,
-            "Translation service is temporarily unavailable. Please try again later.",
-        )
-    except httpx.HTTPStatusError as exc:
-        logger.error(
-            f"vLLM returned HTTP {exc.response.status_code} during sync translate: {exc}",
-            exc_info=True,
-        )
-        APIError.raise_error(
-            ErrorCode.LLM_ERROR,
-            "Translation model returned an unexpected error. Please try again.",
-        )
+    except LLM_CALL_ERRORS as exc:
+        logger.error(f"LLM call failed during sync translate: {exc}", exc_info=True)
+        raise_llm_error(exc, "Translation failed.")
 
     processing_time_ms = round((time.perf_counter() - start_time) * 1000)
 

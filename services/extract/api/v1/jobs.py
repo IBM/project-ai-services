@@ -18,6 +18,7 @@ from fastapi import Depends, APIRouter, File, Form, HTTPException, Query, Reques
 from common.auth import require_role
 from fastapi.responses import JSONResponse, Response
 from common.error_utils import APIError, ErrorCode, http_error_responses
+from common.llm_utils import LLM_CALL_ERRORS, raise_llm_error
 from common.misc_utils import cleanup_staging_directory, get_llm_endpoint, get_logger
 from common.validation_utils import sanitize_basename
 
@@ -175,6 +176,9 @@ async def extract_sync(request: Request, body: ExtractionRequest) -> JSONRespons
         input_tokens: int = await asyncio.to_thread(
             _tokenize, body.text, llm_endpoint
         )
+    except LLM_CALL_ERRORS as exc:
+        logger.error(f"Tokenization failed: {exc}", exc_info=True)
+        raise_llm_error(exc, "Failed to tokenise the input text.")
     except Exception as exc:
         logger.error(f"Tokenization failed: {exc}", exc_info=True)
         APIError.raise_error(ErrorCode.LLM_UNAVAILABLE,

@@ -366,54 +366,86 @@ class TestChatCompletionNonStreaming:
         
         assert response.status_code == 500
 
-    def test_http_error_propagates_upstream_status_code(
-        self, test_client, valid_chat_request,
-        mock_search_only, mock_validate_query_length,
-        mock_detect_language, monkeypatch
-    ):
-        """HTTPError from upstream should keep the upstream status code, not force 503."""
+    @staticmethod
+    def _http_error(status_code, body):
+        """An HTTPError carrying a real response, as the gateway returns it."""
+        import json
         import requests
 
+        resp = requests.Response()
+        resp.status_code = status_code
+        resp._content = json.dumps(body).encode()
+        return requests.exceptions.HTTPError(f"{status_code} error", response=resp)
+
+    def _limiter(self, monkeypatch):
         mock_limiter = Mock()
         mock_limiter.locked = Mock(return_value=False)
         mock_limiter.acquire = AsyncMock()
         mock_limiter.release = Mock()
         monkeypatch.setattr("chatbot.app.concurrency_limiter", mock_limiter)
 
-        # Simulate a 401 Unauthorized from the LLM upstream
-        mock_resp = Mock()
-        mock_resp.status_code = 401
-        http_err = requests.exceptions.HTTPError("401 Unauthorized", response=mock_resp)
-        mock_vllm = Mock(side_effect=http_err)
-        monkeypatch.setattr("chatbot.app.query_vllm_non_stream", mock_vllm)
+    def test_http_error_is_500_llm_error_with_upstream_message(
+        self, test_client, valid_chat_request,
+        mock_search_only, mock_validate_query_length,
+        mock_detect_language, monkeypatch
+    ):
+        """A gateway 401/400 (bad key, bad model) is a 500 LLM_ERROR carrying the upstream message."""
+        self._limiter(monkeypatch)
+        err = self._http_error(401, {"error": {"message": "Authentication Error, Invalid API key provided."}})
+        monkeypatch.setattr("chatbot.app.query_vllm_non_stream", Mock(side_effect=err))
 
         response = test_client.post("/v1/chat/completions", json=valid_chat_request)
 
-        # Must propagate 401, not collapse to 503
-        assert response.status_code == 401
+        assert response.status_code == 500
+        error = response.json()["error"]
+        assert error["code"] == "LLM_ERROR"
+        assert "Invalid API key provided" in error["message"]
+
+    def test_gateway_500_backend_down_is_503(
+        self, test_client, valid_chat_request,
+        mock_search_only, mock_validate_query_length,
+        mock_detect_language, monkeypatch
+    ):
+        """LiteLLM answers 500 when the vLLM behind it is down: that is still a 503."""
+        self._limiter(monkeypatch)
+        message = "litellm.InternalServerError: Hosted_vllmException - Cannot connect to host x:8000 [Connect call failed]"
+        err = self._http_error(500, {"error": {"message": message}})
+        monkeypatch.setattr("chatbot.app.query_vllm_non_stream", Mock(side_effect=err))
+
+        response = test_client.post("/v1/chat/completions", json=valid_chat_request)
+
+        assert response.status_code == 503
         assert response.json()["error"]["code"] == "LLM_UNAVAILABLE"
 
-    def test_http_error_no_response_object_becomes_502(
+    def test_http_error_no_response_object_is_503(
         self, test_client, valid_chat_request,
         mock_search_only, mock_validate_query_length,
         mock_detect_language, monkeypatch
     ):
-        """HTTPError with no response object defaults to 502."""
+        """An HTTPError with no response means the LLM was not reached."""
         import requests
 
-        mock_limiter = Mock()
-        mock_limiter.locked = Mock(return_value=False)
-        mock_limiter.acquire = AsyncMock()
-        mock_limiter.release = Mock()
-        monkeypatch.setattr("chatbot.app.concurrency_limiter", mock_limiter)
-
-        http_err = requests.exceptions.HTTPError("No response")
-        mock_vllm = Mock(side_effect=http_err)
-        monkeypatch.setattr("chatbot.app.query_vllm_non_stream", mock_vllm)
+        self._limiter(monkeypatch)
+        monkeypatch.setattr(
+            "chatbot.app.query_vllm_non_stream", Mock(side_effect=requests.exceptions.HTTPError("No response"))
+        )
 
         response = test_client.post("/v1/chat/completions", json=valid_chat_request)
 
-        assert response.status_code == 502
+        assert response.status_code == 503
+        assert response.json()["error"]["code"] == "LLM_UNAVAILABLE"
+
+    def test_similarity_503_propagates_as_503(
+        self, test_client, valid_chat_request,
+        mock_validate_query_length, mock_detect_language, monkeypatch
+    ):
+        """The similarity service answering 503 (its embedding/LLM gateway is down) must not become a 500."""
+        err = self._http_error(503, {"error": {"code": "LLM_UNAVAILABLE", "message": "down"}})
+        monkeypatch.setattr("chatbot.app.search_only", Mock(side_effect=err))
+
+        response = test_client.post("/v1/chat/completions", json=valid_chat_request)
+
+        assert response.status_code == 503
         assert response.json()["error"]["code"] == "LLM_UNAVAILABLE"
 
 

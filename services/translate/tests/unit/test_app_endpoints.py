@@ -280,25 +280,67 @@ class TestSyncTranslateEndpoint:
 
         assert response.status_code == 503
 
-    def test_vllm_http_status_error_returns_500(self, translate_test_client):
-        import httpx
-        client, _, _ = translate_test_client
-
+    def _post_with_translate_error(self, client, exc):
         with patch("translate.api.v1.translate.tokenize_with_llm", return_value=list(range(10))), \
              patch("translate.api.v1.translate.get_llm_max_model_len", return_value=32768), \
              patch("translate.api.v1.translate.resolve_source_language", return_value=("German", "DE")), \
              patch("translate.api.v1.translate.build_messages", return_value=[]), \
-             patch("translate.api.v1.translate.query_vllm_translate",
-                   new=AsyncMock(side_effect=httpx.HTTPStatusError(
-                       "500", request=MagicMock(), response=MagicMock()
-                   ))):
+             patch("translate.api.v1.translate.query_vllm_translate", new=AsyncMock(side_effect=exc)):
+            return client.post(
+                "/v1/translate",
+                json={"text": "Hello", "target_language": "english"},
+            )
 
+    def test_vllm_http_status_error_returns_500_with_upstream_message(self, translate_test_client):
+        import httpx
+        client, _, _ = translate_test_client
+
+        resp = httpx.Response(400, json={"error": {"message": "bad request from model"}})
+        exc = httpx.HTTPStatusError("400", request=MagicMock(), response=resp)
+        response = self._post_with_translate_error(client, exc)
+
+        assert response.status_code == 500
+        body = response.json()["error"]
+        assert body["code"] == "LLM_ERROR"
+        assert "bad request from model" in body["message"]
+
+    @pytest.mark.parametrize("status_code", [502, 503, 504])
+    def test_gateway_unavailable_status_returns_503(self, translate_test_client, status_code):
+        import httpx
+        client, _, _ = translate_test_client
+
+        resp = httpx.Response(status_code, text="upstream down")
+        exc = httpx.HTTPStatusError(str(status_code), request=MagicMock(), response=resp)
+        response = self._post_with_translate_error(client, exc)
+
+        assert response.status_code == 503
+        assert response.json()["error"]["code"] == "LLM_UNAVAILABLE"
+
+    def test_litellm_500_connection_error_returns_503(self, translate_test_client):
+        """LiteLLM reports a down backend as a 500 naming the connection failure."""
+        import httpx
+        client, _, _ = translate_test_client
+
+        resp = httpx.Response(500, json={"error": {"message": "litellm.APIConnectionError: Connection error."}})
+        exc = httpx.HTTPStatusError("500", request=MagicMock(), response=resp)
+        response = self._post_with_translate_error(client, exc)
+
+        assert response.status_code == 503
+        assert response.json()["error"]["code"] == "LLM_UNAVAILABLE"
+
+    def test_tokenize_connection_error_returns_503(self, translate_test_client):
+        import requests
+        client, _, _ = translate_test_client
+
+        with patch("translate.api.v1.translate.tokenize_with_llm",
+                   side_effect=requests.exceptions.ConnectionError("refused")):
             response = client.post(
                 "/v1/translate",
                 json={"text": "Hello", "target_language": "english"},
             )
 
-        assert response.status_code == 500
+        assert response.status_code == 503
+        assert response.json()["error"]["code"] == "LLM_UNAVAILABLE"
 
     def test_rate_limit_returns_429_when_vllm_semaphore_locked(self, translate_test_client, monkeypatch):
         client, _, _ = translate_test_client

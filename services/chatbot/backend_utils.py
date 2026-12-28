@@ -105,8 +105,10 @@ def search_only(question, top_k, top_r):
         scores = [doc["score"] for doc in docs]
 
     except requests.exceptions.RequestException as e:
+        # Re-raised as is: the caller maps it with raise_llm_error, so a 503 from similarity
+        # (LLM or gateway down) stays a 503 and a 500 keeps the upstream message.
         logger.error(f"Failed to call similarity service: {e}")
-        raise RuntimeError(f"Similarity service unavailable: {e}")
+        raise
 
     # Apply chatbot-specific post-processing: top-R selection
     ranked_documents = docs[:top_r]

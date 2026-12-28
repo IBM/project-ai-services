@@ -7,7 +7,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 import common.misc_utils as misc_utils
-from common.llm_utils import get_vllm_headers
+from common.llm_utils import get_vllm_headers, raise_llm_error
 from jsonschema import Draft202012Validator
 
 from common.misc_utils import get_logger
@@ -157,8 +157,7 @@ async def call_vllm_safe(
         APIError.raise_error(ErrorCode.LLM_UNAVAILABLE, "The AI service is unreachable.")
     except requests.exceptions.HTTPError as exc:
         logger.error(f"vLLM HTTP error{label}: {exc}")
-        APIError.raise_error(ErrorCode.LLM_ERROR,
-                             f"The AI service returned an error{label}: {exc.response.status_code}")
+        raise_llm_error(exc, f"The AI service returned an error{label}.")
     except Exception as exc:
         logger.error(f"Unexpected error calling vLLM{label}: {exc}", exc_info=True)
         APIError.raise_error(ErrorCode.LLM_ERROR, f"Unexpected error during LLM call{label}.")
