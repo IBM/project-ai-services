@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/google/uuid"
 	"github.com/project-ai-services/mcp/internal/authenticator"
 	"github.com/project-ai-services/mcp/internal/types"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -505,6 +506,53 @@ func TestProvider_buildHeaders(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestProvider_buildHeaders_RequestID(t *testing.T) {
+	provider := &Provider{authenticator: &mockAuthenticator{token: "t", authType: "api-key"}}
+	params := &mcp.CallToolParamsRaw{Name: "test", Arguments: json.RawMessage(`{}`)}
+
+	t.Run("forwards inbound X-Request-ID", func(t *testing.T) {
+		inbound := http.Header{}
+		inbound.Set("X-Request-ID", "req-from-caller")
+		ctx := context.WithValue(context.Background(), types.RequestHeadersKey, inbound)
+
+		headers, err := provider.buildHeaders(ctx, params)
+		if err != nil {
+			t.Fatalf("buildHeaders() error = %v", err)
+		}
+		if got := headers["x-request-id"]; got != "req-from-caller" {
+			t.Errorf("x-request-id = %q, want %q", got, "req-from-caller")
+		}
+	})
+
+	t.Run("generates one when none is provided", func(t *testing.T) {
+		headers, err := provider.buildHeaders(context.Background(), params)
+		if err != nil {
+			t.Fatalf("buildHeaders() error = %v", err)
+		}
+		if _, err := uuid.Parse(headers["x-request-id"]); err != nil {
+			t.Errorf("x-request-id should be a valid UUID, got %q (err: %v)", headers["x-request-id"], err)
+		}
+	})
+
+	t.Run("explicit header argument overrides inbound X-Request-ID", func(t *testing.T) {
+		inbound := http.Header{}
+		inbound.Set("X-Request-ID", "req-from-caller")
+		ctx := context.WithValue(context.Background(), types.RequestHeadersKey, inbound)
+		explicit := &mcp.CallToolParamsRaw{
+			Name:      "test",
+			Arguments: json.RawMessage(`{"headers":{"X-Request-ID":"explicit"}}`),
+		}
+
+		headers, err := provider.buildHeaders(ctx, explicit)
+		if err != nil {
+			t.Fatalf("buildHeaders() error = %v", err)
+		}
+		if got := headers["x-request-id"]; got != "explicit" {
+			t.Errorf("x-request-id = %q, want %q", got, "explicit")
+		}
+	})
 }
 
 func TestProvider_Execute(t *testing.T) {
