@@ -190,44 +190,44 @@ func (c *DigitizeBackupClient) FetchDocumentContent(ctx context.Context, docID s
 	return &content, nil
 }
 
-// BackupDigitize exports digitize metadata and writes it to backupFile.
-//
-// The ingestion and digitization jobs, documents and checksums are backed up,
-// together with the digitized output files (json/md/txt) of every completed
-// digitization document.
-func BackupDigitize(ctx context.Context, digitizeURL, backupFile string) (*DigitizeExportResponse, error) {
-	client := NewDigitizeBackupClient(digitizeURL)
-
-	exportResponse, err := client.CallExportAPI(ctx)
+// NewStagingDir creates a temp directory in which the parts of a backup are collected
+// before being packed into a single archive. The returned func removes the directory.
+func NewStagingDir() (string, func(), error) {
+	stageDir, err := os.MkdirTemp("", "backup-stage-*")
 	if err != nil {
-		return nil, err
+		return "", nil, fmt.Errorf("failed to create temp directory: %w", err)
 	}
 
-	if err := CreateDigitizeBackupArchive(ctx, backupFile, exportResponse, client); err != nil {
-		return nil, err
-	}
-
-	return exportResponse, nil
-}
-
-// CreateDigitizeBackupArchive creates a backup archive from the export response.
-// When fetcher is non-nil, the digitized content of every completed digitization
-// document is downloaded and stored under cache/digitized.
-func CreateDigitizeBackupArchive(ctx context.Context, backupFile string, exportResponse *DigitizeExportResponse, fetcher ContentFetcher) error {
-	logger.Infoln("Creating digitize backup archive...")
-
-	tempDir, err := os.MkdirTemp("", "digitize-backup-*")
-	if err != nil {
-		return fmt.Errorf("failed to create temp directory: %w", err)
-	}
-	defer func() {
-		if err := os.RemoveAll(tempDir); err != nil {
+	cleanup := func() {
+		if err := os.RemoveAll(stageDir); err != nil {
 			logger.Warningf("Failed to remove temp directory: %v\n", err)
 		}
-	}()
+	}
+
+	return stageDir, cleanup, nil
+}
+
+// CreateBackupArchive packs the OpenSearch and digitize parts staged in stageDir into a single archive.
+func CreateBackupArchive(stageDir, backupFile string) error {
+	logger.Infoln("Creating tar.gz archive on host...")
+
+	if err := CreateTarGzArchive(stageDir, backupFile, []string{"backup_info.json", "opensearch_backup", "backup"}); err != nil {
+		return err
+	}
+
+	LogArchiveSize(backupFile)
+
+	return nil
+}
+
+// WriteDigitizeBackup writes the export response into destDir/backup in the layout the restore expects.
+// When fetcher is non-nil, the digitized content of every completed digitization
+// document is downloaded and stored under cache/digitized.
+func WriteDigitizeBackup(ctx context.Context, destDir string, exportResponse *DigitizeExportResponse, fetcher ContentFetcher) error {
+	logger.Infoln("Writing digitize backup files...")
 
 	// Create backup directory structure to match restore expectations
-	backupDir := filepath.Join(tempDir, "backup")
+	backupDir := filepath.Join(destDir, "backup")
 	cacheDir := filepath.Join(backupDir, "cache")
 
 	// One cache sub-directory per record type; the restore side reads the same layout.
@@ -259,17 +259,7 @@ func CreateDigitizeBackupArchive(ctx context.Context, backupFile string, exportR
 		}
 	}
 
-	if err := writeDigitizeBackupInfo(backupDir, fetcher != nil); err != nil {
-		return err
-	}
-
-	if err := CreateTarGzArchive(tempDir, backupFile, []string{"backup"}); err != nil {
-		return err
-	}
-
-	LogArchiveSize(backupFile)
-
-	return nil
+	return writeDigitizeBackupInfo(backupDir, fetcher != nil)
 }
 
 // writeDigitizeFiles writes each record to dir as <record[idKey]><suffix>. kind names the
@@ -502,7 +492,7 @@ func LogArchiveSize(backupFile string) {
 func GetBackupFile(backupFile string, appName string) (string, error) {
 	if backupFile == "" {
 		timestamp := time.Now().Format("20060102_150405")
-		backupFile = fmt.Sprintf("%s_digitize_backup_%s.tar.gz", appName, timestamp)
+		backupFile = fmt.Sprintf("%s_backup_%s.tar.gz", appName, timestamp)
 	}
 
 	// Ensure .tar.gz extension
