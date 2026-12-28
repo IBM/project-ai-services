@@ -13,7 +13,7 @@ from functools import partial
 from pathlib import Path
 
 from common.misc_utils import get_logger, cleanup_staging_directory
-from common.validation_utils import safe_filename
+from common.validation_utils import resolve_within, safe_filename, validate_id
 from digitize.models import DocumentContentResponse, OutputFormat
 from digitize.settings import settings
 
@@ -50,7 +50,9 @@ class StorageManager:
             filenames: Original filenames — one entry per file.
             file_contents: Raw bytes for each file.
         """
-        staging_path = Path(settings.digitize.staging_dir) / job_id
+        validate_id(job_id)
+        staging_base = Path(settings.digitize.staging_dir)
+        staging_path = resolve_within(staging_base, job_id)
         staging_path.mkdir(parents=True, exist_ok=True)
 
         loop = asyncio.get_running_loop()
@@ -102,8 +104,13 @@ class StorageManager:
 
         Returns:
             :class:`pathlib.Path` to the content file.
+
+        Raises:
+            ValueError: if *doc_id* contains path traversal or resolves outside the digitized docs directory.
         """
-        return settings.digitize.digitized_docs_dir / f"{doc_id}.{output_format}"
+        validate_id(doc_id)
+        digitized_dir = Path(settings.digitize.digitized_docs_dir)
+        return resolve_within(digitized_dir, f"{doc_id}.{output_format}")
 
     def read_document_content(self, doc_id: str, output_format: str) -> DocumentContentResponse:
         """
@@ -251,8 +258,18 @@ class StorageManager:
         Args:
             doc_id: Unique document identifier.
         """
-        digitized_dir = settings.digitize.digitized_docs_dir
-        matched = list(digitized_dir.glob(f"{doc_id}.*"))
+        try:
+            validate_id(doc_id)
+        except ValueError:
+            logger.warning(f"Illegal document ID rejected for deletion: {doc_id!r}")
+            return
+
+        digitized_dir = Path(settings.digitize.digitized_docs_dir).resolve()
+        matched = [
+            resolved
+            for p in digitized_dir.glob(f"{doc_id}.*")
+            if (resolved := p.resolve()).is_relative_to(digitized_dir) and resolved != digitized_dir and resolved.is_file()
+        ]
         if not matched:
             logger.warning(
                 f"Content file for document {doc_id} not found (may have been deleted already)"

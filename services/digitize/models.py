@@ -2,6 +2,8 @@ from enum import Enum
 from typing import List, Optional, Dict, Any, Union
 from pydantic import BaseModel, Field, field_validator, model_validator, ConfigDict
 
+from common.validation_utils import ID_PATTERN
+
 
 class OutputFormat(str, Enum):
     TEXT = "txt"
@@ -232,7 +234,7 @@ class ImportExportData(BaseModel):
 
 class ExportJobRecord(BaseModel):
     """Serializable job record for export/import APIs."""
-    job_id: str
+    job_id: str = Field(..., pattern=ID_PATTERN)
     operation: str
     status: str
     source: str = "user"
@@ -245,8 +247,8 @@ class ExportJobRecord(BaseModel):
 
 class ExportDocumentRecord(BaseModel):
     """Serializable document record for export/import APIs."""
-    id: str
-    job_id: Optional[str] = None
+    id: str = Field(..., pattern=ID_PATTERN)
+    job_id: Optional[str] = Field(default=None, pattern=ID_PATTERN)
     name: str
     type: str
     status: str
@@ -260,9 +262,9 @@ class ExportDocumentRecord(BaseModel):
 
 class ExportDocumentChecksumRecord(BaseModel):
     """Serializable document_checksum (user-ingestion dedup registry) row."""
-    checksum: str
+    checksum: str = Field(..., min_length=1, max_length=255)
     type: str
-    doc_id: str
+    doc_id: str = Field(..., pattern=ID_PATTERN)
 
 
 class ExportConnectorRecord(BaseModel):
@@ -274,7 +276,7 @@ class ExportConnectorRecord(BaseModel):
     so the connector shell (id, name, type, extensions, interval, state)
     is preserved.
     """
-    id: str
+    id: str = Field(..., pattern=ID_PATTERN)
     name: str
     type: str
     allowed_extensions: List[str] = Field(default_factory=list)
@@ -288,7 +290,7 @@ class ExportConnectorRecord(BaseModel):
 
 class ExportSyncLogRecord(BaseModel):
     """Serializable connector sync-log record for export/import APIs."""
-    connector_id: str
+    connector_id: str = Field(..., pattern=ID_PATTERN)
     seq: int
     started_at: str
     finished_at: Optional[str] = None
