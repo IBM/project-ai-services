@@ -101,7 +101,7 @@ func SanitizeLiteLLMError(err error) string {
 // SanitizeProbeError trims raw technical stack traces, connection internals,
 // or JSON responses from a LiteLLM health probe into a short, human-readable message for the UI.
 //
-// Error strings are matched against the exact class name prefixes LiteLLM v1.108.26 uses in
+// Error strings are matched against the exact class name prefixes LiteLLM v1.108.35 uses in
 // every exception's __str__ (e.g. "litellm.ServiceUnavailableError: ...") plus the
 // network-level strings that aiohttp / httpx surface for connection failures.
 func SanitizeProbeError(raw string) string {

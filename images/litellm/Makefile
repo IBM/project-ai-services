@@ -6,8 +6,8 @@ IMAGE=litellm
 # 2. Manually update patches/litellm/litellm-passthrough.patch if the patched file changed upstream
 # 3. Run verify-patch to confirm all patches apply cleanly
 # 4. Run update-checksums to regenerate the checksums
-LITELLM_VERSION?=1.108.26
-LITELLM_SHA256?=2e40436dbe341f751b150de2f1456b53ac2c411a9550057002ef2f98c058ad75
+LITELLM_VERSION?=1.108.35
+LITELLM_SHA256?=fc469c6947a18350cdaf7431925ef7f772fdf52f8327aebfc563b724fee97203
 IMAGE_REVISION?=0
 # To build from a custom branch/tag/commit instead of the upstream release, set
 # LITELLM_REF (and optionally LITELLM_REPO), e.g.:
@@ -20,7 +20,7 @@ PYTHON_VERSION?=3.12
 NODE_VERSION?=26.12.1
 NODE_SHA256?=9671579d458731feab017f9b199f2150054ab71910a2d6cdf3540042851b3270
 # Rust toolchain version used to build the litellm wheels and the prisma engines
-RUST_VERSION?=1.94.1
+RUST_VERSION?=1.95.0
 # protoc version from https://github.com/protocolbuffers/protobuf/releases
 # PROTOC_SHA256 is the sha256 of protoc-$(PROTOC_VERSION)-linux-ppcle_64.zip
 PROTOC_VERSION?=34.1
