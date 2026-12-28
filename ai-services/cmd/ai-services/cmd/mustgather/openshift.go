@@ -336,7 +336,7 @@ func (g *openshiftGatherer) collectContainerInspect(ctx context.Context, pod *co
 	writeFile(ctx, inspectDir, containerName+".json", g.sanitizer.SanitizeJSON(raw))
 }
 
-// collectContainerLogs fetches the last maxLogLines lines from containerName
+// collectContainerLogs fetches all retained log lines from containerName
 // inside podName and writes them to podDir/logs/<containerName>.log.
 func (g *openshiftGatherer) collectContainerLogs(ctx context.Context, rt *openshiftRuntime.OpenshiftClient, podDir, podName, containerName string) {
 	logsDir := filepath.Join(podDir, "logs")
@@ -346,10 +346,8 @@ func (g *openshiftGatherer) collectContainerLogs(ctx context.Context, rt *opensh
 		return
 	}
 
-	tail := int64(maxLogLines)
 	raw, err := rt.KubeClient.CoreV1().Pods(rt.Namespace).GetLogs(podName, &corev1.PodLogOptions{
 		Container: containerName,
-		TailLines: &tail,
 	}).DoRaw(ctx)
 	if err != nil {
 		logger.WarningfCtx(ctx, "Failed to get logs for container %q in pod %q: %v\n", containerName, podName, err)

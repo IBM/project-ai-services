@@ -29,9 +29,8 @@ var _ podCollector = (*podmanGatherer)(nil)
 var _ podCollector = (*openshiftGatherer)(nil)
 
 const (
-	dirPerm     = 0755
-	filePerm    = 0644
-	maxLogLines = 1000
+	dirPerm  = 0755
+	filePerm = 0644
 )
 
 // ── file I/O ──────────────────────────────────────────────────────────────────

@@ -168,7 +168,7 @@ must-gather.local.<timestamp>/
 │   │   │   ├── inspect/
 │   │   │   │   └── <container>.json  # container inspect (sanitized)
 │   │   │   └── logs/
-│   │   │       └── <container>.log   # last 1000 lines (sanitized)
+│   │   │       └── <container>.log   # full container log (sanitized)
 │   │   ├── ai-services--db/
 │   │   └── ai-services--caddy/
 │   └── catalog-credentials.json     # tokens redacted
@@ -216,7 +216,7 @@ must-gather.local.<timestamp>/
 │   │       ├── inspect/
 │   │       │   └── <container>.json  # container spec + status (sanitized)
 │   │       └── logs/
-│   │           └── <container>.log   # last 1000 lines (sanitized)
+│   │           └── <container>.log   # full container log (sanitized)
 │   ├── catalog-credentials.json     # tokens redacted
 │   ├── secrets/
 │   │   └── secrets.json              # K8s Secrets from catalog ns (metadata only)
@@ -452,16 +452,14 @@ Redacted values are replaced with `[REDACTED]`. Sanitization applies to:
 
 The following items are known gaps in the current implementation:
 
-1. **Hardcoded log line limit.** Container logs are capped at the last **1000 lines** (`--tail 1000`). There is no flag to change this. Long-running containers or those that crashed after many restarts may have the relevant error cut off.
+1. **No permission / privilege checks upfront.** The command does not verify upfront whether the current user has permission to run `podman` (Podman) or the necessary RBAC rights (OpenShift). Failures surface as per-step warnings rather than an early, actionable error.
 
-2. **No permission / privilege checks upfront.** The command does not verify upfront whether the current user has permission to run `podman` (Podman) or the necessary RBAC rights (OpenShift). Failures surface as per-step warnings rather than an early, actionable error.
+2. **Application list pagination not exhausted.** `GetAllApps` and `GetAppByName` call `ListApplications` with no pagination parameters, returning only the first 20 applications (server default). Deployments with more than 20 applications will have the remainder silently missed.
 
-3. **Application list pagination not exhausted.** `GetAllApps` and `GetAppByName` call `ListApplications` with no pagination parameters, returning only the first 20 applications (server default). Deployments with more than 20 applications will have the remainder silently missed.
+3. **No archive / compression.** Output is written as a plain directory tree. There is no built-in option to produce a `.tar.gz` for easy sharing with support.
 
-4. **No archive / compression.** Output is written as a plain directory tree. There is no built-in option to produce a `.tar.gz` for easy sharing with support.
+4. **No redaction of plain-text log content.** The sanitizer covers `KEY=VALUE` lines in logs, but secrets that appear mid-sentence (e.g. in a stack trace or error message) are not redacted.
 
-5. **No redaction of plain-text log content.** The sanitizer covers `KEY=VALUE` lines in logs, but secrets that appear mid-sentence (e.g. in a stack trace or error message) are not redacted.
+5. **Catalog credentials file inclusion.** The credentials file is included in the output (tokens redacted). If the sanitizer regex misses a new field name introduced by a future API change, a live token could be included in the bundle.
 
-6. **Catalog credentials file inclusion.** The credentials file is included in the output (tokens redacted). If the sanitizer regex misses a new field name introduced by a future API change, a live token could be included in the bundle.
-
-7. **No timeout on individual API / CLI invocations.** A hung `podman logs` / `podman inspect` call (Podman) or a stalled `GetLogs` stream (OpenShift) will block the entire gather indefinitely.
+6. **No timeout on individual API / CLI invocations.** A hung `podman logs` / `podman inspect` call (Podman) or a stalled `GetLogs` stream (OpenShift) will block the entire gather indefinitely.
