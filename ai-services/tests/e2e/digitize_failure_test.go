@@ -94,6 +94,10 @@ var _ = ginkgo.Describe("Digitize Service Failure Scenarios",
 				)
 			}
 
+			loginCtx, loginCancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			catalogLoginWithDiscovery(loginCtx, true)
+			loginCancel()
+
 			resolveCtx, resolveCancel := context.WithTimeout(
 				context.Background(),
 				2*time.Minute, //nolint:mnd

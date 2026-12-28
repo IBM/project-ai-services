@@ -201,7 +201,7 @@ func CreateRAGAppAndValidate(
 	httpClient := newRAGHTTPClient(appRuntime, isCatalogPath, defaultCommandTimeout)
 
 	for _, ep := range []string{"/health", "/v1/models", "/db-status"} {
-		if err := waitForEndpointOK(httpClient, backendURL+ep, maxRetries, waitTime); err != nil {
+		if err := waitForEndpointOK(ctx, httpClient, backendURL+ep, maxRetries, waitTime); err != nil {
 			return output, err
 		}
 	}
@@ -280,7 +280,10 @@ func extractURLBySubstring(output, substr string) string {
 }
 
 // waitForEndpointOK polls the given endpoint until it returns HTTP 200 OK or exhausts retries.
+// When calling authenticated endpoints (e.g. /v1/models, /db-status on chatbot backend),
+// it injects a catalog-issued service token.
 func waitForEndpointOK(
+	ctx context.Context,
 	client *http.Client,
 	endpoint string,
 	maxRetries int,
@@ -288,7 +291,16 @@ func waitForEndpointOK(
 ) error {
 	var lastErr error
 	for i := 1; i <= maxRetries; i++ {
-		resp, err := client.Get(endpoint)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+		if err != nil {
+			return fmt.Errorf("build request for %s: %w", endpoint, err)
+		}
+
+		if token, tokenErr := common.ServiceToken(ctx, common.ServiceChat); tokenErr == nil && token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+
+		resp, err := client.Do(req)
 		if err == nil && resp.StatusCode == http.StatusOK {
 			if cerr := resp.Body.Close(); cerr != nil {
 				logger.Warningf("[WARNING] failed to close response body for %s: %v", endpoint, cerr)
@@ -537,6 +549,34 @@ func WaitForApplicationInfoURLs(ctx context.Context, cfg *config.Config, appName
 	infoOutput, _ := ApplicationInfo(ctx, cfg, appName, appRuntime)
 
 	return infoOutput, fmt.Errorf("timed out waiting for application info URLs after %s (%d attempts)", maxWait, attempt)
+}
+
+// WaitForCatalogDigitizeURL polls 'application info' until the digitize-backend URL is present
+// and returns it with the latest info output. WaitForApplicationInfoURLs returns as soon as the
+// chat-bot-backend and similarity-api URLs exist, which can be before digitize-backend is up
+// (for example right after an application start); ExtractDigitizeURL would then fall back to a
+// non-existent host that the proxy answers with an empty 200.
+func WaitForCatalogDigitizeURL(ctx context.Context, cfg *config.Config, appName, appRuntime string, maxWait, pollInterval time.Duration) (string, string, error) {
+	deadline := time.Now().Add(maxWait)
+	attempt := 0
+
+	for time.Now().Before(deadline) {
+		attempt++
+
+		infoOutput, infoErr := ApplicationInfo(ctx, cfg, appName, appRuntime)
+		if infoErr != nil {
+			logger.Warningf("[WAIT] application info attempt %d failed: %v — retrying", attempt, infoErr)
+		} else if digitizeURL := ExtractCatalogDigitizeURL(infoOutput); digitizeURL != "" {
+			logger.Infof("[WAIT] digitize-backend URL ready after %d attempt(s): %s", attempt, digitizeURL)
+
+			return infoOutput, digitizeURL, nil
+		}
+
+		logger.Infof("[WAIT] digitize-backend URL not yet present (attempt %d), retrying in %s", attempt, pollInterval)
+		time.Sleep(pollInterval)
+	}
+
+	return "", "", fmt.Errorf("timed out waiting for digitize-backend URL after %s (%d attempts)", maxWait, attempt)
 }
 
 // HelpCommand runs the 'help' command with or without arguments.
@@ -855,6 +895,40 @@ func ModelDownload(ctx context.Context, cfg *config.Config, templateName string,
 // Runs with an isolated config home to avoid stale catalog credentials.
 func TemplatesCommand(ctx context.Context, cfg *config.Config, appRuntime string) (string, error) {
 	return runCLIIsolated(ctx, cfg, "application templates command run", "application", "templates", "--runtime", appRuntime)
+}
+
+// ModelPS runs the 'model ps' command.
+func ModelPS(ctx context.Context, cfg *config.Config, modelName string) (string, error) {
+	args := []string{"model", "ps"}
+	if modelName != "" {
+		args = append(args, modelName)
+	}
+
+	return runCLI(ctx, cfg, "model ps", args...)
+}
+
+// ModelDelete runs the 'model delete' command with -y flag.
+func ModelDelete(ctx context.Context, cfg *config.Config, modelName string) (string, error) {
+	return runCLI(ctx, cfg, "model delete", "model", "delete", modelName, "-y")
+}
+
+// DeleteAllModels lists and deletes all models from the catalog.
+func DeleteAllModels(ctx context.Context, cfg *config.Config) error {
+	output, err := ModelPS(ctx, cfg, "")
+	if err != nil {
+		return err
+	}
+
+	models := GetAllModelNamesFromPSOutput(output)
+	for _, m := range models {
+		if _, delErr := ModelDelete(ctx, cfg, m); delErr != nil {
+			logger.Warningf("[CLI] Failed to delete model %q: %v", m, delErr)
+		} else {
+			logger.Infof("[CLI] Deleted model %q", m)
+		}
+	}
+
+	return nil
 }
 
 // catalogConfigureRunPTY runs 'catalog configure' via PTY with password prompts; shared by all configure variants.

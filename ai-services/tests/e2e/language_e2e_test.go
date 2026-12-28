@@ -130,6 +130,10 @@ var _ = ginkgo.Describe("Language Support Tests",
 
 			logger.Infof("[LANG] Setting up Language Support Tests")
 
+			loginCtx, loginCancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			catalogLoginWithDiscovery(loginCtx, true)
+			loginCancel()
+
 			setupCtx, setupCancel := context.WithTimeout(context.Background(), 10*time.Minute)
 			defer setupCancel()
 

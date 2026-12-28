@@ -171,6 +171,10 @@ func deleteSanityApp(logPrefix, app string) {
 	}
 
 	logger.Infof("[%s] app %s deleted", logPrefix, app)
+
+	if err := cli.DeleteAllModels(ctx, cfg); err != nil {
+		logger.Warningf("[%s] deleting models after app %s failed (non-fatal): %v", logPrefix, app, err)
+	}
 }
 
 // defineSanityRAGQnA ingests a document into the RAG app created by the shared lifecycle specs
@@ -534,7 +538,7 @@ func defineSanitySummarize() {
 			ctx, cancel := withTimeout(25 * time.Minute)
 			defer cancel()
 
-			res, err := summarization.SubmitAndVerifyJob(ctx, baseURL, testFilePath("ingestion/docs/test_doc.pdf"), "", "standard",
+			res, err := summarization.SubmitAndVerifyJob(ctx, baseURL, testFilePath("ingestion/docs/sync_test.pdf"), "", "standard",
 				fmt.Sprintf("sanity-pdf-%d", time.Now().Unix()), false, sanityJobTimeout)
 			if res != nil && res.Detail != nil {
 				jobIDs = append(jobIDs, res.Detail.JobID)

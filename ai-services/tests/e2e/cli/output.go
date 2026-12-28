@@ -581,6 +581,37 @@ func GetAllApplicationNamesFromPSOutput(psOutput string) []string {
 	return names
 }
 
+// GetAllModelNamesFromPSOutput returns all unique model names found in 'model ps' output.
+func GetAllModelNamesFromPSOutput(psOutput string) []string {
+	seen := make(map[string]bool)
+	var names []string
+
+	lines := strings.Split(psOutput, "\n")
+	if len(lines) < 3 {
+		return names
+	}
+
+	for _, line := range lines[2:] {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "No Model found") || strings.HasPrefix(line, "MODEL NAME") || strings.HasPrefix(line, "──") {
+			continue
+		}
+
+		parts := strings.Fields(line)
+		if len(parts) == 0 {
+			continue
+		}
+
+		name := parts[0]
+		if !seen[name] {
+			seen[name] = true
+			names = append(names, name)
+		}
+	}
+
+	return names
+}
+
 // ValidateOpenShiftRoutes validates that all required routes are present.
 func ValidateOpenShiftRoutes(output string) error {
 	requiredRoutes := []string{
