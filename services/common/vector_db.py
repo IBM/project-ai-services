@@ -112,18 +112,36 @@ class VectorStore(ABC):
         """
         pass
 
+    @abstractmethod
     def classify_error(self, exc: Exception) -> VectorStoreErrorInfo:
         """
         Classify a vector store exception into a structured, user-safe error info.
-        Subclasses override to provide provider-specific classification.
-        """
-        return VectorStoreErrorInfo(
-            code="VECTOR_DB_INDEX_FAILED",
-            summary="Failed to index document",
-            message="Failed to index document into the vector database. Check backend logs for details.",
-            retryable=False,
-        )
 
+        Args:
+            exc: The exception raised by the vector store operation.
+
+        Returns:
+            VectorStoreErrorInfo: Structured error information.
+        """
+        pass
+
+    @abstractmethod
+    def get_all_indexed_doc_ids(
+        self,
+        page_size: int = 500,
+        after_key: Optional[Dict[str, Any]] = None,
+    ) -> tuple[List[str], Optional[Dict[str, Any]]]:
+        """
+        Retrieve distinct doc_ids present in the vector store index using pagination.
+
+        Args:
+            page_size: Number of unique document IDs to fetch per page.
+            after_key: Pagination cursor from previous page, if any.
+
+        Returns:
+            Tuple of (list of doc_ids, next after_key or None if no more pages).
+        """
+        pass
 
 class VectorStoreNotReadyError(Exception):
     """Raised when the database is unreachable or initializing."""
