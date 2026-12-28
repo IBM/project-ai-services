@@ -20,7 +20,7 @@ PYTHON_VERSION?=3.12
 NODE_VERSION?=26.12.1
 NODE_SHA256?=9671579d458731feab017f9b199f2150054ab71910a2d6cdf3540042851b3270
 # Rust toolchain version used to build the litellm wheels and the prisma engines
-RUST_VERSION?=1.94.1
+RUST_VERSION?=1.95.0
 # protoc version from https://github.com/protocolbuffers/protobuf/releases
 # PROTOC_SHA256 is the sha256 of protoc-$(PROTOC_VERSION)-linux-ppcle_64.zip
 PROTOC_VERSION?=34.1
