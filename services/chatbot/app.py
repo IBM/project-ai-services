@@ -302,6 +302,7 @@ async def locked_stream(stream_g, perf_stat_dict, docs=None):
         yield "data: [DONE]\n\n"
     finally:
         perf_registry.add_metric(perf_stat_dict)
+        # Slot acquired by chat_completion, whose ownership passed to this stream
         concurrency_limiter.release()
 
 
@@ -337,6 +338,8 @@ def _stream_error_response(message: str, status_code: int = 200) -> StreamingRes
 **Authentication**: Requires a catalog-issued Bearer token for the `chat` service. The vLLM API key is a deployment secret and is not accepted from the request.
 
 **Reference Documents**: Set the `include_docs=true` query parameter to also receive the retrieved documents. Non-streaming responses add a `docs` field; streaming responses emit a leading `data: {"choices":[],"docs":[...]}` event. Without it, the response is unchanged.
+
+**Concurrency**: At most `max_batch_size` (32 by default) chat requests are processed at the same time. When all slots are taken the request is rejected immediately with `429 SERVER_BUSY`, for both streaming and non-streaming requests, before any retrieval or LLM call is made. Retry shortly.
 
 **Response Headers**:
 - `X-Rephrased-Query`: Contains the rephrased query when conversation history is used (only if different from original)
@@ -483,6 +486,14 @@ async def chat_completion(req: ChatCompletionRequest, include_docs: bool = False
     if vectorstore is None:
         await ensure_vectorstore_initialized()
 
+    # Admit the request before any call to vLLM (tokenize, rephrase, generate), so at most
+    # max_batch_size requests are in flight and a rejected one costs nothing. The slot is
+    # held until the response is complete (see the finally below and locked_stream).
+    if concurrency_limiter.locked():
+        APIError.raise_error(ErrorCode.SERVER_BUSY, "Try again shortly.")
+    await concurrency_limiter.acquire()
+    slot_owned_by_stream = False
+
     try:
         llm_model = llm_model_dict['llm_model']
         llm_endpoint = llm_model_dict['llm_endpoint']
@@ -539,12 +550,6 @@ async def chat_completion(req: ChatCompletionRequest, include_docs: bool = False
                 choices=[ChatChoice(message=ChatMessage(content=message))]
             )
 
-        if concurrency_limiter.locked():
-            if req.stream:
-                return _stream_error_response("Server busy. Try again shortly.")
-            APIError.raise_error(ErrorCode.SERVER_BUSY, "Try again shortly.")
-        await concurrency_limiter.acquire()
-
         try:
             stop_words = get_stop_words_with_special_tokens(req.stop)
 
@@ -564,12 +569,13 @@ async def chat_completion(req: ChatCompletionRequest, include_docs: bool = False
                     previous_messages,
                     rephrased_query,
                 )
-                # For streaming, release is handled in locked_stream's finally block
                 response = StreamingResponse(locked_stream(vllm_stream, perf_stat_dict, docs if include_docs else None), media_type="text/event-stream")
                 # Add rephrased query as a custom header if available.
                 # Percent-encode so non-Latin-1 scripts (Japanese, etc.) are safe in headers.
                 if rephrased_query and rephrased_query != current_query:
                     response.headers["X-Rephrased-Query"] = quote(rephrased_query)
+                # From here on locked_stream releases the slot when the stream ends
+                slot_owned_by_stream = True
                 return response
 
             vllm_non_stream = await asyncio.to_thread(
@@ -637,11 +643,6 @@ async def chat_completion(req: ChatCompletionRequest, include_docs: bool = False
             logger.error(f"Error in non-streaming response: {e}", exc_info=True)
             APIError.raise_error(ErrorCode.INTERNAL_SERVER_ERROR,
                                  "An unexpected error occurred")
-        finally:
-            # Release semaphore for non-streaming requests
-            # For streaming requests, release is handled in locked_stream's finally block
-            if not req.stream:
-                concurrency_limiter.release()
 
     except db.VectorStoreNotReadyError as e:
         logger.error(f"Vector store is not ready: {e}")
@@ -651,6 +652,11 @@ async def chat_completion(req: ChatCompletionRequest, include_docs: bool = False
     except Exception as e:
         logger.error(f"Chat completion failed: {e}", exc_info=True)
         APIError.raise_error(ErrorCode.INTERNAL_SERVER_ERROR, "An unexpected error occurred")
+    finally:
+        # The slot is released here on every path (early return, error, cancellation), except
+        # when a streaming response took ownership of it: locked_stream releases it then.
+        if not slot_owned_by_stream:
+            concurrency_limiter.release()
 
 @app.get(
     "/db-status",
