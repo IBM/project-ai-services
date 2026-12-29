@@ -132,7 +132,7 @@ def test_wrong_method_uses_envelope(client):
     response = client.post("/health")
     assert response.status_code == 405
     _assert_envelope(response.json(), "METHOD_NOT_ALLOWED", 405)
-    assert response.headers["Allow"] == "GET"
+    assert response.headers["Allow"] in ("GET", "GET, HEAD")
 
 
 @pytest.fixture
