@@ -169,6 +169,22 @@ class TestLifespan:
             call_kwargs = mock_create_session.call_args[1]
             assert 'pool_maxsize' in call_kwargs
     
+    async def test_lifespan_sizes_default_executor_for_max_batch_size(self, monkeypatch):
+        """The default executor used by asyncio.to_thread covers max_batch_size plus headroom"""
+        from concurrent.futures import ThreadPoolExecutor
+        import chatbot.app as chat_app
+
+        with patch('chatbot.app.initialize_models'), \
+             patch('chatbot.app.create_llm_session'), \
+             patch('chatbot.app.ThreadPoolExecutor', wraps=ThreadPoolExecutor) as mock_executor_cls:
+            async with chat_app.lifespan(Mock()):
+                pass
+
+        mock_executor_cls.assert_called_once()
+        assert mock_executor_cls.call_args.kwargs["max_workers"] == (
+            chat_app.settings.common.llm.max_batch_size + chat_app.EXECUTOR_HEADROOM
+        )
+
     async def test_lifespan_exception_during_startup(self, monkeypatch):
         """Test exception handling during startup"""
         mock_init_models = Mock(side_effect=Exception("Initialization failed"))

@@ -8,6 +8,7 @@ from fastapi import FastAPI, Request, HTTPException, Header, Depends, status
 from fastapi.responses import RedirectResponse, StreamingResponse, Response
 import json
 import requests
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from asyncio import BoundedSemaphore
 import uvicorn
@@ -61,6 +62,10 @@ NO_DOCUMENTS_FOUND_MESSAGES = {
 }
 
 concurrency_limiter = BoundedSemaphore(settings.common.llm.max_batch_size)
+
+# Threads kept beyond max_batch_size for requests that are not admitted through the
+# concurrency limiter (/v1/models, /db-status, ...).
+EXECUTOR_HEADROOM = 8
 
 def initialize_models():
     """Initialize the LLM endpoint configuration.
@@ -116,8 +121,17 @@ async def lifespan(app):
     filtered_paths = ['/health', '/ready']
     configure_uvicorn_logging(settings.common.app.log_level, filtered_paths)
     create_llm_session(pool_maxsize=settings.common.llm.max_batch_size)
+    # asyncio.to_thread uses the loop's default executor, which has min(32, cpu + 4) threads.
+    # An admitted chat request uses one such thread at a time, so size it for max_batch_size
+    # requests plus headroom instead of letting them queue on a small default.
+    executor = ThreadPoolExecutor(
+        max_workers=settings.common.llm.max_batch_size + EXECUTOR_HEADROOM,
+        thread_name_prefix="chatbot-worker",
+    )
+    asyncio.get_running_loop().set_default_executor(executor)
     initialize_models()
     yield
+    executor.shutdown(wait=False)
     stderr_monitor.stop()
 
 # OpenAPI tags metadata for endpoint organization

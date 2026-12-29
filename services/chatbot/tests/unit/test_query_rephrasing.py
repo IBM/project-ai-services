@@ -596,3 +596,76 @@ class TestRephraseQueryWithContext:
         # Verify API key was passed
         call_args = mock_session.post.call_args
         assert call_args is not None
+
+
+@pytest.mark.unit
+class TestRephraseQueryDoesNotBlockEventLoop:
+    """The blocking HTTP calls of rephrasing must run off the event loop thread"""
+
+    @pytest.mark.asyncio
+    async def test_blocking_calls_run_in_worker_threads(self, monkeypatch):
+        import asyncio
+        import threading
+        import time
+        import common.misc_utils as misc_utils
+        from chatbot.query_rephrasing import rephrase_query_with_context
+
+        english = Mock()
+        english.rephrase_prompt_template = "{conversation_history}\n{current_query}"
+        english.role_labels = {"user": "User", "assistant": "Assistant"}
+        english.stop_sequences = ["\n\n"]
+        mock_settings = Mock()
+        mock_settings.query_rephrasing.english = english
+        mock_settings.query_rephrasing.max_response_tokens = 100
+        mock_settings.query_rephrasing.max_response_tokens_multiplier = 1.5
+        mock_settings.query_rephrasing.temperature = 0.0
+        mock_settings.query_rephrasing.timeout_seconds = 5.0
+        mock_settings.chatbot.max_query_token_length = 500
+        monkeypatch.setattr("chatbot.settings.settings", mock_settings)
+
+        loop_thread = threading.get_ident()
+        call_threads = {}
+
+        def slow_tokenize(*args, **kwargs):
+            call_threads["tokenize"] = threading.get_ident()
+            time.sleep(0.2)
+            return [0] * 10
+
+        response = Mock()
+        response.json.return_value = {"choices": [{"message": {"content": "Rephrased"}}]}
+
+        def slow_post(*args, **kwargs):
+            call_threads["post"] = threading.get_ident()
+            time.sleep(0.2)
+            return response
+
+        monkeypatch.setattr("chatbot.query_rephrasing.tokenize_with_llm", slow_tokenize)
+        session = Mock()
+        session.post.side_effect = slow_post
+        monkeypatch.setattr(misc_utils, "SESSION", session)
+
+        ticks = 0
+
+        async def ticker():
+            nonlocal ticks
+            while True:
+                await asyncio.sleep(0.01)
+                ticks += 1
+
+        ticker_task = asyncio.create_task(ticker())
+        try:
+            result = await rephrase_query_with_context(
+                current_query="Is it supported?",
+                previous_messages=[{"role": "user", "content": "What is Spyre?"}],
+                llm_endpoint="http://localhost:8000",
+                llm_model="test-model",
+                lang="EN",
+            )
+        finally:
+            ticker_task.cancel()
+
+        assert result == "Rephrased"
+        assert call_threads["tokenize"] != loop_thread
+        assert call_threads["post"] != loop_thread
+        # The loop kept running during the ~0.4s of blocking calls
+        assert ticks >= 10

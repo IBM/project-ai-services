@@ -4,6 +4,7 @@ Query rephrasing utilities for conversational RAG.
 This module provides functionality to rephrase conversational queries into
 self-contained, search-optimized queries using LLM-based transformation.
 """
+import asyncio
 import time
 from typing import List, Dict, Optional
 
@@ -268,8 +269,12 @@ async def rephrase_query_with_context(
         
         logger.debug(f"Rephrasing query: '{current_query}'")
         
+        # Both calls below do blocking HTTP (and the retry decorator sleeps), so they run in
+        # a worker thread to keep the event loop free for other requests.
+
         # Calculate dynamic max_response_tokens based on input query length
-        dynamic_max_response_tokens = calculate_dynamic_max_response_tokens(
+        dynamic_max_response_tokens = await asyncio.to_thread(
+            calculate_dynamic_max_response_tokens,
             query=current_query,
             llm_endpoint=llm_endpoint,
             base_max_response_tokens=settings.query_rephrasing.max_response_tokens,
@@ -279,7 +284,8 @@ async def rephrase_query_with_context(
         )
         
         # Call LLM for rephrasing with dynamic max_response_tokens
-        rephrased_query = call_llm_for_rephrasing(
+        rephrased_query = await asyncio.to_thread(
+            call_llm_for_rephrasing,
             prompt=prompt,
             llm_endpoint=llm_endpoint,
             llm_model=llm_model,
