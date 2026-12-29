@@ -223,135 +223,45 @@ class TestCallLLMForRephrasing:
 class TestCalculateDynamicMaxResponseTokens:
     """Tests for calculate_dynamic_max_response_tokens function"""
     
-    def test_short_query_uses_base_max(self, monkeypatch):
+    @staticmethod
+    def _calculate(query_token_count, base=100, multiplier=1.5, system_max=500):
+        from chatbot.query_rephrasing import calculate_dynamic_max_response_tokens
+        
+        return calculate_dynamic_max_response_tokens(
+            query_token_count=query_token_count,
+            base_max_response_tokens=base,
+            multiplier=multiplier,
+            system_max_query_length=system_max,
+        )
+    
+    def test_short_query_uses_base_max(self):
         """Test short query uses base_max_response_tokens"""
-        from chatbot.query_rephrasing import calculate_dynamic_max_response_tokens
-        
-        # Mock tokenize to return 10 tokens
-        mock_tokenize = Mock(return_value=[0] * 10)
-        monkeypatch.setattr("chatbot.query_rephrasing.tokenize_with_llm", mock_tokenize)
-        
-        result = calculate_dynamic_max_response_tokens(
-            query="Short query",
-            llm_endpoint="http://localhost:8000",
-            base_max_response_tokens=100,
-            multiplier=1.5,
-            system_max_query_length=500,
-            api_key="sk-test"
-        )
-        
         # 10 * 1.5 = 15, but base is 100, so should return 100
-        assert result == 100
+        assert self._calculate(10) == 100
     
-    def test_medium_query_uses_dynamic_calculation(self, monkeypatch):
+    def test_medium_query_uses_dynamic_calculation(self):
         """Test medium query uses dynamic calculation"""
-        from chatbot.query_rephrasing import calculate_dynamic_max_response_tokens
-        
-        # Mock tokenize to return 200 tokens
-        mock_tokenize = Mock(return_value=[0] * 200)
-        monkeypatch.setattr("chatbot.query_rephrasing.tokenize_with_llm", mock_tokenize)
-        
-        result = calculate_dynamic_max_response_tokens(
-            query="Medium length query",
-            llm_endpoint="http://localhost:8000",
-            base_max_response_tokens=100,
-            multiplier=1.5,
-            system_max_query_length=500,
-            api_key="sk-test"
-        )
-        
         # 200 * 1.5 = 300, which is > base (100) and < system_max (500)
-        assert result == 300
+        assert self._calculate(200) == 300
     
-    def test_long_query_capped_at_system_max(self, monkeypatch):
+    def test_long_query_capped_at_system_max(self):
         """Test long query is capped at system_max_query_length"""
-        from chatbot.query_rephrasing import calculate_dynamic_max_response_tokens
-        
-        # Mock tokenize to return 400 tokens
-        mock_tokenize = Mock(return_value=[0] * 400)
-        monkeypatch.setattr("chatbot.query_rephrasing.tokenize_with_llm", mock_tokenize)
-        
-        result = calculate_dynamic_max_response_tokens(
-            query="Very long query",
-            llm_endpoint="http://localhost:8000",
-            base_max_response_tokens=100,
-            multiplier=1.5,
-            system_max_query_length=500,
-            api_key="sk-test"
-        )
-        
         # 400 * 1.5 = 600, but system_max is 500, so should return 500
-        assert result == 500
+        assert self._calculate(400) == 500
     
-    def test_tokenization_failure_returns_base_max(self, monkeypatch):
-        """Test tokenization failure returns base_max_response_tokens"""
-        from chatbot.query_rephrasing import calculate_dynamic_max_response_tokens
-        
-        # Mock tokenize to raise exception
-        mock_tokenize = Mock(side_effect=Exception("Tokenization error"))
-        monkeypatch.setattr("chatbot.query_rephrasing.tokenize_with_llm", mock_tokenize)
-        
-        result = calculate_dynamic_max_response_tokens(
-            query="Test query",
-            llm_endpoint="http://localhost:8000",
-            base_max_response_tokens=100,
-            multiplier=1.5,
-            system_max_query_length=500,
-            api_key="sk-test"
-        )
-        
-        # Should fallback to base_max_response_tokens
-        assert result == 100
+    def test_unknown_token_count_returns_base_max(self):
+        """Test an unknown token count (tokenization failed) returns base_max_response_tokens"""
+        assert self._calculate(None) == 100
     
-    def test_multiplier_effect(self, monkeypatch):
+    def test_multiplier_effect(self):
         """Test different multipliers produce expected results"""
-        from chatbot.query_rephrasing import calculate_dynamic_max_response_tokens
-        
-        # Mock tokenize to return 100 tokens
-        mock_tokenize = Mock(return_value=[0] * 100)
-        monkeypatch.setattr("chatbot.query_rephrasing.tokenize_with_llm", mock_tokenize)
-        
-        # Test with multiplier 1.2
-        result1 = calculate_dynamic_max_response_tokens(
-            query="Test",
-            llm_endpoint="http://localhost:8000",
-            base_max_response_tokens=50,
-            multiplier=1.2,
-            system_max_query_length=500,
-            api_key="sk-test"
-        )
-        assert result1 == 120  # 100 * 1.2
-        
-        # Test with multiplier 2.0
-        result2 = calculate_dynamic_max_response_tokens(
-            query="Test",
-            llm_endpoint="http://localhost:8000",
-            base_max_response_tokens=50,
-            multiplier=2.0,
-            system_max_query_length=500,
-            api_key="sk-test"
-        )
-        assert result2 == 200  # 100 * 2.0
+        assert self._calculate(100, base=50, multiplier=1.2) == 120  # 100 * 1.2
+        assert self._calculate(100, base=50, multiplier=2.0) == 200  # 100 * 2.0
     
-    def test_boundary_at_system_max(self, monkeypatch):
+    def test_boundary_at_system_max(self):
         """Test query exactly at system max"""
-        from chatbot.query_rephrasing import calculate_dynamic_max_response_tokens
-        
-        # Mock tokenize to return tokens that when multiplied equal system_max
-        mock_tokenize = Mock(return_value=[0] * 250)
-        monkeypatch.setattr("chatbot.query_rephrasing.tokenize_with_llm", mock_tokenize)
-        
-        result = calculate_dynamic_max_response_tokens(
-            query="Test",
-            llm_endpoint="http://localhost:8000",
-            base_max_response_tokens=100,
-            multiplier=2.0,
-            system_max_query_length=500,
-            api_key="sk-test"
-        )
-        
         # 250 * 2.0 = 500, exactly at system_max
-        assert result == 500
+        assert self._calculate(250, multiplier=2.0) == 500
 
 
 @pytest.mark.unit
@@ -367,7 +277,8 @@ class TestRephraseQueryWithContext:
             current_query="What is Spyre?",
             previous_messages=[],
             llm_endpoint="http://localhost:8000",
-            llm_model="test-model"
+            llm_model="test-model",
+            query_token_count=50
         )
         
         assert result == "What is Spyre?"
@@ -404,10 +315,6 @@ class TestRephraseQueryWithContext:
         mock_settings.chatbot.max_query_token_length = 500
         monkeypatch.setattr("chatbot.settings.settings", mock_settings)
         
-        # Mock tokenize
-        mock_tokenize = Mock(return_value=[0] * 50)
-        monkeypatch.setattr("chatbot.query_rephrasing.tokenize_with_llm", mock_tokenize)
-        
         # Mock LLM response
         mock_response = Mock()
         mock_response.json.return_value = {
@@ -426,7 +333,8 @@ class TestRephraseQueryWithContext:
                 {"role": "assistant", "content": "Spyre is an AI accelerator."}
             ],
             llm_endpoint="http://localhost:8000",
-            llm_model="test-model"
+            llm_model="test-model",
+            query_token_count=50
         )
         
         assert result == "Is Spyre supported on Power 11?"
@@ -463,10 +371,6 @@ class TestRephraseQueryWithContext:
         mock_settings.chatbot.max_query_token_length = 500
         monkeypatch.setattr("chatbot.settings.settings", mock_settings)
         
-        # Mock tokenize
-        mock_tokenize = Mock(return_value=[0] * 50)
-        monkeypatch.setattr("chatbot.query_rephrasing.tokenize_with_llm", mock_tokenize)
-        
         # Mock LLM response with empty content
         mock_response = Mock()
         mock_response.json.return_value = {
@@ -482,7 +386,8 @@ class TestRephraseQueryWithContext:
             current_query="Original query",
             previous_messages=[{"role": "user", "content": "Previous"}],
             llm_endpoint="http://localhost:8000",
-            llm_model="test-model"
+            llm_model="test-model",
+            query_token_count=50
         )
         
         assert result == "Original query"
@@ -519,10 +424,6 @@ class TestRephraseQueryWithContext:
         mock_settings.chatbot.max_query_token_length = 500
         monkeypatch.setattr("chatbot.settings.settings", mock_settings)
         
-        # Mock tokenize
-        mock_tokenize = Mock(return_value=[0] * 50)
-        monkeypatch.setattr("chatbot.query_rephrasing.tokenize_with_llm", mock_tokenize)
-        
         # Mock LLM to raise exception
         mock_session = Mock()
         mock_session.post.side_effect = Exception("Network error")
@@ -532,7 +433,8 @@ class TestRephraseQueryWithContext:
             current_query="Original query",
             previous_messages=[{"role": "user", "content": "Previous"}],
             llm_endpoint="http://localhost:8000",
-            llm_model="test-model"
+            llm_model="test-model",
+            query_token_count=50
         )
         
         assert result == "Original query"
@@ -569,10 +471,6 @@ class TestRephraseQueryWithContext:
         mock_settings.chatbot.max_query_token_length = 500
         monkeypatch.setattr("chatbot.settings.settings", mock_settings)
         
-        # Mock tokenize
-        mock_tokenize = Mock(return_value=[0] * 50)
-        monkeypatch.setattr("chatbot.query_rephrasing.tokenize_with_llm", mock_tokenize)
-        
         # Mock LLM response
         mock_response = Mock()
         mock_response.json.return_value = {
@@ -589,6 +487,7 @@ class TestRephraseQueryWithContext:
             previous_messages=[{"role": "user", "content": "Previous"}],
             llm_endpoint="http://localhost:8000",
             llm_model="test-model",
+            query_token_count=50,
             api_key="test-api-key"
         )
         
@@ -600,10 +499,10 @@ class TestRephraseQueryWithContext:
 
 @pytest.mark.unit
 class TestRephraseQueryDoesNotBlockEventLoop:
-    """The blocking HTTP calls of rephrasing must run off the event loop thread"""
+    """The blocking HTTP call of rephrasing must run off the event loop thread"""
 
     @pytest.mark.asyncio
-    async def test_blocking_calls_run_in_worker_threads(self, monkeypatch):
+    async def test_blocking_call_runs_in_worker_thread(self, monkeypatch):
         import asyncio
         import threading
         import time
@@ -626,20 +525,14 @@ class TestRephraseQueryDoesNotBlockEventLoop:
         loop_thread = threading.get_ident()
         call_threads = {}
 
-        def slow_tokenize(*args, **kwargs):
-            call_threads["tokenize"] = threading.get_ident()
-            time.sleep(0.2)
-            return [0] * 10
-
         response = Mock()
         response.json.return_value = {"choices": [{"message": {"content": "Rephrased"}}]}
 
         def slow_post(*args, **kwargs):
             call_threads["post"] = threading.get_ident()
-            time.sleep(0.2)
+            time.sleep(0.3)
             return response
 
-        monkeypatch.setattr("chatbot.query_rephrasing.tokenize_with_llm", slow_tokenize)
         session = Mock()
         session.post.side_effect = slow_post
         monkeypatch.setattr(misc_utils, "SESSION", session)
@@ -659,13 +552,56 @@ class TestRephraseQueryDoesNotBlockEventLoop:
                 previous_messages=[{"role": "user", "content": "What is Spyre?"}],
                 llm_endpoint="http://localhost:8000",
                 llm_model="test-model",
+                query_token_count=50,
                 lang="EN",
             )
         finally:
             ticker_task.cancel()
 
         assert result == "Rephrased"
-        assert call_threads["tokenize"] != loop_thread
         assert call_threads["post"] != loop_thread
-        # The loop kept running during the ~0.4s of blocking calls
+        # The loop kept running during the ~0.3s of the blocking call
         assert ticks >= 10
+
+
+@pytest.mark.unit
+class TestRephraseQueryTokenCount:
+    """Rephrasing sizes its output from the supplied token count and does not tokenize"""
+
+    @pytest.mark.asyncio
+    async def test_max_tokens_derived_from_supplied_count(self, monkeypatch):
+        import common.misc_utils as misc_utils
+        from chatbot.query_rephrasing import rephrase_query_with_context
+
+        english = Mock()
+        english.rephrase_prompt_template = "{conversation_history}\n{current_query}"
+        english.role_labels = {"user": "User", "assistant": "Assistant"}
+        english.stop_sequences = ["\n\n"]
+        mock_settings = Mock()
+        mock_settings.query_rephrasing.english = english
+        mock_settings.query_rephrasing.max_response_tokens = 100
+        mock_settings.query_rephrasing.max_response_tokens_multiplier = 1.5
+        mock_settings.query_rephrasing.temperature = 0.0
+        mock_settings.query_rephrasing.timeout_seconds = 5.0
+        mock_settings.chatbot.max_query_token_length = 500
+        monkeypatch.setattr("chatbot.settings.settings", mock_settings)
+
+        response = Mock()
+        response.json.return_value = {"choices": [{"message": {"content": "Rephrased"}}]}
+        session = Mock()
+        session.post.return_value = response
+        monkeypatch.setattr(misc_utils, "SESSION", session)
+
+        result = await rephrase_query_with_context(
+            current_query="Is it supported?",
+            previous_messages=[{"role": "user", "content": "What is Spyre?"}],
+            llm_endpoint="http://localhost:8000",
+            llm_model="test-model",
+            query_token_count=200,
+            lang="EN",
+        )
+
+        assert result == "Rephrased"
+        # The only HTTP call is the rephrasing itself; 200 * 1.5 = 300 max_tokens
+        session.post.assert_called_once()
+        assert session.post.call_args.kwargs["json"]["max_tokens"] == 300

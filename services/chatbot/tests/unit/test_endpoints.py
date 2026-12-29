@@ -457,7 +457,7 @@ class TestChatCompletionStreaming:
         self, test_client, valid_chat_request_streaming, monkeypatch
     ):
         """Test query length error returns streaming error"""
-        mock_validate = Mock(return_value=(False, "Query too long"))
+        mock_validate = Mock(return_value=(False, "Query too long", 600))
         monkeypatch.setattr("chatbot.app.validate_query_length", mock_validate)
         
         response = test_client.post(
@@ -550,7 +550,7 @@ class TestChatCompletionConcurrencySlot:
         mock_detect_language, monkeypatch
     ):
         monkeypatch.setattr(
-            "chatbot.app.validate_query_length", Mock(return_value=(False, "too long"))
+            "chatbot.app.validate_query_length", Mock(return_value=(False, "too long", 600))
         )
 
         assert test_client.post("/v1/chat/completions", json=valid_chat_request).status_code == 400

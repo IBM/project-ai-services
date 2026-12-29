@@ -514,7 +514,7 @@ async def chat_completion(req: ChatCompletionRequest, include_docs: bool = False
 
 
         # Validate query length
-        is_valid, error_msg = await asyncio.to_thread(
+        is_valid, error_msg, query_token_count = await asyncio.to_thread(
             validate_query_length, current_query, llm_endpoint, api_key
         )
         if not is_valid:
@@ -547,6 +547,7 @@ async def chat_completion(req: ChatCompletionRequest, include_docs: bool = False
                     llm_model=llm_model,
                     api_key=api_key,
                     lang=query_lang,
+                    query_token_count=query_token_count,
                 )
 
         docs, perf_stat_dict = await asyncio.to_thread(

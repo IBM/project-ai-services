@@ -99,7 +99,7 @@ class TestQueryRephrasingIntegration:
         """Test query rephrasing is called when there is conversation history"""
         
         # Mock all dependencies
-        mock_validate = Mock(return_value=(True, None))
+        mock_validate = Mock(return_value=(True, None, 10))
         monkeypatch.setattr("chatbot.app.validate_query_length", mock_validate)
         
         # Mock detect_language to return string "EN" (not Language enum)
@@ -157,6 +157,8 @@ class TestQueryRephrasingIntegration:
         assert response.status_code == 200
         # Verify rephrase was called
         mock_rephrase.assert_called_once()
+        # The token count measured by query validation is reused, not measured again
+        assert mock_rephrase.call_args.kwargs["query_token_count"] == 10
         # Verify search was called with rephrased query
         call_args = mock_search.call_args[0]
         assert call_args[0] == "Rephrased query"
@@ -168,7 +170,7 @@ class TestQueryRephrasingIntegration:
         """Test query rephrasing is called for German queries (now supported)"""
         
         # Mock all dependencies
-        mock_validate = Mock(return_value=(True, None))
+        mock_validate = Mock(return_value=(True, None, 10))
         monkeypatch.setattr("chatbot.app.validate_query_length", mock_validate)
         
         # Mock detect_language to return string "DE" (not Language enum)
@@ -234,7 +236,7 @@ class TestQueryRephrasingIntegration:
         """Test query rephrasing is skipped when no conversation history"""
         
         # Mock all dependencies
-        mock_validate = Mock(return_value=(True, None))
+        mock_validate = Mock(return_value=(True, None, 10))
         monkeypatch.setattr("chatbot.app.validate_query_length", mock_validate)
         
         # Mock detect_language to return string "EN" (not Language enum)
@@ -289,7 +291,7 @@ class TestQueryRephrasingIntegration:
         """Test conversation history is truncated before rephrasing"""
         
         # Mock all dependencies
-        mock_validate = Mock(return_value=(True, None))
+        mock_validate = Mock(return_value=(True, None, 10))
         monkeypatch.setattr("chatbot.app.validate_query_length", mock_validate)
         
         # Mock detect_language to return string "EN" (not Language enum)

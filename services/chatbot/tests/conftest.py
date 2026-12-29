@@ -301,7 +301,7 @@ def mock_search_only(monkeypatch, sample_documents):
 @pytest.fixture
 def mock_validate_query_length(monkeypatch):
     """Mock validate_query_length function."""
-    mock = Mock(return_value=(True, None))
+    mock = Mock(return_value=(True, None, 10))
     monkeypatch.setattr("chatbot.app.validate_query_length", mock)
     return mock
 

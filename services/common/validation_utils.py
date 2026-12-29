@@ -128,9 +128,12 @@ def validate_query_length(
     max_token_length: int,
     model_config=None,
     api_key: str | None = None,
-) -> tuple[bool, str | None]:
+) -> tuple[bool, str | None, int | None]:
     """
     Validate that query length does not exceed maximum allowed tokens.
+
+    The token count is returned too, so callers that need it do not have to tokenize the
+    query a second time.
 
     Args:
         query: The query string to validate
@@ -140,7 +143,8 @@ def validate_query_length(
         api_key: Key to tokenize with. Defaults to the embedding model's key.
 
     Returns:
-        (is_valid, error_message) tuple
+        (is_valid, error_message, token_count) tuple. token_count is None when the query
+        could not be tokenized (the query is then treated as valid).
     """
     try:
         model_config = model_config or settings.embedding
@@ -157,11 +161,12 @@ def validate_query_length(
         if token_count > max_token_length:
             error_msg = f"Query length ({token_count} tokens) exceeds maximum allowed length of {max_token_length} tokens"
             logger.warning(error_msg)
-            return False, error_msg
+            return False, error_msg, token_count
 
-        return True, None
+        return True, None, token_count
     except Exception as e:
         logger.error(f"Error validating query length: {e}")
         # If tokenization fails, allow the request to proceed
         # to avoid blocking legitimate requests due to tokenization issues
-        return True, None
+        return True, None, None
+

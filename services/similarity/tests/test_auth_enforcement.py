@@ -112,7 +112,7 @@ def test_search_is_allowed_for_read_and_above(client, signer, scope):
     docs = [{"page_content": "x", "filename": "f", "type": "text", "source": "f", "chunk_id": "1"}]
     perf = {"retrieve_time": 0.01}
     with patch.object(similarity_app, "emb_model_dict", {"emb_model": "m", "emb_endpoint": "http://e", "max_model_len": 512}), \
-         patch.object(similarity_app, "_validate_query_length", return_value=(True, None)), \
+         patch.object(similarity_app, "_validate_query_length", return_value=(True, None, 10)), \
          patch.object(similarity_app, "perform_similarity_search", return_value=(docs, [0.9], "cosine", perf)):
         r = client.post(SEARCH[1], json=BODY, headers=_bearer(signer.token(sub="chat", typ="service", idp="internal", scope=scope)))
     assert r.status_code == 200, r.text
@@ -159,7 +159,7 @@ def test_expired_token_is_refused(client, signer):
 
 def _search(client, signer, **patches):
     emb = {"emb_model": "m", "emb_endpoint": "http://e", "max_model_len": 512}
-    validate = patches.get("validate", (True, None))
+    validate = patches.get("validate", (True, None, 10))
     with patch.object(similarity_app, "emb_model_dict", emb), \
          patch.object(similarity_app, "_validate_query_length", return_value=validate), \
          patch.object(similarity_app, "perform_similarity_search", side_effect=patches.get("search_exc")):
@@ -177,7 +177,7 @@ def test_internal_error_does_not_leak_exception_text(client, signer):
 
 def test_query_too_long_is_still_a_400_not_a_500(client, signer):
     """The broad except must not turn a deliberate 400 into a 500."""
-    r = _search(client, signer, validate=(False, "query exceeds the limit"), search_exc=RuntimeError("unused"))
+    r = _search(client, signer, validate=(False, "query exceeds the limit", 600), search_exc=RuntimeError("unused"))
     assert r.status_code == 400
     assert "query exceeds the limit" in r.text
 
