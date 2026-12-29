@@ -4,12 +4,13 @@ Query rephrasing utilities for conversational RAG.
 This module provides functionality to rephrase conversational queries into
 self-contained, search-optimized queries using LLM-based transformation.
 """
+import asyncio
 import time
 from typing import List, Dict, Optional
 
 from common.misc_utils import get_logger
 from common.retry_utils import retry_on_transient_error
-from common.llm_utils import tokenize_with_llm, get_vllm_headers
+from common.llm_utils import get_vllm_headers
 from common.lang_utils import detect_language, LanguageCodes
 import common.misc_utils as misc_utils
 from chatbot.settings import get_query_rephrasing_language_config
@@ -18,52 +19,44 @@ logger = get_logger("query_rephrasing")
 
 
 def calculate_dynamic_max_response_tokens(
-    query: str,
-    llm_endpoint: str,
+    query_token_count: int | None,
     base_max_response_tokens: int,
     multiplier: float,
     system_max_query_length: int,
-    api_key: str | None,
 ) -> int:
     """
     Calculate dynamic max_response_tokens for query rephrasing based on input query length.
     
     Args:
-        query: The input query to be rephrased
-        llm_endpoint: LLM endpoint for tokenization
+        query_token_count: Token count of the query to be rephrased, or None if it is unknown
         base_max_response_tokens: Minimum baseline max_response_tokens (from config)
         multiplier: Multiplier for expansion (e.g., 1.2 = 20% expansion)
         system_max_query_length: System-wide max query token length
-        api_key: Key to tokenize with, the one of the user the request is made for
     
     Returns:
         Calculated max_response_tokens value
     """
-    try:
-        input_tokens = tokenize_with_llm(query, llm_endpoint, api_key)
-        input_token_count = len(input_tokens)
-        
-        dynamic_max = int(input_token_count * multiplier)
-        
-        calculated_max_response_tokens = max(
-            base_max_response_tokens,
-            min(dynamic_max, system_max_query_length)
-        )
-        
-        logger.debug(
-            f"Dynamic max_response_tokens calculation: input={input_token_count} tokens, "
-            f"dynamic={dynamic_max}, final={calculated_max_response_tokens} "
-            f"(base={base_max_response_tokens}, multiplier={multiplier}, system_max={system_max_query_length})"
-        )
-        
-        return calculated_max_response_tokens
-        
-    except Exception as e:
+    if query_token_count is None:
         logger.warning(
-            f"Failed to calculate dynamic max_response_tokens: {e}. "
+            "Query token count is unknown. "
             f"Falling back to base_max_response_tokens={base_max_response_tokens}"
         )
         return base_max_response_tokens
+
+    dynamic_max = int(query_token_count * multiplier)
+    
+    calculated_max_response_tokens = max(
+        base_max_response_tokens,
+        min(dynamic_max, system_max_query_length)
+    )
+    
+    logger.debug(
+        f"Dynamic max_response_tokens calculation: input={query_token_count} tokens, "
+        f"dynamic={dynamic_max}, final={calculated_max_response_tokens} "
+        f"(base={base_max_response_tokens}, multiplier={multiplier}, system_max={system_max_query_length})"
+    )
+    
+    return calculated_max_response_tokens
 
 
 def format_messages_for_rephrasing(messages: List[Dict[str, str]], lang: str = LanguageCodes.ENGLISH) -> str:
@@ -191,9 +184,10 @@ async def rephrase_query_with_context(
     previous_messages: List[Dict[str, str]],
     llm_endpoint: str,
     llm_model: str,
+    query_token_count: Optional[int],
     config: Optional[Dict] = None,
     api_key: str | None = None,
-    lang: Optional[str] = None
+    lang: Optional[str] = None,
 ) -> str:
     """
     Rephrase a conversational query to be self-contained using conversation context.
@@ -208,6 +202,8 @@ async def rephrase_query_with_context(
                           [{"role": "user", "content": "..."}, ...]
         llm_endpoint: LLM endpoint URL
         llm_model: LLM model name
+        query_token_count: Token count of current_query (from query length validation), used to
+                          size the rephrased output. None if it could not be determined.
         config: Optional configuration dict with keys:
                - timeout_seconds (float): Timeout for LLM call (default: 5.0)
                - max_tokens (int): Max tokens for rephrased query (default: 100)
@@ -270,16 +266,17 @@ async def rephrase_query_with_context(
         
         # Calculate dynamic max_response_tokens based on input query length
         dynamic_max_response_tokens = calculate_dynamic_max_response_tokens(
-            query=current_query,
-            llm_endpoint=llm_endpoint,
+            query_token_count=query_token_count,
             base_max_response_tokens=settings.query_rephrasing.max_response_tokens,
             multiplier=settings.query_rephrasing.max_response_tokens_multiplier,
             system_max_query_length=settings.chatbot.max_query_token_length,
-            api_key=api_key,
         )
         
-        # Call LLM for rephrasing with dynamic max_response_tokens
-        rephrased_query = call_llm_for_rephrasing(
+        # Call LLM for rephrasing with dynamic max_response_tokens. The call does blocking HTTP
+        # (and the retry decorator sleeps), so it runs in a worker thread to keep the event loop
+        # free for other requests.
+        rephrased_query = await asyncio.to_thread(
+            call_llm_for_rephrasing,
             prompt=prompt,
             llm_endpoint=llm_endpoint,
             llm_model=llm_model,

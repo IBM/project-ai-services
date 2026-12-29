@@ -35,6 +35,10 @@ def validate_query_length(query, llm_endpoint, api_key):
         query (str): The search query or question text to validate.
         llm_endpoint (str): The LLM endpoint URL to use for token length calculation.
         api_key (str | None): The vLLM API key to tokenize with.
+
+    Returns:
+        (is_valid, error_message, token_count). token_count is None if the query could not
+        be tokenized; callers can reuse it instead of tokenizing the query again.
     """
     return _validate_query_length(
         query,

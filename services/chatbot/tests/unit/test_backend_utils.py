@@ -265,7 +265,7 @@ class TestValidateQueryLength:
         mock_settings.chatbot.max_query_token_length = 100
         monkeypatch.setattr("chatbot.backend_utils.settings", mock_settings)
         
-        is_valid, error_msg = validate_query_length(
+        is_valid, error_msg, token_count = validate_query_length(
             query="This is a valid query",
             llm_endpoint="http://localhost:8000",
             api_key="sk-llm"
@@ -273,6 +273,7 @@ class TestValidateQueryLength:
         
         assert is_valid is True
         assert error_msg is None
+        assert token_count == 50
     
     def test_query_exceeding_max_length_is_invalid(self, monkeypatch):
         """Test query exceeding max length is invalid"""
@@ -287,7 +288,7 @@ class TestValidateQueryLength:
         mock_settings.chatbot.max_query_token_length = 100
         monkeypatch.setattr("chatbot.backend_utils.settings", mock_settings)
         
-        is_valid, error_msg = validate_query_length(
+        is_valid, error_msg, token_count = validate_query_length(
             query="This is a very long query that exceeds the maximum allowed length",
             llm_endpoint="http://localhost:8000",
             api_key="sk-llm"
@@ -298,6 +299,7 @@ class TestValidateQueryLength:
         assert "exceeds maximum" in error_msg.lower()
         assert "150" in error_msg
         assert "100" in error_msg
+        assert token_count == 150
     
     def test_empty_query(self, monkeypatch):
         """Test empty query"""
@@ -312,7 +314,7 @@ class TestValidateQueryLength:
         mock_settings.chatbot.max_query_token_length = 100
         monkeypatch.setattr("chatbot.backend_utils.settings", mock_settings)
         
-        is_valid, error_msg = validate_query_length(
+        is_valid, error_msg, token_count = validate_query_length(
             query="",
             llm_endpoint="http://localhost:8000",
             api_key="sk-llm"
@@ -320,6 +322,7 @@ class TestValidateQueryLength:
         
         assert is_valid is True
         assert error_msg is None
+        assert token_count == 0
     
     def test_query_exactly_at_max_length(self, monkeypatch):
         """Test query exactly at max length"""
@@ -334,7 +337,7 @@ class TestValidateQueryLength:
         mock_settings.chatbot.max_query_token_length = 100
         monkeypatch.setattr("chatbot.backend_utils.settings", mock_settings)
         
-        is_valid, error_msg = validate_query_length(
+        is_valid, error_msg, token_count = validate_query_length(
             query="Query at exact limit",
             llm_endpoint="http://localhost:8000",
             api_key="sk-llm"
@@ -342,6 +345,7 @@ class TestValidateQueryLength:
         
         assert is_valid is True
         assert error_msg is None
+        assert token_count == 100
     
     def test_tokenization_failure_allows_request(self, monkeypatch):
         """Test tokenization failure allows request to proceed"""
@@ -356,7 +360,7 @@ class TestValidateQueryLength:
         mock_settings.chatbot.max_query_token_length = 100
         monkeypatch.setattr("chatbot.backend_utils.settings", mock_settings)
         
-        is_valid, error_msg = validate_query_length(
+        is_valid, error_msg, token_count = validate_query_length(
             query="Test query",
             llm_endpoint="http://localhost:8000",
             api_key="sk-llm"
@@ -365,6 +369,7 @@ class TestValidateQueryLength:
         # Should allow request to proceed despite tokenization failure
         assert is_valid is True
         assert error_msg is None
+        assert token_count is None  # unknown, so callers must tokenize themselves
     
     def test_tokenize_called_with_llm_parameters(self, monkeypatch):
         """Test tokenize is called with the LLM endpoint, key and model config"""

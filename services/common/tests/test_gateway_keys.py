@@ -81,10 +81,10 @@ class TestTokenize:
 
         monkeypatch.setattr(validation_utils, "tokenize_with_llm", MagicMock(side_effect=RuntimeError("boom")))
 
-        assert validation_utils.validate_query_length("q", "http://model:8000", 100) == (True, None)
+        assert validation_utils.validate_query_length("q", "http://model:8000", 100) == (True, None, None)
         assert validation_utils.validate_query_length(
             "q", "http://model:8000", 100, model_config=settings.llm, api_key="sk-llm"
-        ) == (True, None)
+        ) == (True, None, None)
 
 
 def test_embeddings_send_the_embedding_key(session, monkeypatch):

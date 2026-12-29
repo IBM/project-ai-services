@@ -457,7 +457,7 @@ class TestChatCompletionStreaming:
         self, test_client, valid_chat_request_streaming, monkeypatch
     ):
         """Test query length error returns streaming error"""
-        mock_validate = Mock(return_value=(False, "Query too long"))
+        mock_validate = Mock(return_value=(False, "Query too long", 600))
         monkeypatch.setattr("chatbot.app.validate_query_length", mock_validate)
         
         response = test_client.post(
@@ -488,12 +488,12 @@ class TestChatCompletionStreaming:
         content = response.content.decode()
         assert "No documents found" in content
     
-    def test_server_busy_returns_streaming_message(
+    def test_server_busy_returns_429_for_streaming(
         self, test_client, valid_chat_request_streaming,
         mock_search_only, mock_validate_query_length,
         mock_detect_language, monkeypatch
     ):
-        """Test server busy returns streaming message"""
+        """A streaming request over the cap gets a real 429, not a 200 event stream"""
         mock_limiter = Mock()
         mock_limiter.locked = Mock(return_value=True)
         monkeypatch.setattr("chatbot.app.concurrency_limiter", mock_limiter)
@@ -503,9 +503,131 @@ class TestChatCompletionStreaming:
             json=valid_chat_request_streaming
         )
         
+        assert response.status_code == 429
+        assert response.json()["error"]["code"] == "SERVER_BUSY"
+
+
+@pytest.mark.unit
+class TestChatCompletionConcurrencySlot:
+    """The concurrency slot is taken before any backend call and released on every path"""
+
+    @pytest.fixture
+    def limiter(self, monkeypatch):
+        """A real one-slot semaphore, so leaks and double releases are observable"""
+        from asyncio import BoundedSemaphore
+        sem = BoundedSemaphore(1)
+        monkeypatch.setattr("chatbot.app.concurrency_limiter", sem)
+        return sem
+
+    def test_rejected_request_makes_no_backend_call(
+        self, test_client, valid_chat_request, limiter,
+        mock_search_only, mock_validate_query_length, mock_detect_language,
+        mock_query_vllm_non_stream
+    ):
+        """When all slots are taken nothing is tokenized, searched or sent to vLLM"""
+        limiter._value = 0
+
+        response = test_client.post("/v1/chat/completions", json=valid_chat_request)
+
+        assert response.status_code == 429
+        mock_validate_query_length.assert_not_called()
+        mock_search_only.assert_not_called()
+        mock_query_vllm_non_stream.assert_not_called()
+        assert limiter._value == 0  # the rejected request did not release another's slot
+
+    def test_slot_released_after_success(
+        self, test_client, valid_chat_request, limiter,
+        mock_search_only, mock_validate_query_length, mock_detect_language,
+        mock_query_vllm_non_stream
+    ):
+        response = test_client.post("/v1/chat/completions", json=valid_chat_request)
+
         assert response.status_code == 200
-        content = response.content.decode()
-        assert "busy" in content.lower()
+        assert limiter._value == 1
+
+    def test_slot_released_when_query_too_long(
+        self, test_client, valid_chat_request, valid_chat_request_streaming, limiter,
+        mock_detect_language, monkeypatch
+    ):
+        monkeypatch.setattr(
+            "chatbot.app.validate_query_length", Mock(return_value=(False, "too long", 600))
+        )
+
+        assert test_client.post("/v1/chat/completions", json=valid_chat_request).status_code == 400
+        assert limiter._value == 1
+        assert test_client.post("/v1/chat/completions", json=valid_chat_request_streaming).status_code == 200
+        assert limiter._value == 1
+
+    def test_slot_released_when_no_documents_found(
+        self, test_client, valid_chat_request, valid_chat_request_streaming, limiter,
+        mock_validate_query_length, mock_detect_language, monkeypatch
+    ):
+        monkeypatch.setattr("chatbot.app.search_only", Mock(return_value=([], {})))
+
+        test_client.post("/v1/chat/completions", json=valid_chat_request)
+        assert limiter._value == 1
+        test_client.post("/v1/chat/completions", json=valid_chat_request_streaming)
+        assert limiter._value == 1
+
+    def test_slot_released_when_search_fails(
+        self, test_client, valid_chat_request, limiter,
+        mock_validate_query_length, mock_detect_language, monkeypatch
+    ):
+        monkeypatch.setattr("chatbot.app.search_only", Mock(side_effect=RuntimeError("boom")))
+
+        response = test_client.post("/v1/chat/completions", json=valid_chat_request)
+
+        assert response.status_code == 500
+        assert limiter._value == 1
+
+    def test_slot_released_when_stream_setup_fails(
+        self, test_client, valid_chat_request_streaming, limiter,
+        mock_search_only, mock_validate_query_length, mock_detect_language, monkeypatch
+    ):
+        """query_vllm_stream failing before a stream exists used to leak the slot"""
+        monkeypatch.setattr("chatbot.app.query_vllm_stream", Mock(side_effect=RuntimeError("boom")))
+
+        response = test_client.post("/v1/chat/completions", json=valid_chat_request_streaming)
+
+        assert response.status_code == 500
+        assert limiter._value == 1
+
+    def test_slot_held_by_stream_and_released_when_it_ends(
+        self, test_client, valid_chat_request_streaming, limiter,
+        mock_search_only, mock_validate_query_length, mock_detect_language
+    ):
+        from starlette.concurrency import iterate_in_threadpool as real_iterate
+
+        seen_during_stream = []
+
+        async def spying_iterate(gen):
+            async for chunk in real_iterate(gen):
+                seen_during_stream.append(limiter._value)
+                yield chunk
+
+        with patch("chatbot.app.iterate_in_threadpool", spying_iterate), \
+             patch("chatbot.app.query_vllm_stream", return_value=iter(["data: x\n\n"])):
+            response = test_client.post("/v1/chat/completions", json=valid_chat_request_streaming)
+
+        assert response.status_code == 200
+        assert seen_during_stream and set(seen_during_stream) == {0}  # held while streaming
+        assert limiter._value == 1  # released once the stream ended
+
+    def test_slot_released_when_stream_fails_midway(
+        self, test_client, valid_chat_request_streaming, limiter,
+        mock_search_only, mock_validate_query_length, mock_detect_language, monkeypatch
+    ):
+        def failing_stream():
+            yield "data: x\n\n"
+            raise RuntimeError("mid-stream failure")
+
+        monkeypatch.setattr("chatbot.app.query_vllm_stream", Mock(return_value=failing_stream()))
+
+        response = test_client.post("/v1/chat/completions", json=valid_chat_request_streaming)
+
+        assert response.status_code == 200
+        assert "stream_error" in response.content.decode()
+        assert limiter._value == 1
 
 
 @pytest.mark.unit
