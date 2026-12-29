@@ -10,7 +10,6 @@ import json
 import requests
 from contextlib import asynccontextmanager
 from asyncio import BoundedSemaphore
-from functools import wraps
 import uvicorn
 from starlette.concurrency import iterate_in_threadpool
 from lingua import Language
@@ -195,23 +194,6 @@ def _vllm_api_key() -> str | None:
 def swagger_root():
     """Redirect root path to Swagger documentation."""
     return RedirectResponse(url="/docs", status_code=status.HTTP_307_TEMPORARY_REDIRECT)
-
-def limit_concurrency(f):
-    """Decorator to enforce max batch size concurrency limits.
-
-    Acquires a slot from the bounded semaphore before running the function,
-    raising a SERVER_BUSY error if the semaphore is already fully locked.
-    """
-    @wraps(f)
-    async def wrapper(*args, **kwargs):
-        if concurrency_limiter.locked():
-            APIError.raise_error(ErrorCode.SERVER_BUSY, "Try again shortly.")
-        await concurrency_limiter.acquire()
-        try:
-            return await f(*args, **kwargs)
-        finally:
-            concurrency_limiter.release()
-    return wrapper
 
 _SPECIAL_TOKENS = frozenset(["[/assistant]", "</s>", "<|endoftext|>", "<|im_end|>"])
 
