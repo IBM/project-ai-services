@@ -72,14 +72,15 @@ type OpenShiftPod struct {
 
 var (
 	separatorRe = regexp.MustCompile(`^[\s─-]+$`)
-	// headerRe matches both the wide header (with EXPOSED PORTS) and catalog header (without).
-	headerRe = regexp.MustCompile(`(?i)^APPLICATION\s+NAME\s+POD\s+ID\s+POD\s+NAME\s+STATUS\s+CREATED(\s+EXPOSED\s+PORTS)?\s+CONTAINERS\s*$`)
+	// headerRe matches both the legacy wide header and catalog wide headers.
+	headerRe = regexp.MustCompile(`(?i)^\s*APPLICATION\s+NAME\s+.*`)
 
-	// rowRe matches a pod row; the EXPOSED column is optional (catalog path omits it).
+	// rowRe matches a pod row; handles both legacy and catalog (with WORKER, RUNTIME, NAMESPACE, INSTANCE NAME) columns.
 	rowRe = regexp.MustCompile(
-		`^\s*(?:\S+\s+)?` + // optional APPLICATION NAME
+		`^\s*(?:\S+\s+){0,4}` + // optional APPLICATION NAME, WORKER, RUNTIME, NAMESPACE
 			`[a-f0-9]{8,12}(?:-[a-f0-9]{3,4})?\s+` + // POD ID
 			`(?P<pod>\S+)\s{2,}` + // POD NAME
+			`(?:\S+\s{2,})?` + // optional INSTANCE NAME
 			`(?P<status>(?i:Running|running|Created|created|Exited|exited)\s*(?:\((?:healthy|unhealthy)\))?)\s{2,}` +
 			`(?P<created>\d+\s+\w+\s+ago)\s{2,}` +
 			`(?P<exposed>(?:none|\d+(?:,\s*\d+)*)\s{2,})?`, // EXPOSED (optional)
@@ -104,11 +105,12 @@ func ExtractPodInfo(output string) (map[string]PodInfo, error) {
 	lines := strings.Split(strings.TrimSpace(output), "\n")
 	podInfoMap := make(map[string]PodInfo)
 
-	// podRowRe matches pod rows; EXPOSED column is optional.
+	// podRowRe matches pod rows; handles both legacy and catalog columns.
 	podRowRe := regexp.MustCompile(
-		`^\s*(?:\S+\s+)?` + // optional APPLICATION NAME
+		`^\s*(?:\S+\s+){0,4}` + // optional APPLICATION NAME, WORKER, RUNTIME, NAMESPACE
 			`(?P<podid>[a-f0-9]{8,12}(?:-[a-f0-9]{3,4})?)\s+` + // POD ID
 			`(?P<podname>\S+)\s{2,}` + // POD NAME
+			`(?:\S+\s{2,})?` + // optional INSTANCE NAME
 			`(?P<status>(?i:Running|running|Created|created|Exited|exited)\s*(?:\((?:healthy|unhealthy)\))?)\s{2,}` +
 			`(?P<created>\d+\s+\w+\s+ago)\s{2,}` +
 			`(?:(?:none|\d+(?:,\s*\d+)*)\s{2,})?` + // EXPOSED (optional — catalog path omits it)

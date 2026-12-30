@@ -144,13 +144,17 @@ var _ = ginkgo.Describe("Similarity Search Failure Scenarios",
 								"pass --app-name=<app> to target a running application",
 						)
 					}
-	
+
+					loginCtx, loginCancel := context.WithTimeout(context.Background(), 2*time.Minute)
+					catalogLoginWithDiscovery(loginCtx, true)
+					loginCancel()
+
 					resolveCtx, resolveCancel := context.WithTimeout(
 						context.Background(),
 						2*time.Minute, //nolint:mnd
 					)
 					defer resolveCancel()
-	
+
 					infoOutput, infoErr := cli.WaitForApplicationInfoURLs(
 						resolveCtx, cfg, appName, appRuntime,
 						2*time.Minute,  //nolint:mnd — maxWait

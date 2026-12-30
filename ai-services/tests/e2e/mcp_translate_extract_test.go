@@ -118,6 +118,14 @@ func mcpServiceForTool(tool string) string {
 		return common.ServiceTranslate
 	case strings.Contains(tool, "_v1_extract"):
 		return common.ServiceExtract
+	case strings.Contains(tool, "chat") || tool == "chat_completion":
+		return common.ServiceChat
+	case strings.Contains(tool, "similarity") || tool == "similarity_search":
+		return common.ServiceSimilarity
+	case strings.Contains(tool, "digitize") || tool == "create_digitize_job" || tool == "get_digitize_job":
+		return common.ServiceDigitize
+	case strings.Contains(tool, "summar") || strings.Contains(tool, "_v1_summarize"):
+		return common.ServiceSummarize
 	default:
 		return ""
 	}
