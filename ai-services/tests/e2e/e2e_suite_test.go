@@ -497,6 +497,11 @@ var _ = ginkgo.BeforeSuite(func() {
 				}
 			}
 
+			// Step 2b: Delete all remaining registered models (releasing Spyre cards).
+			if modelCleanErr := cli.CleanupAllCatalogModels(cleanupCtx, cfg); modelCleanErr != nil {
+				logger.Warningf("[SETUP] Pre-run cleanup: model cleanup failed (non-fatal): %v", modelCleanErr)
+			}
+
 			// Step 3: Uninstall the catalog service itself.
 			logger.Infoln("[SETUP] Pre-run cleanup: uninstalling catalog service")
 			if _, uninstallErr := cli.CatalogUninstall(cleanupCtx, cfg, appRuntime); uninstallErr != nil {
@@ -504,6 +509,11 @@ var _ = ginkgo.BeforeSuite(func() {
 			} else {
 				logger.Infoln("[SETUP] Pre-run cleanup: catalog service uninstalled successfully")
 			}
+		}
+
+		// Step 4: Remove any orphaned model pods left over on podman from previous runs.
+		if appRuntime == "podman" {
+			cli.CleanupOrphanedModelPods()
 		}
 	}
 
@@ -565,6 +575,18 @@ var _ = ginkgo.Describe("AI Services End-to-End Tests", ginkgo.Ordered, func() {
 			gomega.Expect(cli.ValidateModelListOutput(output, templateName, appRuntime)).To(gomega.Succeed())
 			logger.Infoln("[TEST] Application model list validated successfully!")
 		})
+		ginkgo.It("verifies model templates command", ginkgo.Label("spyre-independent", "model-management"), func() {
+			ctx, cancel := withTimeout(1 * time.Minute)
+			defer cancel()
+			output, err := cli.CatalogModelTemplates(ctx, cfg, appRuntime, "", "", false, false)
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+			gomega.Expect(cli.ValidateCatalogModelTemplatesOutput(output)).To(gomega.Succeed())
+
+			filteredOut, err := cli.CatalogModelTemplates(ctx, cfg, appRuntime, "embedding", "vllm-cpu", true, true)
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+			gomega.Expect(cli.ValidateCatalogModelTemplatesOutput(filteredOut)).To(gomega.Succeed())
+			logger.Infoln("[TEST] Catalog model templates validated successfully!")
+		})
 	})
 	ginkgo.Context("Catalog CLI Sanity Tests", func() {
 		ginkgo.It("shows catalog apiserver help", ginkgo.Label("spyre-independent"), func() {
@@ -594,7 +616,7 @@ var _ = ginkgo.Describe("AI Services End-to-End Tests", ginkgo.Ordered, func() {
 		})
 	})
 	ginkgo.Context("Bootstrap Steps", func() {
-		ginkgo.It("runs bootstrap configure", ginkgo.Label("spyre-dependent", "summarization-tests", "mcp-tests", "sanity-0.4"), func() {
+		ginkgo.It("runs bootstrap configure", ginkgo.Label("spyre-dependent", "summarization-tests", "mcp-tests", "sanity-0.4", "model-management", "model-profiles", "model-app-flow"), func() {
 			if providedAppName != "" {
 				ginkgo.Skip("Skipping bootstrap configure - using existing application")
 			}
@@ -602,7 +624,7 @@ var _ = ginkgo.Describe("AI Services End-to-End Tests", ginkgo.Ordered, func() {
 			gomega.Expect(err).NotTo(gomega.HaveOccurred())
 			gomega.Expect(cli.ValidateBootstrapConfigureOutput(output, appRuntime)).To(gomega.Succeed())
 		})
-		ginkgo.It("runs bootstrap validate", ginkgo.Label("spyre-dependent", "summarization-tests", "mcp-tests", "sanity-0.4"), func() {
+		ginkgo.It("runs bootstrap validate", ginkgo.Label("spyre-dependent", "summarization-tests", "mcp-tests", "sanity-0.4", "model-management", "model-profiles", "model-app-flow"), func() {
 			if providedAppName != "" {
 				ginkgo.Skip("Skipping bootstrap validate - using existing application")
 			}
@@ -618,7 +640,7 @@ var _ = ginkgo.Describe("AI Services End-to-End Tests", ginkgo.Ordered, func() {
 			gomega.Expect(err).NotTo(gomega.HaveOccurred())
 			gomega.Expect(cli.ValidateBootstrapFullOutput(output, appRuntime)).To(gomega.Succeed())
 		})
-		ginkgo.It("ensures catalog service is running", ginkgo.Label("spyre-dependent", "summarization-tests", "extraction-tests", "translation-tests", "mcp-tests", "sanity-0.4"), func() {
+		ginkgo.It("ensures catalog service is running", ginkgo.Label("spyre-dependent", "summarization-tests", "extraction-tests", "translation-tests", "mcp-tests", "sanity-0.4", "model-management", "model-profiles", "model-app-flow"), func() {
 			if providedAppName != "" {
 				ginkgo.Skip("Skipping catalog configure - using existing application")
 			}
@@ -642,7 +664,7 @@ var _ = ginkgo.Describe("AI Services End-to-End Tests", ginkgo.Ordered, func() {
 				logger.Infof("[TEST] Catalog service is running. Backend URL (from info): %s", catalogBackendURL)
 			}
 		})
-		ginkgo.It("verifies catalog info output", ginkgo.Label("spyre-dependent", "summarization-tests", "extraction-tests", "translation-tests", "mcp-tests", "sanity-0.4"), func() {
+		ginkgo.It("verifies catalog info output", ginkgo.Label("spyre-dependent", "summarization-tests", "extraction-tests", "translation-tests", "mcp-tests", "sanity-0.4", "model-management", "model-profiles", "model-app-flow"), func() {
 			if providedAppName != "" {
 				ginkgo.Skip("Skipping catalog info - using existing application")
 			}
@@ -677,7 +699,7 @@ var _ = ginkgo.Describe("AI Services End-to-End Tests", ginkgo.Ordered, func() {
 
 			logger.Infoln("[TEST] Catalog info output validated successfully!")
 		})
-		ginkgo.It("verifies catalog login", ginkgo.Label("spyre-dependent", "summarization-tests", "extraction-tests", "translation-tests", "catalog-login", "mcp-tests", "sanity-0.4"), func() {
+		ginkgo.It("verifies catalog login", ginkgo.Label("spyre-dependent", "summarization-tests", "extraction-tests", "translation-tests", "catalog-login", "mcp-tests", "sanity-0.4", "model-management", "model-profiles", "model-app-flow"), func() {
 			if providedAppName != "" {
 				ginkgo.Skip("Skipping catalog login - using existing application")
 			}
@@ -789,6 +811,30 @@ var _ = ginkgo.Describe("AI Services End-to-End Tests", ginkgo.Ordered, func() {
 			gomega.Expect(err).NotTo(gomega.HaveOccurred())
 			gomega.Expect(cli.ValidateModelDownloadOutput(output, templateName, appRuntime)).To(gomega.Succeed())
 			logger.Infoln("[TEST] Application model download validated successfully!")
+		})
+		ginkgo.It("verifies catalog model download command", ginkgo.Label("spyre-independent", "model-management"), func() {
+			if providedAppName != "" {
+				ginkgo.Skip("Skipping catalog model download - using existing application")
+			}
+			if appRuntime != "podman" {
+				ginkgo.Skip("Catalog model download is only supported on podman runtime")
+			}
+			const defaultDownloadModelID = "ibm-granite/granite-embedding-278m-multilingual"
+			modelID := defaultDownloadModelID
+			if v := os.Getenv("E2E_DOWNLOAD_MODEL_ID"); v != "" {
+				modelID = v
+			}
+
+			downloadDir, err := os.MkdirTemp("", "ai-services-model-dl-*")
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+			defer os.RemoveAll(downloadDir)
+
+			ctx, cancel := withTimeout(20 * time.Minute)
+			defer cancel()
+			output, err := cli.CatalogModelDownload(ctx, cfg, modelID, downloadDir, appRuntime)
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+			gomega.Expect(cli.ValidateCatalogModelDownloadOutput(output, modelID)).To(gomega.Succeed())
+			logger.Infoln("[TEST] Catalog model download validated successfully!")
 		})
 	})
 	ginkgo.Context("Application Creation", func() {
@@ -4507,6 +4553,613 @@ var _ = ginkgo.Describe("AI Services End-to-End Tests", ginkgo.Ordered, func() {
 				"expected 404 for non-existent job/doc ID")
 
 			logger.Infof("[TEST] ✓ non-existent job result correctly returns 404: %v", err)
+		})
+	})
+
+	ginkgo.Context("Remote Model Management", ginkgo.Ordered, ginkgo.Label("spyre-independent", "model-management"), func() {
+		var (
+			remoteModelName string
+			remoteProvider  string
+			remoteType      string
+			remoteModelID   string
+			remoteAPIBase   string
+			remoteAPIKey    string
+			remoteProjectID string
+			remoteDeleted   bool
+		)
+
+		ginkgo.BeforeAll(func() {
+			remoteAPIBase = os.Getenv("E2E_REMOTE_MODEL_API_BASE")
+			if remoteAPIBase == "" {
+				ginkgo.Skip("E2E_REMOTE_MODEL_API_BASE not set - skipping remote model management tests")
+			}
+
+			remoteProvider = os.Getenv("E2E_REMOTE_MODEL_PROVIDER")
+			if remoteProvider == "" {
+				remoteProvider = "hosted_vllm"
+			}
+			remoteType = os.Getenv("E2E_REMOTE_MODEL_TYPE")
+			if remoteType == "" {
+				remoteType = "llm"
+			}
+			remoteModelID = os.Getenv("E2E_REMOTE_MODEL_ID")
+			if remoteModelID == "" {
+				remoteModelID = "ibm-granite/granite-3.3-8b-instruct"
+			}
+			remoteAPIKey = os.Getenv("E2E_REMOTE_MODEL_API_KEY")
+			remoteProjectID = os.Getenv("E2E_REMOTE_MODEL_PROJECT_ID")
+			remoteModelName = fmt.Sprintf("e2e-remote-%s", runID)
+
+			loginCtx, loginCancel := withTimeout(2 * time.Minute)
+			defer loginCancel()
+			catalogLoginWithDiscovery(loginCtx, true)
+		})
+
+		ginkgo.AfterAll(func() {
+			if remoteModelName == "" || remoteDeleted {
+				return
+			}
+			cleanCtx, cleanCancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cleanCancel()
+			_, _ = cli.CatalogModelDelete(cleanCtx, cfg, remoteModelName)
+		})
+
+		ginkgo.It("registers a remote model via 'model register'", func() {
+			ctx, cancel := withTimeout(2 * time.Minute)
+			defer cancel()
+
+			params := []string{"api_base=" + remoteAPIBase}
+			if remoteProjectID != "" {
+				params = append(params, "project_id="+remoteProjectID)
+			}
+
+			out, err := cli.CatalogModelRegister(ctx, cfg, cli.ModelRegisterOpts{
+				Name:           remoteModelName,
+				ComponentType:  remoteType,
+				Provider:       remoteProvider,
+				Model:          remoteModelID,
+				DeploymentType: "remote",
+				Params:         params,
+				APIKey:         remoteAPIKey,
+			})
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+			gomega.Expect(cli.ValidateCatalogModelRegisterOutput(out, remoteModelName, "remote")).To(gomega.Succeed())
+			logger.Infof("[TEST] ✓ Remote model %q registered", remoteModelName)
+		})
+
+		ginkgo.It("lists the remote model via 'model ps'", func() {
+			ctx, cancel := withTimeout(1 * time.Minute)
+			defer cancel()
+
+			out, err := cli.CatalogModelPs(ctx, cfg, cli.ModelPsOpts{
+				Name:           remoteModelName,
+				DeploymentType: "remote",
+			})
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+			gomega.Expect(cli.ValidateCatalogModelPsOutput(out, remoteModelName, "connected", false)).To(gomega.Succeed())
+			logger.Infof("[TEST] ✓ Remote model %q listed via ps", remoteModelName)
+		})
+
+		ginkgo.It("displays remote model details via 'model info'", func() {
+			ctx, cancel := withTimeout(1 * time.Minute)
+			defer cancel()
+
+			out, err := cli.CatalogModelInfo(ctx, cfg, remoteModelName)
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+			gomega.Expect(cli.ValidateCatalogModelInfoOutput(out, remoteModelName, "remote", remoteProvider, remoteModelID)).To(gomega.Succeed())
+			logger.Infof("[TEST] ✓ Remote model %q info validated", remoteModelName)
+		})
+
+		ginkgo.It("generates and rotates a virtual key via 'model key generate'", func() {
+			ctx, cancel := withTimeout(1 * time.Minute)
+			defer cancel()
+
+			out1, err := cli.CatalogModelKeyGenerate(ctx, cfg, remoteModelName)
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+			key1, err := cli.ValidateCatalogModelKeyOutput(out1)
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+
+			out2, err := cli.CatalogModelKeyGenerate(ctx, cfg, remoteModelName)
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+			key2, err := cli.ValidateCatalogModelKeyOutput(out2)
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+			gomega.Expect(key2).NotTo(gomega.Equal(key1), "re-generating key should rotate and return a new key")
+			logger.Infof("[TEST] ✓ Remote model %q key generated and rotated", remoteModelName)
+		})
+
+		ginkgo.It("deletes the remote model via 'model delete -y'", func() {
+			ctx, cancel := withTimeout(2 * time.Minute)
+			defer cancel()
+
+			out, err := cli.CatalogModelDelete(ctx, cfg, remoteModelName)
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+			gomega.Expect(cli.ValidateCatalogModelDeleteOutput(out, remoteModelName)).To(gomega.Succeed())
+			remoteDeleted = true
+
+			psOut, err := cli.CatalogModelPs(ctx, cfg, cli.ModelPsOpts{Name: remoteModelName})
+			gomega.Expect(err).To(gomega.HaveOccurred())
+			gomega.Expect(psOut).To(gomega.ContainSubstring("not found"))
+			logger.Infof("[TEST] ✓ Remote model %q deleted and removed from ps", remoteModelName)
+		})
+	})
+
+	ginkgo.Context("Local Model Management", ginkgo.Ordered, ginkgo.Label("spyre-dependent", "model-management"), func() {
+		var (
+			localModelName string
+			localProvider  string
+			localType      string
+			localModelID   string
+			localProfile   string
+			localWorker    string
+			localDeleted   bool
+		)
+
+		ginkgo.BeforeAll(func() {
+			localProvider = os.Getenv("E2E_LOCAL_MODEL_PROVIDER")
+			if localProvider == "" {
+				localProvider = "vllm-cpu"
+			}
+			localType = os.Getenv("E2E_LOCAL_MODEL_TYPE")
+			if localType == "" {
+				localType = "embedding"
+			}
+			localModelID = os.Getenv("E2E_LOCAL_MODEL_ID")
+			if localModelID == "" {
+				localModelID = "ibm-granite/granite-embedding-278m-multilingual"
+			}
+			localProfile = os.Getenv("E2E_LOCAL_MODEL_PROFILE")
+			localWorker = os.Getenv("E2E_LOCAL_MODEL_WORKER")
+			localModelName = fmt.Sprintf("e2e-local-%s", runID)
+
+			loginCtx, loginCancel := withTimeout(2 * time.Minute)
+			defer loginCancel()
+			catalogLoginWithDiscovery(loginCtx, true)
+		})
+
+		ginkgo.AfterAll(func() {
+			if localModelName == "" || localDeleted {
+				return
+			}
+			cleanCtx, cleanCancel := context.WithTimeout(context.Background(), 10*time.Minute)
+			defer cleanCancel()
+			_, _ = cli.CatalogModelDelete(cleanCtx, cfg, localModelName)
+		})
+
+		ginkgo.It("registers a local model via 'model register'", func() {
+			ctx, cancel := withTimeout(25 * time.Minute)
+			defer cancel()
+
+			out, err := cli.CatalogModelRegister(ctx, cfg, cli.ModelRegisterOpts{
+				Name:           localModelName,
+				ComponentType:  localType,
+				Provider:       localProvider,
+				Model:          localModelID,
+				DeploymentType: "local",
+				Profile:        localProfile,
+				Worker:         localWorker,
+			})
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+			gomega.Expect(cli.ValidateCatalogModelRegisterOutput(out, localModelName, "local")).To(gomega.Succeed())
+			logger.Infof("[TEST] ✓ Local model %q registered and ready", localModelName)
+		})
+
+		ginkgo.It("lists the local model via 'model ps' with filters and wide output", func() {
+			ctx, cancel := withTimeout(1 * time.Minute)
+			defer cancel()
+
+			out, err := cli.CatalogModelPs(ctx, cfg, cli.ModelPsOpts{
+				Name:           localModelName,
+				ComponentType:  localType,
+				DeploymentType: "local",
+				Status:         "Running",
+				Output:         "wide",
+			})
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+			gomega.Expect(cli.ValidateCatalogModelPsOutput(out, localModelName, "Running", true)).To(gomega.Succeed())
+			logger.Infof("[TEST] ✓ Local model %q listed as Running with wide output", localModelName)
+		})
+
+		ginkgo.It("displays local model details via 'model info'", func() {
+			ctx, cancel := withTimeout(1 * time.Minute)
+			defer cancel()
+
+			out, err := cli.CatalogModelInfo(ctx, cfg, localModelName)
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+			gomega.Expect(cli.ValidateCatalogModelInfoOutput(out, localModelName, "local", localProvider, localModelID)).To(gomega.Succeed())
+			logger.Infof("[TEST] ✓ Local model %q info validated", localModelName)
+		})
+
+		ginkgo.It("generates and rotates a virtual key via 'model key generate'", func() {
+			ctx, cancel := withTimeout(1 * time.Minute)
+			defer cancel()
+
+			out1, err := cli.CatalogModelKeyGenerate(ctx, cfg, localModelName)
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+			key1, err := cli.ValidateCatalogModelKeyOutput(out1)
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+
+			out2, err := cli.CatalogModelKeyGenerate(ctx, cfg, localModelName)
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+			key2, err := cli.ValidateCatalogModelKeyOutput(out2)
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+			gomega.Expect(key2).NotTo(gomega.Equal(key1), "re-generating key should rotate and return a new key")
+			logger.Infof("[TEST] ✓ Local model %q key generated and rotated", localModelName)
+		})
+
+		ginkgo.It("deletes the local model via 'model delete -y'", func() {
+			ctx, cancel := withTimeout(10 * time.Minute)
+			defer cancel()
+
+			out, err := cli.CatalogModelDelete(ctx, cfg, localModelName)
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+			gomega.Expect(cli.ValidateCatalogModelDeleteOutput(out, localModelName)).To(gomega.Succeed())
+			localDeleted = true
+
+			psOut, err := cli.CatalogModelPs(ctx, cfg, cli.ModelPsOpts{Name: localModelName})
+			gomega.Expect(err).To(gomega.HaveOccurred())
+			gomega.Expect(psOut).To(gomega.ContainSubstring("not found"))
+			logger.Infof("[TEST] ✓ Local model %q deleted and removed from ps", localModelName)
+		})
+	})
+
+	ginkgo.Context("Model Catalog & API Status Tests", ginkgo.Ordered, ginkgo.Label("model-management"), func() {
+		ginkgo.BeforeAll(func() {
+			if appRuntime != "podman" {
+				ginkgo.Skip("Model API status tests target podman runtime")
+			}
+			loginCtx, loginCancel := withTimeout(2 * time.Minute)
+			defer loginCancel()
+			catalogLoginWithDiscovery(loginCtx, true)
+		})
+
+		ginkgo.It("verifies catalog server serves the model catalog via GET /api/v1/catalog/models", ginkgo.Label("spyre-independent"), func() {
+			ctx, cancel := withTimeout(30 * time.Second)
+			defer cancel()
+
+			statusCode, body, err := cli.CatalogAPIRequest(ctx, http.MethodGet, "/api/v1/catalog/models")
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+			gomega.Expect(statusCode).To(gomega.Equal(http.StatusOK))
+			gomega.Expect(string(body)).To(gomega.ContainSubstring("ibm-granite/granite-3.3-8b-instruct"))
+			logger.Infof("[TEST] ✓ GET /api/v1/catalog/models returned 200")
+		})
+
+		ginkgo.It("verifies 200 status code for remote connector status via GET /api/v1/models/{id}/ps", ginkgo.Label("spyre-independent"), func() {
+			apiBase := os.Getenv("E2E_REMOTE_MODEL_API_BASE")
+			if apiBase == "" {
+				ginkgo.Skip("E2E_REMOTE_MODEL_API_BASE not set - skipping remote connector API status test")
+			}
+
+			ctx, cancel := withTimeout(2 * time.Minute)
+			defer cancel()
+
+			name := fmt.Sprintf("e2e-api-remote-%s", runID)
+			provider := os.Getenv("E2E_REMOTE_MODEL_PROVIDER")
+			if provider == "" {
+				provider = "hosted_vllm"
+			}
+			modelID := os.Getenv("E2E_REMOTE_MODEL_ID")
+			if modelID == "" {
+				modelID = "ibm-granite/granite-3.3-8b-instruct"
+			}
+
+			params := []string{"api_base=" + apiBase}
+			if pid := os.Getenv("E2E_REMOTE_MODEL_PROJECT_ID"); pid != "" {
+				params = append(params, "project_id="+pid)
+			}
+
+			_, err := cli.CatalogModelRegister(ctx, cfg, cli.ModelRegisterOpts{
+				Name:           name,
+				ComponentType:  "llm",
+				Provider:       provider,
+				Model:          modelID,
+				DeploymentType: "remote",
+				Params:         params,
+				APIKey:         os.Getenv("E2E_REMOTE_MODEL_API_KEY"),
+			})
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+			defer func() {
+				cleanCtx, cleanCancel := context.WithTimeout(context.Background(), 2*time.Minute)
+				defer cleanCancel()
+				_, _ = cli.CatalogModelDelete(cleanCtx, cfg, name)
+			}()
+
+			id, err := cli.GetCatalogModelIDByName(ctx, name)
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+
+			statusCode, _, err := cli.CatalogAPIRequest(ctx, http.MethodGet, "/api/v1/models/"+id+"/ps")
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+			gomega.Expect(statusCode).To(gomega.Equal(http.StatusOK))
+			logger.Infof("[TEST] ✓ GET /api/v1/models/%s/ps returned 200 for remote connector", id)
+		})
+
+		ginkgo.It("verifies 200 for GET /ps, 201 for POST /keys, and 202 for DELETE /models/{id} on a local model", ginkgo.Label("spyre-dependent"), func() {
+			ctx, cancel := withTimeout(25 * time.Minute)
+			defer cancel()
+
+			name := fmt.Sprintf("e2e-api-local-%s", runID)
+			_, err := cli.CatalogModelRegister(ctx, cfg, cli.ModelRegisterOpts{
+				Name:           name,
+				ComponentType:  "embedding",
+				Provider:       "vllm-cpu",
+				Model:          "ibm-granite/granite-embedding-278m-multilingual",
+				DeploymentType: "local",
+			})
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+
+			id, err := cli.GetCatalogModelIDByName(ctx, name)
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+
+			psStatus, _, err := cli.CatalogAPIRequest(ctx, http.MethodGet, "/api/v1/models/"+id+"/ps")
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+			gomega.Expect(psStatus).To(gomega.Equal(http.StatusOK))
+
+			keyStatus, _, err := cli.CatalogAPIRequest(ctx, http.MethodPost, "/api/v1/models/"+id+"/keys")
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+			gomega.Expect(keyStatus).To(gomega.Equal(http.StatusCreated))
+
+			delStatus, _, err := cli.CatalogAPIRequest(ctx, http.MethodDelete, "/api/v1/models/"+id)
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+			gomega.Expect(delStatus).To(gomega.Equal(http.StatusAccepted))
+			logger.Infof("[TEST] ✓ Local model API status codes verified (ps=200, keys=201, delete=202)")
+		})
+	})
+
+	ginkgo.Context("Hardware Profile Model Registration Tests", ginkgo.Ordered, ginkgo.Label("spyre-dependent", "model-management", "model-profiles"), func() {
+		ginkgo.BeforeAll(func() {
+			if appRuntime != "podman" {
+				ginkgo.Skip("Hardware profile registration tests target podman runtime")
+			}
+			loginCtx, loginCancel := withTimeout(2 * time.Minute)
+			defer loginCancel()
+			catalogLoginWithDiscovery(loginCtx, true)
+		})
+
+		type profileCase struct {
+			desc          string
+			componentType string
+			modelID       string
+			profile       string
+		}
+
+		profileCases := []profileCase{
+			{
+				desc:          "BAAI/bge-reranker-v2-m3 using 1 Spyre card (standard)",
+				componentType: "reranker",
+				modelID:       "BAAI/bge-reranker-v2-m3",
+				profile:       "standard",
+			},
+			{
+				desc:          "Granite 3.3 8B Instruct using 4 Spyre cards (standard)",
+				componentType: "llm",
+				modelID:       "ibm-granite/granite-3.3-8b-instruct",
+				profile:       "standard",
+			},
+			{
+				desc:          "Granite 3.3 8B Instruct using 1 Spyre card (compact-4k)",
+				componentType: "llm",
+				modelID:       "ibm-granite/granite-3.3-8b-instruct",
+				profile:       "compact-4k",
+			},
+			{
+				desc:          "ibm-granite/granite-4.1-8b-fp8 using 4 Spyre cards (standard)",
+				componentType: "llm",
+				modelID:       "ibm-granite/granite-4.1-8b-fp8",
+				profile:       "standard",
+			},
+			{
+				desc:          "ibm-granite/granite-4.1-8b-fp8 using 1 Spyre card (compact-4k)",
+				componentType: "llm",
+				modelID:       "ibm-granite/granite-4.1-8b-fp8",
+				profile:       "compact-4k",
+			},
+		}
+
+		for idx, tc := range profileCases {
+			tc := tc
+			idx := idx
+			ginkgo.It("registers "+tc.desc+" in podman runtime", func() {
+				ctx, cancel := withTimeout(25 * time.Minute)
+				defer cancel()
+
+				name := fmt.Sprintf("e2e-prof-%d-%s", idx, runID)
+				defer func() {
+					cleanCtx, cleanCancel := context.WithTimeout(context.Background(), 10*time.Minute)
+					defer cleanCancel()
+					_, _ = cli.CatalogModelDelete(cleanCtx, cfg, name)
+				}()
+
+				var regOut string
+				var err error
+				const maxCardWaitAttempts = 6
+				for attempt := 0; attempt < maxCardWaitAttempts; attempt++ {
+					regOut, err = cli.CatalogModelRegister(ctx, cfg, cli.ModelRegisterOpts{
+						Name:           name,
+						ComponentType:  tc.componentType,
+						Provider:       "vllm-spyre",
+						Model:          tc.modelID,
+						DeploymentType: "local",
+						Profile:        tc.profile,
+					})
+					if err == nil || !strings.Contains(regOut, "insufficient spyre accelerator cards") {
+						break
+					}
+					if attempt < maxCardWaitAttempts-1 {
+						logger.Infof("[TEST] Waiting for Spyre cards to be released before retrying %q (%d/%d)...", tc.profile, attempt+1, maxCardWaitAttempts)
+						time.Sleep(10 * time.Second)
+					}
+				}
+				if err != nil && strings.Contains(regOut, "insufficient spyre accelerator cards") {
+					ginkgo.Skip(fmt.Sprintf("Skipping profile %q for %s: %v", tc.profile, tc.modelID, err))
+				}
+				gomega.Expect(err).NotTo(gomega.HaveOccurred())
+				gomega.Expect(cli.ValidateCatalogModelRegisterOutput(regOut, name, "local")).To(gomega.Succeed())
+
+				infoOut, err := cli.CatalogModelInfo(ctx, cfg, name)
+				gomega.Expect(err).NotTo(gomega.HaveOccurred())
+				gomega.Expect(cli.ValidateCatalogModelInfoOutput(infoOut, name, "local", "vllm-spyre", tc.modelID)).To(gomega.Succeed())
+				logger.Infof("[TEST] ✓ Hardware profile %q validated for %s", tc.profile, tc.modelID)
+			})
+		}
+	})
+
+	ginkgo.Context("Application Flow with Model Management Tests", ginkgo.Label("model-management", "model-app-flow"), func() {
+		ginkgo.BeforeEach(func() {
+			loginCtx, loginCancel := withTimeout(2 * time.Minute)
+			defer loginCancel()
+			catalogLoginWithDiscovery(loginCtx, true)
+		})
+
+		runAppWithRegisteredModel := func(
+			suffix string,
+			worker string,
+			regOpts cli.ModelRegisterOpts,
+			appTemplate string,
+			appParams string,
+		) {
+			ctx, cancel := withTimeout(30 * time.Minute)
+			defer cancel()
+
+			modelName := fmt.Sprintf("e2e-flow-m-%s-%s", suffix, runID)
+			appFlowName := fmt.Sprintf("e2e-flow-a-%s-%s", suffix, runID)
+			regOpts.Name = modelName
+
+			defer func() {
+				cleanCtx, cleanCancel := context.WithTimeout(context.Background(), 15*time.Minute)
+				defer cleanCancel()
+				_, _ = cli.DeleteApp(cleanCtx, cfg, appFlowName, appRuntime)
+				_, _ = cli.CatalogModelDelete(cleanCtx, cfg, modelName)
+			}()
+
+			regOut, err := cli.CatalogModelRegister(ctx, cfg, regOpts)
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+			gomega.Expect(cli.ValidateCatalogModelRegisterOutput(regOut, modelName, regOpts.DeploymentType)).To(gomega.Succeed())
+
+			appOut, err := cli.CreateAppWithModel(
+				ctx,
+				cfg,
+				appFlowName,
+				appTemplate,
+				worker,
+				[]string{regOpts.ComponentType + "=" + modelName},
+				appParams,
+			)
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+			gomega.Expect(appOut).To(gomega.ContainSubstring(appFlowName))
+
+			infoOut, err := cli.ApplicationInfo(ctx, cfg, appFlowName, appRuntime)
+			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+			gomega.Expect(cli.ValidateApplicationInfo(infoOut, appFlowName, appTemplate)).To(gomega.Succeed())
+			logger.Infof("[TEST] ✓ Application flow %q validated with model %q (worker=%q)", appFlowName, modelName, worker)
+		}
+
+		ginkgo.It("verifies application flow for local worker using Spyre model", ginkgo.Label("spyre-dependent"), func() {
+			runAppWithRegisteredModel("loc-spyre", "", cli.ModelRegisterOpts{
+				ComponentType:  "llm",
+				Provider:       "vllm-spyre",
+				Model:          "ibm-granite/granite-3.3-8b-instruct",
+				DeploymentType: "local",
+				Profile:        "compact-4k",
+			}, "summarize", "")
+		})
+
+		ginkgo.It("verifies application flow for local worker using CPU model", ginkgo.Label("spyre-independent"), func() {
+			runAppWithRegisteredModel("loc-cpu", "", cli.ModelRegisterOpts{
+				ComponentType:  "llm",
+				Provider:       "vllm-cpu",
+				Model:          "ibm-granite/granite-3.3-8b-instruct",
+				DeploymentType: "local",
+			}, "summarize", "")
+		})
+
+		ginkgo.It("verifies application flow for local worker using remote watsonx model", ginkgo.Label("spyre-independent"), func() {
+			apiBase := os.Getenv("E2E_WATSONX_API_BASE")
+			projectID := os.Getenv("E2E_WATSONX_PROJECT_ID")
+			apiKey := os.Getenv("E2E_WATSONX_API_KEY")
+			if apiBase == "" || projectID == "" || apiKey == "" {
+				ginkgo.Skip("E2E_WATSONX_API_BASE / E2E_WATSONX_PROJECT_ID / E2E_WATSONX_API_KEY not set")
+			}
+			modelID := os.Getenv("E2E_WATSONX_MODEL_ID")
+			if modelID == "" {
+				modelID = "ibm/granite-4-h-small"
+			}
+			runAppWithRegisteredModel("loc-wx", "", cli.ModelRegisterOpts{
+				ComponentType:  "llm",
+				Provider:       "watsonx",
+				Model:          modelID,
+				DeploymentType: "remote",
+				Params:         []string{"api_base=" + apiBase, "project_id=" + projectID},
+				APIKey:         apiKey,
+			}, "summarize", "")
+		})
+
+		ginkgo.It("verifies application flow for local worker using remote vLLM model", ginkgo.Label("spyre-independent"), func() {
+			apiBase := os.Getenv("E2E_REMOTE_MODEL_API_BASE")
+			if apiBase == "" {
+				ginkgo.Skip("E2E_REMOTE_MODEL_API_BASE not set")
+			}
+			modelID := os.Getenv("E2E_REMOTE_MODEL_ID")
+			if modelID == "" {
+				modelID = "ibm-granite/granite-3.3-8b-instruct"
+			}
+			runAppWithRegisteredModel("loc-vllm", "", cli.ModelRegisterOpts{
+				ComponentType:  "llm",
+				Provider:       "hosted_vllm",
+				Model:          modelID,
+				DeploymentType: "remote",
+				Params:         []string{"api_base=" + apiBase},
+				APIKey:         os.Getenv("E2E_REMOTE_MODEL_API_KEY"),
+			}, "summarize", "")
+		})
+
+		ginkgo.It("verifies application flow for remote worker using watsonx model", ginkgo.Label("spyre-independent"), func() {
+			remoteWorker := os.Getenv("E2E_REMOTE_WORKER_NAME")
+			apiBase := os.Getenv("E2E_WATSONX_API_BASE")
+			projectID := os.Getenv("E2E_WATSONX_PROJECT_ID")
+			apiKey := os.Getenv("E2E_WATSONX_API_KEY")
+			if remoteWorker == "" || apiBase == "" || projectID == "" || apiKey == "" {
+				ginkgo.Skip("E2E_REMOTE_WORKER_NAME or watsonx env vars not set")
+			}
+			modelID := os.Getenv("E2E_WATSONX_MODEL_ID")
+			if modelID == "" {
+				modelID = "ibm/granite-4-h-small"
+			}
+			runAppWithRegisteredModel("rem-wx", remoteWorker, cli.ModelRegisterOpts{
+				ComponentType:  "llm",
+				Provider:       "watsonx",
+				Model:          modelID,
+				DeploymentType: "remote",
+				Params:         []string{"api_base=" + apiBase, "project_id=" + projectID},
+				APIKey:         apiKey,
+			}, "summarize", "")
+		})
+
+		ginkgo.It("verifies application flow for remote worker using Spyre model", ginkgo.Label("spyre-dependent"), func() {
+			remoteWorker := os.Getenv("E2E_REMOTE_WORKER_NAME")
+			if remoteWorker == "" {
+				ginkgo.Skip("E2E_REMOTE_WORKER_NAME not set")
+			}
+			runAppWithRegisteredModel("rem-spyre", remoteWorker, cli.ModelRegisterOpts{
+				ComponentType:  "llm",
+				Provider:       "vllm-spyre",
+				Model:          "ibm-granite/granite-3.3-8b-instruct",
+				DeploymentType: "local",
+				Profile:        "compact-4k",
+				Worker:         remoteWorker,
+			}, "summarize", "")
+		})
+
+		ginkgo.It("verifies application flow for remote worker using CPU model", ginkgo.Label("spyre-independent"), func() {
+			remoteWorker := os.Getenv("E2E_REMOTE_WORKER_NAME")
+			if remoteWorker == "" {
+				ginkgo.Skip("E2E_REMOTE_WORKER_NAME not set")
+			}
+			runAppWithRegisteredModel("rem-cpu", remoteWorker, cli.ModelRegisterOpts{
+				ComponentType:  "llm",
+				Provider:       "vllm-cpu",
+				Model:          "ibm-granite/granite-3.3-8b-instruct",
+				DeploymentType: "local",
+				Worker:         remoteWorker,
+			}, "summarize", "")
 		})
 	})
 

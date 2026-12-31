@@ -1,4 +1,4 @@
-package cli
+ package cli
 
 import (
 	"fmt"
@@ -1125,4 +1125,104 @@ func ValidateCatalogInvalidCertOutput(output string) error {
 // ValidateCatalogUninstallCustomPathOutput delegates to ValidateCatalogUninstallOutput; output format is identical for custom basedir.
 func ValidateCatalogUninstallCustomPathOutput(output string) error {
 	return ValidateCatalogUninstallOutput(output)
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Catalog Model Management validators ('ai-services model ...')
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ValidateCatalogModelTemplatesOutput validates 'ai-services model templates' output.
+func ValidateCatalogModelTemplatesOutput(output string) error {
+	if !strings.Contains(output, "Available Models:") {
+		return fmt.Errorf("model templates validation failed: missing 'Available Models:'\nOutput: %s", output)
+	}
+
+	return nil
+}
+
+// ValidateCatalogModelDownloadOutput validates 'ai-services model download' output.
+func ValidateCatalogModelDownloadOutput(output, modelID string) error {
+	expected := fmt.Sprintf("Successfully downloaded model '%s'", modelID)
+	if !strings.Contains(output, expected) {
+		return fmt.Errorf("model download validation failed: missing %q\nOutput: %s", expected, output)
+	}
+
+	return nil
+}
+
+// ValidateCatalogModelRegisterOutput validates 'ai-services model register' output.
+func ValidateCatalogModelRegisterOutput(output, name, deploymentType string) error {
+	if deploymentType == "remote" {
+		expected := fmt.Sprintf("Model '%s' registered successfully", name)
+		if !strings.Contains(output, expected) {
+			return fmt.Errorf("remote model register validation failed: missing %q\nOutput: %s", expected, output)
+		}
+
+		return nil
+	}
+
+	expected := fmt.Sprintf("Model '%s' is ready!", name)
+	if !strings.Contains(output, expected) {
+		return fmt.Errorf("local model register validation failed: missing %q\nOutput: %s", expected, output)
+	}
+
+	return nil
+}
+
+// ValidateCatalogModelPsOutput validates 'ai-services model ps' output.
+func ValidateCatalogModelPsOutput(output, name, expectedStatus string, wide bool) error {
+	required := []string{"MODEL NAME", "STATUS", name}
+	if wide {
+		required = append(required, "NAMESPACE", "POD")
+	}
+	if err := checkRequiredStrings(output, "model ps", required); err != nil {
+		return err
+	}
+	if expectedStatus != "" && !strings.Contains(strings.ToLower(output), strings.ToLower(expectedStatus)) {
+		return fmt.Errorf("model ps validation failed: missing status %q (case-insensitive)\nOutput: %s", expectedStatus, output)
+	}
+
+	return nil
+}
+
+// ValidateCatalogModelInfoOutput validates 'ai-services model info' output.
+// Note: 'model info' renders Provider using its display name (d.Provider.Name) rather than provider ID.
+func ValidateCatalogModelInfoOutput(output, name, deploymentType, _ string, modelID string) error {
+	required := []string{
+		"Name:",
+		"ID:",
+		"Type:",
+		"Deployment Type:",
+		"Provider:",
+		"Model:",
+		name,
+		deploymentType,
+		modelID,
+	}
+
+	return checkRequiredStrings(output, "model info", required)
+}
+
+// ValidateCatalogModelKeyOutput validates 'ai-services model key generate' output and returns the trimmed key.
+func ValidateCatalogModelKeyOutput(output string) (string, error) {
+	key := strings.TrimSpace(output)
+	if key == "" {
+		return "", fmt.Errorf("model key generate validation failed: output is empty")
+	}
+	if strings.ContainsAny(key, "\r\n\t ") {
+		return "", fmt.Errorf("model key generate validation failed: expected single-token key, got %q", key)
+	}
+
+	return key, nil
+}
+
+// ValidateCatalogModelDeleteOutput validates 'ai-services model delete' output.
+func ValidateCatalogModelDeleteOutput(output, name string) error {
+	remoteMsg := fmt.Sprintf("Model %s deleted successfully", name)
+	localMsg := fmt.Sprintf("Model '%s' deleted successfully", name)
+	if !strings.Contains(output, remoteMsg) && !strings.Contains(output, localMsg) {
+		return fmt.Errorf("model delete validation failed: expected %q or %q\nOutput: %s", remoteMsg, localMsg, output)
+	}
+
+	return nil
 }
