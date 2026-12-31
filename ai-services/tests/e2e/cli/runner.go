@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/creack/pty"
+	catalogClient "github.com/project-ai-services/ai-services/internal/pkg/catalog/client"
+	cliUtils "github.com/project-ai-services/ai-services/internal/pkg/cli/utils"
 	"github.com/project-ai-services/ai-services/internal/pkg/logger"
 	"github.com/project-ai-services/ai-services/internal/pkg/utils"
 	"github.com/project-ai-services/ai-services/internal/pkg/vars"
@@ -1375,4 +1377,265 @@ func CatalogConfigureWithArgs(ctx context.Context, cfg *config.Config, appRuntim
 	output := string(out)
 
 	return output, err
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Catalog Model Management CLI helpers ('ai-services model ...')
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ModelRegisterOpts configures a 'model register' invocation.
+type ModelRegisterOpts struct {
+	Name           string
+	ComponentType  string
+	Provider       string
+	Model          string
+	Profile        string
+	DeploymentType string
+	Worker         string
+	Params         []string
+	APIKey         string
+}
+
+// ModelPsOpts configures a 'model ps' invocation.
+type ModelPsOpts struct {
+	Name           string
+	ComponentType  string
+	DeploymentType string
+	Provider       string
+	Status         string
+	Output         string
+}
+
+// CatalogModelTemplates runs 'ai-services model templates' with optional filters.
+// Uses isolated config home so it works with or without an active catalog session.
+func CatalogModelTemplates(
+	ctx context.Context,
+	cfg *config.Config,
+	appRuntime string,
+	componentType string,
+	provider string,
+	wide bool,
+	showProfiles bool,
+) (string, error) {
+	args := []string{"model", "templates", "--runtime", appRuntime}
+	if componentType != "" {
+		args = append(args, "--type", componentType)
+	}
+	if provider != "" {
+		args = append(args, "--provider", provider)
+	}
+	if wide {
+		args = append(args, "-o", "wide")
+	}
+	if showProfiles {
+		args = append(args, "--show-profiles")
+	}
+
+	return runCLIIsolated(ctx, cfg, "model templates", args...)
+}
+
+// CatalogModelDownload runs 'ai-services model download <modelID>' into dir (or default models path if empty).
+// Ensures the tool image is present on podman before running.
+func CatalogModelDownload(ctx context.Context, cfg *config.Config, modelID string, dir string, appRuntime string) (string, error) {
+	targetDir := dir
+	if targetDir == "" {
+		targetDir = utils.GetModelsPath()
+	}
+	if err := common.EnsureDir(targetDir); err != nil {
+		return "", err
+	}
+
+	if appRuntime == "podman" {
+		if err := ensureToolImage(); err != nil {
+			return "", err
+		}
+	}
+
+	args := []string{"model", "download", modelID}
+	if dir != "" {
+		args = append(args, "--dir", dir)
+	}
+
+	return runCLIIsolated(ctx, cfg, "model download", args...)
+}
+
+// CatalogModelRegister runs 'ai-services model register <name>' for local or remote models.
+// When APIKey is non-empty, '--api-key' is passed and the key is piped via stdin.
+func CatalogModelRegister(ctx context.Context, cfg *config.Config, opts ModelRegisterOpts) (string, error) {
+	args := []string{
+		"model", "register", opts.Name,
+		"--type", opts.ComponentType,
+		"--provider", opts.Provider,
+		"--model", opts.Model,
+	}
+	if opts.DeploymentType != "" {
+		args = append(args, "--deployment-type", opts.DeploymentType)
+	}
+	if opts.Profile != "" {
+		args = append(args, "--profile", opts.Profile)
+	}
+	if opts.Worker != "" {
+		args = append(args, "--worker", opts.Worker)
+	}
+	for _, p := range opts.Params {
+		args = append(args, "--params", p)
+	}
+	if opts.APIKey != "" {
+		args = append(args, "--api-key")
+		logger.Infof("[CLI] Running: %s %s", cfg.AIServiceBin, strings.Join(args, " "))
+		cmd := exec.CommandContext(ctx, cfg.AIServiceBin, args...)
+		cmd.Stdin = bytes.NewBufferString(opts.APIKey + "\n")
+		out, err := cmd.CombinedOutput()
+		output := string(out)
+		if err != nil {
+			return output, fmt.Errorf("model register failed: %w\n%s", err, output)
+		}
+
+		return output, nil
+	}
+
+	return runCLI(ctx, cfg, "model register", args...)
+}
+
+// CatalogModelPs runs 'ai-services model ps' with optional name and filters.
+func CatalogModelPs(ctx context.Context, cfg *config.Config, opts ModelPsOpts) (string, error) {
+	args := []string{"model", "ps"}
+	if opts.Name != "" {
+		args = append(args, opts.Name)
+	}
+	if opts.ComponentType != "" {
+		args = append(args, "--type", opts.ComponentType)
+	}
+	if opts.DeploymentType != "" {
+		args = append(args, "--deployment-type", opts.DeploymentType)
+	}
+	if opts.Provider != "" {
+		args = append(args, "--provider", opts.Provider)
+	}
+	if opts.Status != "" {
+		args = append(args, "--status", opts.Status)
+	}
+	if opts.Output != "" {
+		args = append(args, "-o", opts.Output)
+	}
+
+	return runCLI(ctx, cfg, "model ps", args...)
+}
+
+// CatalogModelInfo runs 'ai-services model info <name>'.
+func CatalogModelInfo(ctx context.Context, cfg *config.Config, name string) (string, error) {
+	return runCLI(ctx, cfg, "model info", "model", "info", name)
+}
+
+// CatalogModelKeyGenerate runs 'ai-services model key generate --model <name>'.
+func CatalogModelKeyGenerate(ctx context.Context, cfg *config.Config, name string) (string, error) {
+	return runCLI(ctx, cfg, "model key generate", "model", "key", "generate", "--model", name)
+}
+
+// CatalogModelDelete runs 'ai-services model delete <name> --yes'.
+func CatalogModelDelete(ctx context.Context, cfg *config.Config, name string) (string, error) {
+	return runCLI(ctx, cfg, "model delete", "model", "delete", name, "--yes")
+}
+
+// CreateAppWithModel creates an application using '--worker', '--model', and optional '--params'.
+func CreateAppWithModel(
+	ctx context.Context,
+	cfg *config.Config,
+	appName string,
+	template string,
+	worker string,
+	models []string,
+	params string,
+) (string, error) {
+	args := []string{
+		"application", "create", appName,
+		"-t", template,
+	}
+	if worker != "" {
+		args = append(args, "--worker", worker)
+	}
+	for _, m := range models {
+		args = append(args, "--model", m)
+	}
+	if params != "" {
+		args = append(args, "--params", params)
+	}
+
+	return runCLI(ctx, cfg, "application create", args...)
+}
+
+// CatalogAPIRequest performs an authenticated HTTP request against the Catalog API using the active CLI session.
+func CatalogAPIRequest(ctx context.Context, method, path string) (int, []byte, error) {
+	client, err := catalogClient.New(ctx)
+	if err != nil {
+		return 0, nil, fmt.Errorf("failed to create catalog client: %w", err)
+	}
+
+	resp, err := client.HTTPClient().R().
+		SetContext(ctx).
+		Execute(method, path)
+	if err != nil {
+		return 0, nil, fmt.Errorf("%s %s failed: %w", method, path, err)
+	}
+
+	return resp.StatusCode(), resp.Body(), nil
+}
+
+// GetCatalogModelIDByName resolves a registered model's UUID by its display name.
+func GetCatalogModelIDByName(ctx context.Context, name string) (string, error) {
+	mc, err := catalogClient.NewModelClient(ctx)
+	if err != nil {
+		return "", fmt.Errorf("failed to create model client: %w", err)
+	}
+
+	item, err := cliUtils.GetModelByName(ctx, mc, name)
+	if err != nil {
+		return "", err
+	}
+
+	return item.ID, nil
+}
+
+// CleanupAllCatalogModels deletes every registered model in the active catalog session.
+func CleanupAllCatalogModels(ctx context.Context, cfg *config.Config) error {
+	mc, err := catalogClient.NewModelClient(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to create model client: %w", err)
+	}
+
+	models, err := mc.ListModels(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("failed to list catalog models: %w", err)
+	}
+	if len(models) == 0 {
+		logger.Infoln("[SETUP] Pre-run cleanup: no existing catalog models found")
+		return nil
+	}
+
+	logger.Infof("[SETUP] Pre-run cleanup: found %d catalog model(s) to delete", len(models))
+	for _, m := range models {
+		logger.Infof("[SETUP] Pre-run cleanup: deleting model %q", m.Name)
+		if _, delErr := CatalogModelDelete(ctx, cfg, m.Name); delErr != nil {
+			logger.Warningf("[SETUP] Pre-run cleanup: failed to delete model %q (non-fatal): %v", m.Name, delErr)
+		}
+	}
+
+	return nil
+}
+
+// CleanupOrphanedModelPods removes leftover Podman model pods (llm-*, embedding-*, reranker-*)
+// that may remain on the host from an aborted run and still hold Spyre accelerator cards.
+func CleanupOrphanedModelPods() {
+	for _, prefix := range []string{"^llm-", "^embed", "^rerank"} {
+		out, err := common.RunCommand("podman", "pod", "ps", "--filter", "name="+prefix, "-q")
+		if err != nil {
+			continue
+		}
+		for _, podID := range strings.Fields(out) {
+			logger.Infof("[SETUP] Pre-run cleanup: removing orphaned model pod %s", podID)
+			if rmOut, rmErr := common.RunCommand("podman", "pod", "rm", "-f", podID); rmErr != nil {
+				logger.Warningf("[SETUP] Pre-run cleanup: failed to remove pod %s (non-fatal): %v\n%s", podID, rmErr, rmOut)
+			}
+		}
+	}
 }
